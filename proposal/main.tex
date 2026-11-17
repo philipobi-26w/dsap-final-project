@@ -1,0 +1,128 @@
+% Build variants:
+%   main.tex  -> main.pdf   presentation, content revealed step by step, no notes
+%   notes.tex -> notes.pdf  every frame fully revealed, followed by a page of speaker notes
+% \PassOptionsToPackage{draft}{graphicx} % beamer already loads graphicx
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{dsfont}
+\usepackage{tikz}
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\addbibresource{refs.bib}
+
+\graphicspath{ {./figures/} }
+
+\hypersetup{colorlinks=true, allcolors=black}
+
+\DeclarePairedDelimiter\abs{\lvert}{\rvert}%
+\DeclarePairedDelimiter\norm{\lVert}{\rVert}%
+
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\sisetup{retain-explicit-plus}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.5em}}
+\setbeamertemplate{bibliography item}{\insertbiblabel}
+
+% Speaker notes: only shown when built through notes.tex
+\makeatletter
+\newcommand{\notes@compactlists}{%
+  \setlength\leftmargini{1.2em}%
+  \setlength\leftmarginii{1.2em}%
+  \def\@listi{\leftmargin\leftmargini \topsep1pt \parsep0pt \itemsep1pt}%
+  \let\@listI\@listi
+  \def\@listii{\leftmargin\leftmarginii \topsep0.5pt \parsep0pt \itemsep0.5pt}%
+  \@listi}
+\ifdefined\shownotes
+  \setbeameroption{show notes}
+  \setbeamerfont{note page}{size=\scriptsize}
+  \setbeamertemplate{note page}{%
+    \vskip0.6em
+    {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\small
+      Notes: \insertshortframetitle\par}
+    \vskip0.3em
+    \setbeamerfont{itemize/enumerate body}{size=\scriptsize}%
+    \setbeamerfont{itemize/enumerate subbody}{size=\scriptsize}%
+    \usebeamerfont{note page}\notes@compactlists\insertnote}
+\fi
+\makeatother
+
+\title{Project Proposal}
+\subtitle{DSAP Final Project}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+\begin{frame}[allowframebreaks]{$K$-Nearest Neighbor Classification}
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[anchor=north east, inner sep=0pt]
+    at ([xshift=-0.6cm, yshift=-0.6cm]current page.north east) {%
+      \begin{minipage}{3cm}
+        \centering
+        \includegraphics[width=\linewidth]{KnnClassification}\\[0.2em]
+        {\tiny\cite{ajanki2007knn}}
+      \end{minipage}};
+  \end{tikzpicture}%
+  \begin{itemize}
+    \item Let:
+          \begin{itemize}
+            \item training set $\mathcal{D} = \{(x_i, y_i)\}_{i=1}^N$, $y_i \in \{1, \dots, C\}$
+            \item distance metric for feature space $d(\cdot, \cdot)$
+            \item distance weighting function $g(d)$
+            \item number of considered neighbors $K$
+          \end{itemize}
+    \item Classification of new data point $x$:
+          \begin{itemize}
+            \item determine nearest neighbors $\mathcal{N}_K(x)$: $K$ indices $i$ with smallest $d_i = d(x, x_i)$
+            \item neighbors give weighted vote for their class:
+                  \[
+                    s_c(x) = \sum_{i \in N_K(x)} g(d_i) \mathds{1}[y_i = c],\quad
+                    \text{e.g.}\  g(d) = 1/d
+                  \]
+            \item estimate $P(y=c|x)$ as $s_c(x) / \sum_k s_k(x)$
+            \item prediction $\hat{y}(x)$: $c$ with maximum probability $\hat{P}(y=c|x)$ / score $s_c(x)$
+          \end{itemize}
+          \framebreak
+    \item Properties:
+          \begin{itemize}
+            \item error can be shown to converge to Bayes error (lowest achievable classification error) as $N, K \to \infty$, $K/N \to 0$
+            \item Advantages:
+                  \begin{itemize}
+                    \item simple and intuitive
+                    \item no training phase
+                    \item naturally multiclass
+                  \end{itemize}
+            \item Disadvantages:
+                  \begin{itemize}
+                    \item slow and memory-hungry at test time: keep whole training set and compute each distance
+                    \item curse of dimensionality: distances become less informative in high dimensions
+                    \item sensitive to class imbalance
+                  \end{itemize}
+          \end{itemize}
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+
+\begin{frame}[allowframebreaks]{References}
+  \footnotesize
+  \nocite{*}
+  \printbibliography
+\end{frame}
+
+\end{document}
