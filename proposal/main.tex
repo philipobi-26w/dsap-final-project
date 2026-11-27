@@ -68,7 +68,7 @@
   \tableofcontents
 \end{frame}
 
-\begin{frame}[allowframebreaks]{$K$-Nearest Neighbor Classification}
+\begin{frame}{$K$-Nearest Neighbor Classification}
   \begin{tikzpicture}[remember picture, overlay]
     \node[anchor=north east, inner sep=0pt]
     at ([xshift=-0.6cm, yshift=-0.6cm]current page.north east) {%
@@ -97,24 +97,49 @@
             \item estimate $P(y=c|x)$ as $s_c(x) / \sum_k s_k(x)$
             \item prediction $\hat{y}(x)$: $c$ with maximum probability $\hat{P}(y=c|x)$ / score $s_c(x)$
           \end{itemize}
-          \framebreak
-    \item Properties:
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{$K$-Nearest Neighbor Classification: Properties}
+  \begin{itemize}
+    \item error can be shown to converge to Bayes error (lowest achievable classification error) as $N, K \to \infty$, $K/N \to 0$
+    \item Advantages:
           \begin{itemize}
-            \item error can be shown to converge to Bayes error (lowest achievable classification error) as $N, K \to \infty$, $K/N \to 0$
-            \item Advantages:
-                  \begin{itemize}
-                    \item simple and intuitive
-                    \item no training phase
-                    \item naturally multiclass
-                  \end{itemize}
-            \item Disadvantages:
-                  \begin{itemize}
-                    \item slow and memory-hungry at test time: keep whole training set and compute each distance
-                    \item curse of dimensionality: distances become less informative in high dimensions
-                    \item sensitive to class imbalance
-                  \end{itemize}
+            \item simple and intuitive
+            \item no training phase
+            \item naturally multiclass
+          \end{itemize}
+    \item Disadvantages:
+          \begin{itemize}
+            \item slow and memory-hungry at test time: keep whole training set and compute each distance
+            \item curse of dimensionality: distances become less informative in high dimensions
+            \item sensitive to class imbalance
           \end{itemize}
   \end{itemize}
+\end{frame}
+
+\begin{frame}{Gaussian Mixture Models}
+  \begin{tikzpicture}[remember picture, overlay]
+    \node[anchor=south east, inner sep=0pt]
+    at ([xshift=-0.6cm, yshift=0.9cm]current page.south east) {%
+      \begin{minipage}{3.5cm}
+        \centering
+        \includegraphics[width=\linewidth]{GmmSurface}\\[0.2em]
+        {\tiny\cite{tilakgmm}}
+      \end{minipage}};
+  \end{tikzpicture}%
+  \begin{itemize}
+    \item for each class $c = 1, \dots, C$, fit a mixture of Gaussians using only that classes training samples:
+          \[
+            p(\mathbf{x} \mid c) = \sum_{k=1}^{K} \pi_k^{(c)} \, \mathcal{N}\!\left(\mathbf{x};\, \boldsymbol{\mu}_k^{(c)},\, \boldsymbol{\Sigma}_k^{(c)}\right)
+          \]
+    \item for classifying new point, compute posterior using Bayes' rule:
+          \[
+            p(\mathbf{x} \mid c) = \sum_{k=1}^{K} \pi_k^{(c)} \, \mathcal{N}\!\left(\mathbf{x};\, \boldsymbol{\mu}_k^{(c)},\, \boldsymbol{\Sigma}_k^{(c)}\right)
+          \]
+    \item predict as $\hat{c} = \arg\max_{c} \; p(\mathbf{x} \mid c)\, p(c)$
+  \end{itemize}
+
 \end{frame}
 
 % ---------------------------------------------------------------------------
