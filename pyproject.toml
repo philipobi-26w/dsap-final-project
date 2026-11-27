@@ -1,0 +1,49 @@
+[project]
+name = "speakerid"
+version = "0.1.0"
+description = "Text-independent speaker identification (KNN and GMM) on VCTK"
+readme = "README.md"
+authors = [
+    { name = "Philip Obi", email = "philip.obi@tum.de" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "jupyter>=1.1.1",
+    "librosa>=1.0.1",
+    "matplotlib>=3.11.2",
+    "numpy>=2.5.5",
+    "pandas>=3.1.1",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.18.1",
+    "soundfile>=0.14.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+    "ty>=0.0.112",
+]
+
+[tool.ruff]
+line-length = 88
+src = ["src"]
+# .ipynb is linted and formatted by default since ruff 0.6; listed for clarity
+extend-include = ["*.ipynb"]
+
+[tool.ruff.format]
+docstring-code-format = true
+
+[tool.ruff.lint]
+# ANN: require type annotations; FBT: no positional booleans (forces keyword args)
+select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "FBT"]
+
+[tool.ruff.lint.per-file-ignores]
+# notebooks: imports may follow markdown/setup cells, bare expressions display output
+"*.ipynb" = ["E402", "B018", "ANN"]
+
+[tool.ty.src]
+include = ["src"]
