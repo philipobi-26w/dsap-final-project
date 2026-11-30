@@ -13,7 +13,15 @@ uv sync
 
 ## Data: CSTR VCTK Corpus 0.92
 
-Download `VCTK-Corpus-0.92.zip` (10.9 GB) from <https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928> and unpack it into `data/`. The zip has no top-level folder. To save space, extract only the microphone you use (mic2 by default):
+Pass `--download` once to fetch the corpus:
+
+```bash
+uv run python -m speakerid --download --mic mic2
+```
+
+This downloads `VCTK-Corpus-0.92.zip` (11.7 GB) from [Edinburgh DataShare](https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928) with [pooch](https://www.fatiando.org/pooch/) and checks its MD5. Only the chosen microphone is unpacked into `data/VCTK-Corpus-0.92/`, and the zip is deleted afterwards. If the corpus is already there, the flag does nothing. From Python, call `speakerid.data.fetch_vctk(DataConfig())`.
+
+To do it by hand instead, unpack the zip (it has no top-level folder) without the other mic:
 
 ```bash
 mkdir -p data/VCTK-Corpus-0.92

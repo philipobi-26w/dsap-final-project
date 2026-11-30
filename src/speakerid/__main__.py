@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from speakerid.data import DataConfig
+from speakerid.data import DataConfig, fetch_vctk
 from speakerid.experiment import (
     CLASSIFIERS,
     ClassifierName,
@@ -17,10 +17,15 @@ from speakerid.experiment import (
 )
 
 
-def parse_config() -> tuple[ExperimentConfig, list[ClassifierName]]:
+def parse_config() -> tuple[ExperimentConfig, list[ClassifierName], bool]:
     defaults = ExperimentConfig()
     parser = argparse.ArgumentParser(prog="speakerid", description=__doc__)
     parser.add_argument("--root", type=Path, default=defaults.data.root)
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="download and unpack VCTK 0.92 (11.7 GB) into --root if missing",
+    )
     parser.add_argument("--mic", choices=["mic1", "mic2"], default=defaults.data.mic)
     parser.add_argument("--n-speakers", type=int, default=defaults.data.n_speakers)
     parser.add_argument("--files-per-speaker", type=int, default=None)
@@ -50,11 +55,13 @@ def parse_config() -> tuple[ExperimentConfig, list[ClassifierName]]:
     )
     # Narrow argparse's strings back to the literal type, in canonical order.
     classifiers = [name for name in CLASSIFIERS if name in args.classifiers]
-    return config, classifiers
+    return config, classifiers, args.download
 
 
 def main() -> None:
-    config, classifiers = parse_config()
+    config, classifiers, download = parse_config()
+    if download:
+        fetch_vctk(config.data)
     result = run_experiment(config, classifiers=classifiers)
     save_result(result, config.output_dir)
 

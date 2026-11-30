@@ -1,6 +1,7 @@
 """VCTK 0.92 corpus indexing, speaker selection and the train/test split."""
 
 import re
+import zipfile
 from collections import Counter
 from dataclasses import dataclass
 from operator import attrgetter
@@ -10,11 +11,20 @@ from typing import Literal
 import librosa
 import numpy as np
 import pandas as pd
+import pooch
 import soundfile as sf
 from numpy.typing import NDArray
 from sklearn.model_selection import train_test_split
 
 type Mic = Literal["mic1", "mic2"]
+
+# VCTK-Corpus-0.92.zip on Edinburgh DataShare (11.7 GB); the MD5 is the one the
+# DataShare API reports for this bitstream.
+VCTK_URL = (
+    "https://datashare.ed.ac.uk/server/api/core/bitstreams/"
+    "535f4286-e54c-4038-838c-a02285e32cb2/content"
+)
+VCTK_MD5 = "8a6ba2946b36fcbef0212cad601f4bfa"
 
 
 @dataclass(frozen=True)
@@ -74,6 +84,43 @@ def _transcript_path(root: Path, speaker: str, utterance_id: str) -> Path:
 
 def _audio_paths(root: Path, speaker: str, mic: Mic) -> list[Path]:
     return sorted(_audio_dir(root, speaker).glob(f"*_{mic}.flac"))
+
+
+def _is_downloaded(root: Path, mic: Mic) -> bool:
+    audio = root / "wav48_silence_trimmed"
+    return (root / "speaker-info.txt").is_file() and any(audio.glob(f"*/*_{mic}.flac"))
+
+
+def extract_vctk(archive: Path, root: Path, mic: Mic) -> None:
+    """Unpack the corpus zip into ``root``, leaving out the other microphone."""
+    other_mic = "mic1" if mic == "mic2" else "mic2"
+    with zipfile.ZipFile(archive) as zipped:
+        members = [
+            name
+            for name in zipped.namelist()
+            if not name.endswith(f"_{other_mic}.flac")
+        ]
+        zipped.extractall(root, members=members)
+
+
+def fetch_vctk(config: DataConfig) -> Path:
+    """Download and unpack VCTK 0.92 into ``config.root`` unless it is there."""
+    if _is_downloaded(config.root, config.mic):
+        return config.root
+    archive = Path(
+        pooch.retrieve(
+            VCTK_URL,
+            known_hash=f"md5:{VCTK_MD5}",
+            fname="VCTK-Corpus-0.92.zip",
+            path=config.root.parent / "downloads",
+            progressbar=True,
+        )
+    )
+    extract_vctk(archive, config.root, config.mic)
+    # The unpacked tree is what the check above looks for, so keeping 11 GB of
+    # zip around would only matter for switching mics, which we never do.
+    archive.unlink()
+    return config.root
 
 
 def _is_usable(root: Path, speaker: str, mic: Mic) -> bool:
