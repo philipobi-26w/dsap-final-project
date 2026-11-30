@@ -5,8 +5,14 @@ from typing import Literal, Self
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.special import log_softmax
 from sklearn.mixture import GaussianMixture
 from sklearn.neighbors import KNeighborsClassifier
+
+# With K = 5 most speakers get exactly zero probability on a frame. Flooring
+# keeps their log-probability finite, so the HMM decoder can still bridge a
+# single misclassified frame instead of being forced to follow it.
+KNN_PROBABILITY_FLOOR = 1e-3
 
 
 @dataclass(frozen=True)
@@ -50,6 +56,15 @@ class KnnClassifier:
         predicted = self.model.predict(features)
         return (predicted[:, np.newaxis] == self.classes).astype(np.float64)
 
+    def frame_log_posteriors(
+        self, features: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """(n_frames, n_speakers) log of the distance-weighted neighbour share."""
+        probabilities = self.model.predict_proba(features)
+        return log_softmax(
+            np.log(np.maximum(probabilities, KNN_PROBABILITY_FLOOR)), axis=1
+        )
+
     def predict(self, features: NDArray[np.float64]) -> NDArray[np.str_]:
         return self.classes[np.argmax(self.frame_scores(features), axis=1)]
 
@@ -80,6 +95,12 @@ class GmmClassifier:
         the file log-likelihood. Speaker priors are uniform, since the
         stratified split keeps the speakers balanced."""
         return np.column_stack([model.score_samples(features) for model in self.models])
+
+    def frame_log_posteriors(
+        self, features: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """(n_frames, n_speakers) log p(speaker | x) under uniform priors."""
+        return log_softmax(self.frame_scores(features), axis=1)
 
     def predict(self, features: NDArray[np.float64]) -> NDArray[np.str_]:
         return self.classes[np.argmax(self.frame_scores(features), axis=1)]

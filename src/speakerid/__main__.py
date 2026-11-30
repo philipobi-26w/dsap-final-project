@@ -1,8 +1,9 @@
 """Run one experiment from the command line: ``python -m speakerid --help``."""
 
 import argparse
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Literal
 
 import pandas as pd
 
@@ -11,15 +12,36 @@ from speakerid.experiment import (
     CLASSIFIERS,
     ClassifierName,
     ExperimentConfig,
+    conversation_summary_table,
+    decoder_params_table,
+    run_conversation_experiment,
     run_experiment,
+    save_conversation_result,
     save_result,
     summary_table,
 )
 
+type Task = Literal["files", "conversations"]
 
-def parse_config() -> tuple[ExperimentConfig, list[ClassifierName], bool]:
+
+@dataclass(frozen=True)
+class Invocation:
+    config: ExperimentConfig
+    classifiers: list[ClassifierName]
+    task: Task
+    download: bool
+
+
+def parse_args() -> Invocation:
     defaults = ExperimentConfig()
     parser = argparse.ArgumentParser(prog="speakerid", description=__doc__)
+    parser.add_argument(
+        "--task",
+        choices=["files", "conversations"],
+        default="files",
+        help="identify single files, or label who speaks when in synthetic "
+        "conversations built from the test files",
+    )
     parser.add_argument("--root", type=Path, default=defaults.data.root)
     parser.add_argument(
         "--download",
@@ -49,19 +71,20 @@ def parse_config() -> tuple[ExperimentConfig, list[ClassifierName], bool]:
         defaults,
         data=data,
         gmm=replace(defaults.gmm, seed=args.seed),
+        conversations=replace(defaults.conversations, seed=args.seed),
         cv_folds=args.cv_folds,
         output_dir=args.output_dir,
         cache_dir=args.cache_dir,
     )
     # Narrow argparse's strings back to the literal type, in canonical order.
     classifiers = [name for name in CLASSIFIERS if name in args.classifiers]
-    return config, classifiers, args.download
+    task: Task = "conversations" if args.task == "conversations" else "files"
+    return Invocation(
+        config=config, classifiers=classifiers, task=task, download=args.download
+    )
 
 
-def main() -> None:
-    config, classifiers, download = parse_config()
-    if download:
-        fetch_vctk(config.data)
+def report_files(config: ExperimentConfig, classifiers: list[ClassifierName]) -> None:
     result = run_experiment(config, classifiers=classifiers)
     save_result(result, config.output_dir)
 
@@ -75,6 +98,30 @@ def main() -> None:
         print(summary_table(result).to_string())
     for name, scores in result.test.items():
         print(f"\nTest file confusion ({name}):\n{scores.file_confusion.to_string()}")
+
+
+def report_conversations(
+    config: ExperimentConfig, classifiers: list[ClassifierName]
+) -> None:
+    result = run_conversation_experiment(config, classifiers=classifiers)
+    save_conversation_result(result, config.output_dir)
+    with pd.option_context("display.float_format", "{:.4f}".format):
+        print("Decoder parameters (CV on training conversations):")
+        print(decoder_params_table(result).to_string())
+        print("\nTest conversations:")
+        print(conversation_summary_table(result).to_string())
+
+
+def main() -> None:
+    invocation = parse_args()
+    config = invocation.config
+    if invocation.download:
+        fetch_vctk(config.data)
+    match invocation.task:
+        case "files":
+            report_files(config, invocation.classifiers)
+        case "conversations":
+            report_conversations(config, invocation.classifiers)
     print(f"\nResults written to {config.output_dir}")
 
 

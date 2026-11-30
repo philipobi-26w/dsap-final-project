@@ -103,7 +103,26 @@ def extract_features(
 
 def _cache_path(cache_dir: Path, utterance: Utterance, config: FeatureConfig) -> Path:
     key = hashlib.sha1(repr(config).encode()).hexdigest()[:12]
-    return cache_dir / key / utterance.speaker / f"{utterance.path.stem}.npz"
+    # The path hash keeps two corpus copies with the same file names apart.
+    source = hashlib.sha1(str(utterance.path.resolve()).encode()).hexdigest()[:8]
+    return cache_dir / key / utterance.speaker / f"{utterance.path.stem}-{source}.npz"
+
+
+def load_frames(path: Path) -> FrameFeatures:
+    with np.load(path) as stored:
+        return FrameFeatures(
+            mfcc=stored["mfcc"],
+            pitch=stored["pitch"],
+            zcr=stored["zcr"],
+            energy=stored["energy"],
+        )
+
+
+def save_frames(path: Path, frames: FrameFeatures) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(
+        path, mfcc=frames.mfcc, pitch=frames.pitch, zcr=frames.zcr, energy=frames.energy
+    )
 
 
 def _extract_file(
@@ -111,26 +130,12 @@ def _extract_file(
 ) -> FileFeatures:
     cache = None if cache_dir is None else _cache_path(cache_dir, utterance, config)
     if cache is not None and cache.is_file():
-        with np.load(cache) as stored:
-            frames = FrameFeatures(
-                mfcc=stored["mfcc"],
-                pitch=stored["pitch"],
-                zcr=stored["zcr"],
-                energy=stored["energy"],
-            )
-        return FileFeatures(utterance=utterance, frames=frames)
+        return FileFeatures(utterance=utterance, frames=load_frames(cache))
 
     signal = load_audio(utterance.path, sample_rate=config.sample_rate)
     frames = extract_features(signal, config)
     if cache is not None:
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(
-            cache,
-            mfcc=frames.mfcc,
-            pitch=frames.pitch,
-            zcr=frames.zcr,
-            energy=frames.energy,
-        )
+        save_frames(cache, frames)
     return FileFeatures(utterance=utterance, frames=frames)
 
 

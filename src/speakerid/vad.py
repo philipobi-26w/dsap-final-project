@@ -60,13 +60,20 @@ def fit_vad(train_frames: Sequence[FrameFeatures], config: VadConfig) -> VadThre
     )
 
 
+def stack_features(
+    frames: FrameFeatures, mask: NDArray[np.bool_]
+) -> NDArray[np.float64]:
+    """MFCC + pitch of the masked frames as an (n, n_mfcc + 1) matrix."""
+    return np.column_stack([frames.mfcc[mask], frames.pitch[mask]])
+
+
 def select_voiced(
     frames: FrameFeatures, thresholds: VadThresholds
 ) -> NDArray[np.float64]:
     """Stack MFCC + pitch of the voiced frames into an (n, n_mfcc + 1) matrix."""
     mask = voiced_mask(frames, thresholds)
     if mask.any():
-        return np.column_stack([frames.mfcc[mask], frames.pitch[mask]])
+        return stack_features(frames, mask)
     # Fallback: keep every frame so the file still gets a prediction.
     pitch = np.where(np.isfinite(frames.pitch), frames.pitch, thresholds.fallback_pitch)
     return np.column_stack([frames.mfcc, pitch])
