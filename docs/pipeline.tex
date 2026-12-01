@@ -98,8 +98,11 @@ The package is organised as one module per pipeline stage. A stage is a
 function, or a small class when it holds fitted state. It takes a frozen
 dataclass as input together with its own configuration, and returns another
 frozen dataclass. The module \code{experiment} composes the stages; nothing
-else reaches into another stage's internals. \Cref{fig:overview} shows both
-tasks and the types that flow between the stages.
+else reaches into another stage's internals. All configurations and all data
+structures passed between stages live in one module, \code{protocol}, whose
+docstring lists the data flow; the stage modules hold only behaviour.
+\Cref{fig:overview} shows both tasks and the types that flow between the
+stages.
 
 \begin{figure}[p]
   \centering
@@ -263,7 +266,12 @@ exploring; everything else is a library default or a literal at the call site.
 \Cref{fig:structures-files,fig:structures-conversations} show every dataclass
 that crosses a stage boundary, with its typed fields. A diamond marks
 composition: the structure at the diamond holds the other one. All structures
-are frozen, so a stage can never modify its input.
+are frozen, so a stage can never modify its input. They are all defined in
+\code{speakerid.protocol}. The classifier in \code{FittedPipeline} is typed as
+\code{SpeakerClassifier}, a structural \code{typing.Protocol} with
+\code{classes}, \code{fit}, \code{frame\_scores}, \code{frame\_log\_posteriors}
+and \code{predict}; \code{KnnClassifier} and \code{GmmClassifier} satisfy it
+without inheriting from it.
 
 \begin{figure}[htbp]
   \centering
@@ -275,7 +283,7 @@ are frozen, so a stage can never modify its input.
     \node[ds, right=of utt] (frames) {FrameFeatures\nodepart{second}mfcc: (T, 13)\\pitch: (T,), NaN if unvoiced\\zcr: (T,)\\energy: (T,)\\n\_frames: int (property)};
     \node[ds, below=of frames] (file) {FileFeatures\nodepart{second}utterance: Utterance\\frames: FrameFeatures};
     \node[ds, below=of file] (thr) {VadThresholds\nodepart{second}min\_energy: float\\max\_zcr: float\\fallback\_pitch: float};
-    \node[ds, below=of thr] (fitp) {FittedPipeline\nodepart{second}thresholds: VadThresholds\\scaler: StandardScaler\\classifier: Knn | GmmClassifier};
+    \node[ds, below=of thr] (fitp) {FittedPipeline\nodepart{second}thresholds: VadThresholds\\scaler: StandardScaler\\classifier: SpeakerClassifier};
 
     \node[ds, right=of frames] (fpred) {FilePrediction\nodepart{second}utterance: Utterance\\predicted: str\\n\_frames: int};
     \node[ds, below=of fpred] (preds) {Predictions\nodepart{second}frame\_true: (N,) str\\frame\_predicted: (N,) str\\files: tuple[FilePrediction, ...]};

@@ -1,7 +1,6 @@
 """Frame classifiers with a file-level decision: KNN vote and per-speaker GMMs."""
 
-from dataclasses import dataclass
-from typing import Literal, Self
+from typing import Self
 
 import numpy as np
 from numpy.typing import NDArray
@@ -9,22 +8,12 @@ from scipy.special import log_softmax
 from sklearn.mixture import GaussianMixture
 from sklearn.neighbors import KNeighborsClassifier
 
+from speakerid.protocol import GmmConfig, KnnConfig
+
 # With K = 5 most speakers get exactly zero probability on a frame. Flooring
 # keeps their log-probability finite, so the HMM decoder can still bridge a
 # single misclassified frame instead of being forced to follow it.
 KNN_PROBABILITY_FLOOR = 1e-3
-
-
-@dataclass(frozen=True)
-class KnnConfig:
-    n_neighbors: int = 5
-
-
-@dataclass(frozen=True)
-class GmmConfig:
-    n_components: int = 32
-    covariance_type: Literal["full", "tied", "diag", "spherical"] = "diag"
-    seed: int = 0
 
 
 def inverse_square(distances: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -104,6 +93,3 @@ class GmmClassifier:
 
     def predict(self, features: NDArray[np.float64]) -> NDArray[np.str_]:
         return self.classes[np.argmax(self.frame_scores(features), axis=1)]
-
-
-type SpeakerClassifier = KnnClassifier | GmmClassifier

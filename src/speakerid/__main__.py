@@ -7,11 +7,8 @@ from typing import Literal
 
 import pandas as pd
 
-from speakerid.data import DataConfig, fetch_vctk
+from speakerid.data import fetch_vctk
 from speakerid.experiment import (
-    CLASSIFIERS,
-    ClassifierName,
-    ExperimentConfig,
     conversation_summary_table,
     decoder_params_table,
     run_conversation_experiment,
@@ -20,6 +17,7 @@ from speakerid.experiment import (
     save_result,
     summary_table,
 )
+from speakerid.protocol import CLASSIFIERS, ClassifierName, DataConfig, ExperimentConfig
 
 type Task = Literal["files", "conversations"]
 

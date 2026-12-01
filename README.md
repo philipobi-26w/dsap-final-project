@@ -83,7 +83,8 @@ In notebooks, compose the stages directly and vary configs with `dataclasses.rep
 
 ```python
 from dataclasses import replace
-from speakerid.experiment import ExperimentConfig, run_experiment, summary_table
+from speakerid.experiment import run_experiment, summary_table
+from speakerid.protocol import ExperimentConfig
 
 base = ExperimentConfig()
 result = run_experiment(replace(base, gmm=replace(base.gmm, n_components=64)))
@@ -94,6 +95,7 @@ summary_table(result)
 
 | Module | Stage |
 |---|---|
+| `protocol` | All configs and the data structures passed between stages, with the data flow in its docstring; start here |
 | `data` | Reads speaker info, selects speakers, lists utterances (with a shared-text flag), makes the train/test split, loads audio |
 | `features` | MFCC, pYIN pitch, ZCR and short-time energy per frame, with a per-file cache |
 | `vad` | Calibrates voiced-frame thresholds on the training frames and stacks MFCC + pitch |

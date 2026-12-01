@@ -2,38 +2,19 @@
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from sklearn.metrics import accuracy_score, confusion_matrix
 
-from speakerid.data import Utterance
-
-
-@dataclass(frozen=True)
-class FilePrediction:
-    utterance: Utterance
-    predicted: str
-    n_frames: int
-
-
-@dataclass(frozen=True)
-class Predictions:
-    frame_true: NDArray[np.str_]
-    frame_predicted: NDArray[np.str_]
-    files: tuple[FilePrediction, ...]
-
-
-@dataclass(frozen=True)
-class Scores:
-    frame_accuracy: float
-    file_accuracy: float
-    # Rows are true speakers, columns predicted speakers.
-    frame_confusion: pd.DataFrame
-    file_confusion: pd.DataFrame
-    file_predictions: pd.DataFrame
+from speakerid.protocol import (
+    ConversationPrediction,
+    FilePrediction,
+    Predictions,
+    Scores,
+    SegmentationScores,
+)
 
 
 def confusion_table(
@@ -84,27 +65,6 @@ def fold_table(folds: Sequence[Scores]) -> pd.DataFrame:
         },
         index=pd.RangeIndex(1, len(folds) + 1, name="fold"),
     )
-
-
-@dataclass(frozen=True)
-class ConversationPrediction:
-    """Decoded labels for the voiced frames of one conversation."""
-
-    conversation_id: str
-    true: NDArray[np.str_]  # "" where the frame lies in a pause
-    predicted: NDArray[np.str_]
-    turn: NDArray[np.int_]  # -1 where the frame lies in a pause
-
-
-@dataclass(frozen=True)
-class SegmentationScores:
-    # Over voiced frames that lie inside a turn.
-    frame_accuracy: float
-    # A turn counts as correct when most of its frames carry its speaker.
-    turn_accuracy: float
-    # Predicted speaker changes per true change; 1 means no fragmentation.
-    change_ratio: float
-    frame_confusion: pd.DataFrame
 
 
 def _majority(labels: NDArray[np.str_]) -> str:

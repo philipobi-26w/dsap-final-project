@@ -1,29 +1,11 @@
 """Voiced-frame selection by short-time energy, zero-crossing rate and pitch."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
 
-from speakerid.features import FrameFeatures
-
-
-@dataclass(frozen=True)
-class VadConfig:
-    # MATLAB's absolute energy threshold (0.005) depends on its signal scaling
-    # and frame length, so the threshold is a quantile of the training frames.
-    energy_quantile: float = 0.25
-    # ZCR is crossings per sample, independent of scale, so 0.2 carries over.
-    max_zcr: float = 0.2
-
-
-@dataclass(frozen=True)
-class VadThresholds:
-    min_energy: float
-    max_zcr: float
-    # Stands in for missing pitch when a file has no voiced frames at all.
-    fallback_pitch: float
+from speakerid.protocol import FrameFeatures, VadConfig, VadThresholds
 
 
 def _energy_zcr_mask(

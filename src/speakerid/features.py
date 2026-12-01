@@ -2,7 +2,6 @@
 
 import hashlib
 import math
-from dataclasses import dataclass
 from pathlib import Path
 
 import joblib
@@ -11,47 +10,12 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.signal import get_window
 
-from speakerid.data import Utterance, load_audio
+from speakerid.data import load_audio
+from speakerid.protocol import FeatureConfig, FileFeatures, FrameFeatures, Utterance
 
 # MATLAB's pitch() search range.
 PITCH_FMIN_HZ = 50.0
 PITCH_FMAX_HZ = 400.0
-
-
-@dataclass(frozen=True)
-class FeatureConfig:
-    # 16 kHz and a 10 ms hop instead of MathWorks' 48 kHz / 5 ms: speech energy
-    # sits well below 8 kHz, and a quarter of the frames keeps KNN tractable.
-    sample_rate: int = 16_000
-    frame_length_s: float = 0.030
-    hop_s: float = 0.010
-    n_mfcc: int = 13
-
-    @property
-    def frame_length(self) -> int:
-        return round(self.frame_length_s * self.sample_rate)
-
-    @property
-    def hop_length(self) -> int:
-        return round(self.hop_s * self.sample_rate)
-
-
-@dataclass(frozen=True)
-class FrameFeatures:
-    mfcc: NDArray[np.float64]  # (n_frames, n_mfcc)
-    pitch: NDArray[np.float64]  # (n_frames,), NaN on unvoiced frames
-    zcr: NDArray[np.float64]  # (n_frames,), crossings per sample
-    energy: NDArray[np.float64]  # (n_frames,), sum of squared windowed samples
-
-    @property
-    def n_frames(self) -> int:
-        return len(self.pitch)
-
-
-@dataclass(frozen=True)
-class FileFeatures:
-    utterance: Utterance
-    frames: FrameFeatures
 
 
 def _pitch_frame_length(sample_rate: int) -> int:

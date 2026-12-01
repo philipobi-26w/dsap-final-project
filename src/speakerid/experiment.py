@@ -4,9 +4,7 @@
 experiment`` labels who speaks when in synthetic conversations."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -14,101 +12,42 @@ from numpy.typing import NDArray
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler
 
-from speakerid.classifiers import (
-    GmmClassifier,
-    GmmConfig,
-    KnnClassifier,
-    KnnConfig,
-    SpeakerClassifier,
-    decide_file,
-)
+from speakerid.classifiers import GmmClassifier, KnnClassifier, decide_file
 from speakerid.conversations import (
-    ConversationConfig,
-    ConversationFeatures,
-    FrameTruth,
     build_conversations,
     conversation_table,
     extract_conversations,
     frame_truth,
 )
-from speakerid.data import DataConfig, Split, build_split, save_split
-from speakerid.evaluation import (
-    FilePrediction,
-    Predictions,
-    Scores,
-    SegmentationScores,
-    fold_table,
-    score,
-    score_segmentation,
-)
-from speakerid.features import FeatureConfig, FileFeatures, extract_files
-from speakerid.segmentation import (
+from speakerid.data import build_split, save_split
+from speakerid.evaluation import fold_table, score, score_segmentation
+from speakerid.features import extract_files
+from speakerid.protocol import (
+    CLASSIFIERS,
     DECODERS,
+    ClassifierName,
+    ConversationFeatures,
+    ConversationResult,
     Decoder,
     DecoderParams,
+    ExperimentConfig,
+    ExperimentResult,
+    FeatureConfig,
+    FileFeatures,
+    FilePrediction,
+    FittedPipeline,
+    FrameTruth,
+    Predictions,
     ScoredConversation,
-    SegmentationConfig,
-    decode,
-    tune_decoders,
-)
-from speakerid.vad import (
+    Scores,
+    SegmentationScores,
+    SpeakerClassifier,
+    Split,
+    SubsetSize,
     VadConfig,
-    VadThresholds,
-    fit_vad,
-    select_voiced,
-    stack_features,
-    voiced_mask,
 )
-
-type ClassifierName = Literal["knn", "gmm"]
-CLASSIFIERS: tuple[ClassifierName, ...] = ("knn", "gmm")
-
-
-@dataclass(frozen=True)
-class ExperimentConfig:
-    data: DataConfig = DataConfig()
-    features: FeatureConfig = FeatureConfig()
-    vad: VadConfig = VadConfig()
-    knn: KnnConfig = KnnConfig()
-    gmm: GmmConfig = GmmConfig()
-    conversations: ConversationConfig = ConversationConfig()
-    segmentation: SegmentationConfig = SegmentationConfig()
-    cv_folds: int = 5
-    output_dir: Path = Path("data/runs/default")
-    cache_dir: Path | None = Path("data/cache")
-
-
-@dataclass(frozen=True)
-class FittedPipeline:
-    thresholds: VadThresholds
-    scaler: StandardScaler
-    classifier: SpeakerClassifier
-
-
-@dataclass(frozen=True)
-class SubsetSize:
-    n_speakers: int
-    n_train_files: int
-    n_test_files: int
-    files_per_speaker: float
-    seconds_per_file: float  # approximated as frames x hop
-
-
-@dataclass(frozen=True)
-class ExperimentResult:
-    config: ExperimentConfig
-    split: Split
-    subset: SubsetSize
-    cv: dict[ClassifierName, tuple[Scores, ...]]
-    test: dict[ClassifierName, Scores]
-
-
-@dataclass(frozen=True)
-class ConversationResult:
-    config: ExperimentConfig
-    split: Split
-    decoder_params: dict[ClassifierName, DecoderParams]
-    test: dict[ClassifierName, dict[Decoder, SegmentationScores]]
+from speakerid.segmentation import decode, tune_decoders
+from speakerid.vad import fit_vad, select_voiced, stack_features, voiced_mask
 
 
 def make_classifier(

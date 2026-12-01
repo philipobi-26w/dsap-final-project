@@ -2,9 +2,7 @@
 
 import hashlib
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
 
 import joblib
 import numpy as np
@@ -12,52 +10,17 @@ import pandas as pd
 import soundfile as sf
 from numpy.typing import NDArray
 
-from speakerid.data import Utterance, load_audio
-from speakerid.features import (
+from speakerid.data import load_audio
+from speakerid.features import extract_features, load_frames, save_frames
+from speakerid.protocol import (
+    Conversation,
+    ConversationConfig,
+    ConversationFeatures,
     FeatureConfig,
-    FrameFeatures,
-    extract_features,
-    load_frames,
-    save_frames,
+    FrameTruth,
+    Segment,
+    Utterance,
 )
-
-
-@dataclass(frozen=True)
-class ConversationConfig:
-    n_conversations: int = 10
-    speakers_per_conversation: int = 3
-    n_turns: int = 16
-    # A turn is 1..max consecutive utterances of one speaker (~3 s each).
-    max_utterances_per_turn: int = 3
-    # Silence between any two utterances, drawn uniformly from this range.
-    pause_s: tuple[float, float] = (0.1, 0.8)
-    seed: int = 0
-
-
-@dataclass(frozen=True)
-class Segment:
-    utterance: Utterance
-    start_s: float
-    end_s: float
-    turn: int
-
-
-@dataclass(frozen=True)
-class Conversation:
-    conversation_id: str
-    segments: tuple[Segment, ...]
-    duration_s: float
-
-
-@dataclass(frozen=True)
-class ConversationFeatures:
-    conversation: Conversation
-    frames: FrameFeatures
-
-
-class FrameTruth(NamedTuple):
-    speaker: NDArray[np.str_]  # (n_frames,), "" in pauses
-    turn: NDArray[np.int_]  # (n_frames,), -1 in pauses
 
 
 def _pools(

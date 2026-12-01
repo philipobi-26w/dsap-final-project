@@ -11,8 +11,6 @@ Three decoders on the same classifier output:
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Literal
 
 import librosa
 import numpy as np
@@ -20,37 +18,14 @@ from numpy.typing import NDArray
 from scipy.ndimage import uniform_filter1d
 from scipy.special import softmax
 
-from speakerid.conversations import Conversation, FrameTruth
-from speakerid.evaluation import ConversationPrediction
-
-type Decoder = Literal["frame", "window", "hmm"]
-DECODERS: tuple[Decoder, ...] = ("frame", "window", "hmm")
-
-
-@dataclass(frozen=True)
-class SegmentationConfig:
-    # Candidates tried by CV on training conversations; the best one is kept,
-    # and ties go to the earlier, i.e. less smoothing, candidate.
-    window_s: tuple[float, ...] = (0.25, 0.5, 1.0, 2.0)
-    acoustic_scale: tuple[float, ...] = (1.0, 0.5, 0.2, 0.1, 0.05, 0.02)
-
-
-@dataclass(frozen=True)
-class DecoderParams:
-    window_frames: int
-    acoustic_scale: float
-    self_loop: float
-
-
-@dataclass(frozen=True)
-class ScoredConversation:
-    """Classifier output on the voiced frames of one conversation."""
-
-    conversation: Conversation
-    classes: NDArray[np.str_]
-    frame_scores: NDArray[np.float64]  # (n_voiced, n_speakers), as decide_file uses
-    log_posteriors: NDArray[np.float64]  # (n_voiced, n_speakers)
-    truth: FrameTruth  # restricted to the voiced frames
+from speakerid.protocol import (
+    ConversationPrediction,
+    Decoder,
+    DecoderParams,
+    FrameTruth,
+    ScoredConversation,
+    SegmentationConfig,
+)
 
 
 def decode_frames(frame_scores: NDArray[np.float64]) -> NDArray[np.intp]:

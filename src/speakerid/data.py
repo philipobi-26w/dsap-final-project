@@ -3,10 +3,8 @@
 import re
 import zipfile
 from collections import Counter
-from dataclasses import dataclass
 from operator import attrgetter
 from pathlib import Path
-from typing import Literal
 
 import librosa
 import numpy as np
@@ -16,7 +14,7 @@ import soundfile as sf
 from numpy.typing import NDArray
 from sklearn.model_selection import train_test_split
 
-type Mic = Literal["mic1", "mic2"]
+from speakerid.protocol import DataConfig, Mic, Speaker, Split, Utterance
 
 # VCTK-Corpus-0.92.zip on Edinburgh DataShare (11.7 GB); the MD5 is the one the
 # DataShare API reports for this bitstream.
@@ -25,40 +23,6 @@ VCTK_URL = (
     "535f4286-e54c-4038-838c-a02285e32cb2/content"
 )
 VCTK_MD5 = "8a6ba2946b36fcbef0212cad601f4bfa"
-
-
-@dataclass(frozen=True)
-class DataConfig:
-    root: Path = Path("data/VCTK-Corpus-0.92")
-    mic: Mic = "mic2"
-    n_speakers: int = 10
-    # Explicit speaker IDs override the seeded gender-balanced draw.
-    speakers: tuple[str, ...] | None = None
-    files_per_speaker: int | None = None
-    test_fraction: float = 0.2
-    seed: int = 0
-
-
-@dataclass(frozen=True)
-class Speaker:
-    speaker_id: str
-    gender: str
-    accent: str
-
-
-@dataclass(frozen=True)
-class Utterance:
-    speaker: str
-    utterance_id: str
-    path: Path
-    # Read by several speakers (Rainbow Passage, elicitation paragraph).
-    shared_text: bool
-
-
-@dataclass(frozen=True)
-class Split:
-    train: tuple[Utterance, ...]
-    test: tuple[Utterance, ...]
 
 
 def read_speaker_info(root: Path) -> tuple[Speaker, ...]:
