@@ -1,335 +1,266 @@
-"""Compose the stages: split, features, VAD, normalisation, classifier, scores.
+"""Compose the stages: pretrain on the background speakers, tune on dev
+conversations, report the DER on eval conversations, and save the best setting
+for the live demo."""
 
-``run_experiment`` identifies the speaker of single files; ``run_conversation_
-experiment`` labels who speaks when in synthetic conversations."""
-
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
+import soundfile as sf
 from numpy.typing import NDArray
-from sklearn.model_selection import StratifiedKFold
-from sklearn.preprocessing import StandardScaler
+from sklearn.mixture import GaussianMixture
 
-from speakerid.classifiers import GmmClassifier, KnnClassifier, decide_file
 from speakerid.conversations import (
     build_conversations,
     conversation_table,
-    extract_conversations,
     frame_truth,
+    render,
+    stream_conversations,
 )
-from speakerid.data import build_split, save_split
-from speakerid.evaluation import fold_table, score, score_segmentation
+from speakerid.data import list_utterances, save_groups, split_speakers
+from speakerid.diarization import cluster_offline, cluster_online
+from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
+from speakerid.evaluation import frame_labels, score_diarization, total
 from speakerid.features import extract_files
 from speakerid.protocol import (
-    CLASSIFIERS,
-    DECODERS,
-    ClassifierName,
-    ConversationFeatures,
-    ConversationResult,
-    Decoder,
-    DecoderParams,
+    MODES,
+    ClusteringConfig,
+    Conversation,
+    DiarizationResult,
+    DiarizationScores,
+    DiarizerModel,
+    Embedder,
+    EmbeddingConfig,
     ExperimentConfig,
-    ExperimentResult,
-    FeatureConfig,
-    FileFeatures,
-    FilePrediction,
-    FittedPipeline,
-    FrameTruth,
-    Predictions,
-    ScoredConversation,
-    Scores,
-    SegmentationScores,
-    SpeakerClassifier,
-    Split,
-    SubsetSize,
-    VadConfig,
+    FrameFeatures,
+    Mode,
+    SpeakerGroups,
+    Step,
+    VoicedFrames,
 )
-from speakerid.segmentation import decode, tune_decoders
-from speakerid.vad import fit_vad, select_voiced, stack_features, voiced_mask
+from speakerid.streaming import embed_steps
+
+MODEL_FILE = "model.joblib"
 
 
-def make_classifier(
-    name: ClassifierName, config: ExperimentConfig
-) -> SpeakerClassifier:
-    match name:
-        case "knn":
-            return KnnClassifier(config.knn)
-        case "gmm":
-            return GmmClassifier(config.gmm)
+@dataclass(frozen=True)
+class _Recordings:
+    conversations: tuple[Conversation, ...]
+    frames: tuple[FrameFeatures, ...]
+    truth: tuple[NDArray[np.str_], ...]
 
 
-def _speaker_labels(
-    files: Sequence[FileFeatures], matrices: Sequence[NDArray[np.float64]]
-) -> NDArray[np.str_]:
-    return np.concatenate(
-        [
-            np.full(len(x), f.utterance.speaker)
-            for f, x in zip(files, matrices, strict=True)
-        ]
+def load_background(
+    config: ExperimentConfig, groups: SpeakerGroups
+) -> tuple[VoicedFrames, ...]:
+    utterances = list_utterances(
+        groups.background,
+        config.data,
+        files_per_speaker=config.data.background_files_per_speaker,
+    )
+    frames = extract_files(utterances, config.features, cache_dir=config.cache_dir)
+    return tuple(
+        voiced_frames(f, u.speaker, config.vad)
+        for u, f in zip(utterances, frames, strict=True)
     )
 
 
-def fit_pipeline(
-    train: Sequence[FileFeatures],
-    classifier: SpeakerClassifier,
-    vad_config: VadConfig,
-) -> FittedPipeline:
-    # VAD thresholds, normaliser and classifier all learn from training files only.
-    thresholds = fit_vad([f.frames for f in train], vad_config)
-    matrices = [select_voiced(f.frames, thresholds) for f in train]
-    scaler = StandardScaler().fit(np.vstack(matrices))
-    classifier.fit(
-        scaler.transform(np.vstack(matrices)), _speaker_labels(train, matrices)
-    )
-    return FittedPipeline(thresholds=thresholds, scaler=scaler, classifier=classifier)
-
-
-def predict(pipeline: FittedPipeline, files: Sequence[FileFeatures]) -> Predictions:
-    matrices = [
-        pipeline.scaler.transform(select_voiced(f.frames, pipeline.thresholds))
-        for f in files
-    ]
-    classifier = pipeline.classifier
-    # Score all frames in one call (batched KNN queries), then cut per file.
-    frame_scores = classifier.frame_scores(np.vstack(matrices))
-    bounds = np.cumsum([0, *(len(x) for x in matrices)])
-    file_predictions = tuple(
-        FilePrediction(
-            utterance=f.utterance,
-            predicted=decide_file(frame_scores[start:stop], classifier.classes),
-            n_frames=int(stop - start),
-        )
-        for f, start, stop in zip(files, bounds[:-1], bounds[1:], strict=True)
-    )
-    return Predictions(
-        frame_true=_speaker_labels(files, matrices),
-        frame_predicted=classifier.classes[np.argmax(frame_scores, axis=1)],
-        files=file_predictions,
-    )
-
-
-def cv_folds(
-    train: Sequence[FileFeatures], config: ExperimentConfig
-) -> list[tuple[NDArray[np.intp], NDArray[np.intp]]]:
-    # Folds over whole training files; the test set is never touched here.
-    speakers = [f.utterance.speaker for f in train]
-    folds = StratifiedKFold(
-        n_splits=config.cv_folds, shuffle=True, random_state=config.data.seed
-    )
-    return list(folds.split(np.zeros(len(train)), speakers))
-
-
-def cross_validate(
-    train: Sequence[FileFeatures], name: ClassifierName, config: ExperimentConfig
-) -> tuple[Scores, ...]:
-    labels = sorted({f.utterance.speaker for f in train})
-    scores = []
-    for fit_index, val_index in cv_folds(train, config):
-        pipeline = fit_pipeline(
-            [train[i] for i in fit_index], make_classifier(name, config), config.vad
-        )
-        predictions = predict(pipeline, [train[i] for i in val_index])
-        scores.append(score(predictions, labels))
-    return tuple(scores)
-
-
-def subset_size(
-    split: Split, files: Sequence[FileFeatures], config: FeatureConfig
-) -> SubsetSize:
-    n_speakers = len({u.speaker for u in split.train})
-    n_files = len(split.train) + len(split.test)
-    return SubsetSize(
-        n_speakers=n_speakers,
-        n_train_files=len(split.train),
-        n_test_files=len(split.test),
-        files_per_speaker=n_files / n_speakers,
-        seconds_per_file=float(
-            np.mean([f.frames.n_frames for f in files]) * config.hop_s
-        ),
-    )
-
-
-def run_experiment(
-    config: ExperimentConfig,
-    *,
-    classifiers: Sequence[ClassifierName] = CLASSIFIERS,
-) -> ExperimentResult:
-    split = build_split(config.data)
-    save_split(split, config.output_dir / "split.csv")
-    train = extract_files(split.train, config.features, cache_dir=config.cache_dir)
-    test = extract_files(split.test, config.features, cache_dir=config.cache_dir)
-    labels = sorted({u.speaker for u in split.train})
-
-    cv: dict[ClassifierName, tuple[Scores, ...]] = {}
-    test_scores: dict[ClassifierName, Scores] = {}
-    for name in classifiers:
-        if config.cv_folds > 1:
-            cv[name] = cross_validate(train, name, config)
-        pipeline = fit_pipeline(train, make_classifier(name, config), config.vad)
-        test_scores[name] = score(predict(pipeline, test), labels)
-
-    return ExperimentResult(
-        config=config,
-        split=split,
-        subset=subset_size(split, train + test, config.features),
-        cv=cv,
-        test=test_scores,
-    )
-
-
-def summary_table(result: ExperimentResult) -> pd.DataFrame:
-    rows = {}
-    for name, test in result.test.items():
-        row = {
-            "test_frame_accuracy": test.frame_accuracy,
-            "test_file_accuracy": test.file_accuracy,
-        }
-        if name in result.cv:
-            folds = fold_table(result.cv[name])
-            row |= {
-                "cv_frame_accuracy": folds["frame_accuracy"].mean(),
-                "cv_frame_accuracy_std": folds["frame_accuracy"].std(),
-                "cv_file_accuracy": folds["file_accuracy"].mean(),
-            }
-        rows[name] = row
-    return pd.DataFrame.from_dict(rows, orient="index").rename_axis("classifier")
-
-
-def save_result(result: ExperimentResult, output_dir: Path) -> None:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    summary_table(result).to_csv(output_dir / "summary.csv")
-    for name, test in result.test.items():
-        test.file_predictions.to_csv(output_dir / f"test_files_{name}.csv", index=False)
-        test.frame_confusion.to_csv(output_dir / f"test_frame_confusion_{name}.csv")
-        test.file_confusion.to_csv(output_dir / f"test_file_confusion_{name}.csv")
-
-
-def score_conversation(
-    pipeline: FittedPipeline, features: ConversationFeatures, *, hop_s: float
-) -> ScoredConversation:
-    mask = voiced_mask(features.frames, pipeline.thresholds)
-    matrix = pipeline.scaler.transform(stack_features(features.frames, mask))
-    truth = frame_truth(features.conversation, features.frames.n_frames, hop_s)
-    classifier = pipeline.classifier
-    return ScoredConversation(
-        conversation=features.conversation,
-        classes=classifier.classes,
-        frame_scores=classifier.frame_scores(matrix),
-        log_posteriors=classifier.frame_log_posteriors(matrix),
-        truth=FrameTruth(speaker=truth.speaker[mask], turn=truth.turn[mask]),
-    )
-
-
-def _conversation_features(
-    files: Sequence[FileFeatures], config: ExperimentConfig
-) -> tuple[ConversationFeatures, ...]:
+def _recordings(speakers: tuple[str, ...], config: ExperimentConfig) -> _Recordings:
     conversations = build_conversations(
-        [f.utterance for f in files], config.conversations
+        list_utterances(speakers, config.data), config.conversations
     )
-    return extract_conversations(
+    frames = stream_conversations(
         conversations, config.features, cache_dir=config.cache_dir
     )
+    truth = tuple(
+        frame_truth(c, f.n_frames, config.features.hop_s)
+        for c, f in zip(conversations, frames, strict=True)
+    )
+    return _Recordings(conversations, frames, truth)
 
 
-def run_conversation_experiment(
-    config: ExperimentConfig,
-    *,
-    classifiers: Sequence[ClassifierName] = CLASSIFIERS,
-) -> ConversationResult:
-    if config.cv_folds < 2:
-        msg = "the decoders are tuned by CV, so cv_folds must be at least 2"
-        raise ValueError(msg)
-    split = build_split(config.data)
-    save_split(split, config.output_dir / "split.csv")
-    train = extract_files(split.train, config.features, cache_dir=config.cache_dir)
-    test = extract_files(split.test, config.features, cache_dir=config.cache_dir)
-    labels = sorted({u.speaker for u in split.train})
+def _steps(
+    recordings: _Recordings, embedder: Embedder, config: ExperimentConfig
+) -> list[list[Step]]:
+    tasks = (
+        joblib.delayed(embed_steps)(
+            frames, embedder, features=config.features, vad=config.vad
+        )
+        for frames in recordings.frames
+    )
+    return list(joblib.Parallel(n_jobs=-1)(tasks))
+
+
+def _clusterer(
+    mode: Mode, embedding: EmbeddingConfig
+) -> Callable[[Sequence[Step], ClusteringConfig], list[int | None]]:
+    if mode == "online":
+        return cluster_online
+    shift = round((embedding.window_s - embedding.step_s) / (2 * embedding.step_s))
+    return lambda steps, config: cluster_offline(steps, config, centre_shift=shift)
+
+
+def _score(
+    steps: list[list[Step]],
+    recordings: _Recordings,
+    cluster: Callable[[Sequence[Step], ClusteringConfig], list[int | None]],
+    clustering: ClusteringConfig,
+    hop_s: float,
+) -> list[DiarizationScores]:
+    return [
+        score_diarization(
+            truth, frame_labels(s, cluster(s, clustering), len(truth), hop_s)
+        )
+        for s, truth in zip(steps, recordings.truth, strict=True)
+    ]
+
+
+def _with_threshold(
+    clustering: ClusteringConfig, mode: Mode, threshold: float
+) -> ClusteringConfig:
+    if mode == "online":
+        return replace(clustering, online_threshold=threshold)
+    return replace(clustering, offline_threshold=threshold)
+
+
+def _row(scores: list[DiarizationScores]) -> dict[str, float]:
+    pooled = total(scores)
+    return {
+        "der": pooled.der,
+        "missed": pooled.missed / pooled.speech,
+        "false_alarm": pooled.false_alarm / pooled.speech,
+        "confusion": pooled.confusion / pooled.speech,
+        "speaker_count_error": float(
+            np.mean([abs(s.predicted_speakers - s.true_speakers) for s in scores])
+        ),
+    }
+
+
+def run_diarization(config: ExperimentConfig) -> DiarizationResult:
+    groups = split_speakers(config.data)
+    print(
+        f"{len(groups.background)} background, {len(groups.dev)} dev, "
+        f"{len(groups.eval)} eval speakers",
+        flush=True,
+    )
+    background = load_background(config, groups)
+    dev = _recordings(groups.dev, config)
+    eval_ = _recordings(groups.eval, config)
     hop_s = config.features.hop_s
 
-    # Tuning conversations come from each fold's validation files, so the fold
-    # classifier never scores audio it was trained on. They are shared by all
-    # classifiers.
-    folds = cv_folds(train, config)
-    fold_conversations = [
-        _conversation_features([train[i] for i in val_index], config)
-        for _, val_index in folds
+    ubm: GaussianMixture | None = None
+    if "ubm" in config.tuning.methods:
+        print("fitting the UBM", flush=True)
+        ubm = fit_ubm(background, config.embedding)
+
+    dev_rows, eval_rows = [], []
+    best: tuple[float, DiarizerModel] | None = None
+    for method in config.tuning.methods:
+        for window_s in config.tuning.window_s:
+            embedding = replace(config.embedding, method=method, window_s=window_s)
+            embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
+            dev_steps = _steps(dev, embedder, config)
+            eval_steps = _steps(eval_, embedder, config)
+            clustering = config.clustering
+            for mode in MODES:
+                cluster = _clusterer(mode, embedding)
+                # Ties keep the first, i.e. lowest, threshold.
+                tuned = min(
+                    (
+                        (
+                            total(
+                                _score(
+                                    dev_steps,
+                                    dev,
+                                    cluster,
+                                    _with_threshold(clustering, mode, t),
+                                    hop_s,
+                                )
+                            ).der,
+                            t,
+                        )
+                        for t in config.tuning.thresholds
+                    ),
+                    key=lambda pair: pair[0],
+                )
+                clustering = _with_threshold(clustering, mode, tuned[1])
+                setting = {
+                    "method": method,
+                    "window_s": window_s,
+                    "mode": mode,
+                    "threshold": tuned[1],
+                }
+                dev_rows.append(
+                    setting | _row(_score(dev_steps, dev, cluster, clustering, hop_s))
+                )
+                eval_rows.append(
+                    setting
+                    | _row(_score(eval_steps, eval_, cluster, clustering, hop_s))
+                )
+                print(
+                    f"{method:5s} {window_s:4.2f} s {mode:7s} "
+                    f"threshold {tuned[1]:.2f}: dev DER {dev_rows[-1]['der']:.3f}, "
+                    f"eval DER {eval_rows[-1]['der']:.3f}",
+                    flush=True,
+                )
+            online_dev_der = dev_rows[-len(MODES)]["der"]
+            if best is None or online_dev_der < best[0]:
+                model = DiarizerModel(
+                    features=config.features,
+                    vad=config.vad,
+                    embedder=embedder,
+                    clustering=clustering,
+                )
+                best = (online_dev_der, model)
+
+    if best is None:
+        msg = "config.tuning has no method or window length to try"
+        raise ValueError(msg)
+    _save_inputs(config, groups, dev, eval_)
+    return DiarizationResult(
+        groups=groups,
+        dev=pd.DataFrame(dev_rows),
+        eval=pd.DataFrame(eval_rows),
+        model=best[1],
+    )
+
+
+def _save_inputs(
+    config: ExperimentConfig,
+    groups: SpeakerGroups,
+    dev: _Recordings,
+    eval_: _Recordings,
+) -> None:
+    output_dir = config.output_dir
+    save_groups(groups, output_dir / "speakers.csv")
+    tables = [
+        conversation_table(dev.conversations).assign(group="dev"),
+        conversation_table(eval_.conversations).assign(group="eval"),
     ]
-    test_conversations = _conversation_features(test, config)
-    conversation_table([c.conversation for c in test_conversations]).to_csv(
-        config.output_dir / "test_conversations.csv", index=False
+    pd.concat(tables).to_csv(output_dir / "conversations.csv", index=False)
+    # A rendered eval conversation, with its true turns, to try `live --replay`.
+    demo = eval_.conversations[0]
+    sf.write(
+        output_dir / "demo_conversation.wav",
+        render(demo, config.features.sample_rate),
+        config.features.sample_rate,
     )
-
-    params: dict[ClassifierName, DecoderParams] = {}
-    scores: dict[ClassifierName, dict[Decoder, SegmentationScores]] = {}
-    for name in classifiers:
-        tuning: list[ScoredConversation] = []
-        for (fit_index, _), conversations in zip(
-            folds, fold_conversations, strict=True
-        ):
-            pipeline = fit_pipeline(
-                [train[i] for i in fit_index], make_classifier(name, config), config.vad
-            )
-            tuning.extend(
-                score_conversation(pipeline, c, hop_s=hop_s) for c in conversations
-            )
-        params[name] = tune_decoders(tuning, config.segmentation, hop_s=hop_s)
-
-        pipeline = fit_pipeline(train, make_classifier(name, config), config.vad)
-        scored = [
-            score_conversation(pipeline, c, hop_s=hop_s) for c in test_conversations
-        ]
-        scores[name] = {
-            decoder: score_segmentation(
-                [decode(s, decoder, params[name]) for s in scored], labels
-            )
-            for decoder in DECODERS
-        }
-
-    return ConversationResult(
-        config=config, split=split, decoder_params=params, test=scores
-    )
+    conversation_table([demo]).to_csv(output_dir / "demo_conversation.csv", index=False)
 
 
-def conversation_summary_table(result: ConversationResult) -> pd.DataFrame:
-    return pd.DataFrame(
-        [
-            {
-                "classifier": name,
-                "decoder": decoder,
-                "frame_accuracy": s.frame_accuracy,
-                "turn_accuracy": s.turn_accuracy,
-                "change_ratio": s.change_ratio,
-            }
-            for name, by_decoder in result.test.items()
-            for decoder, s in by_decoder.items()
-        ]
-    ).set_index(["classifier", "decoder"])
-
-
-def decoder_params_table(result: ConversationResult) -> pd.DataFrame:
-    hop_s = result.config.features.hop_s
-    return pd.DataFrame.from_dict(
-        {
-            name: {
-                "window_frames": p.window_frames,
-                "window_s": p.window_frames * hop_s,
-                "acoustic_scale": p.acoustic_scale,
-                "self_loop": p.self_loop,
-            }
-            for name, p in result.decoder_params.items()
-        },
-        orient="index",
-    ).rename_axis("classifier")
-
-
-def save_conversation_result(result: ConversationResult, output_dir: Path) -> None:
+def save_result(result: DiarizationResult, output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
-    conversation_summary_table(result).to_csv(output_dir / "conversation_summary.csv")
-    decoder_params_table(result).to_csv(output_dir / "decoder_params.csv")
-    for name, by_decoder in result.test.items():
-        for decoder, s in by_decoder.items():
-            s.frame_confusion.to_csv(
-                output_dir / f"test_conversation_confusion_{name}_{decoder}.csv"
-            )
+    result.dev.to_csv(output_dir / "dev.csv", index=False)
+    result.eval.to_csv(output_dir / "eval.csv", index=False)
+    joblib.dump(result.model, output_dir / MODEL_FILE)
+
+
+def load_model(run_dir: Path) -> DiarizerModel:
+    path = run_dir / MODEL_FILE
+    if not path.is_file():
+        msg = f"{path} not found; run `python -m speakerid evaluate` first"
+        raise FileNotFoundError(msg)
+    return joblib.load(path)

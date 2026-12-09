@@ -1,45 +1,58 @@
-"""Voiced-frame selection by short-time energy, zero-crossing rate and pitch."""
+"""Speech frames (energy above an adaptive noise floor) and voiced frames
+(pitched and not noise-like)."""
 
-from collections.abc import Sequence
+from collections import deque
 
 import numpy as np
 from numpy.typing import NDArray
 
-from speakerid.protocol import FrameFeatures, VadConfig, VadThresholds
+from speakerid.features import CHUNK_FRAMES
+from speakerid.protocol import FeatureConfig, FrameFeatures, VadConfig, VadMasks
+
+# Digital silence would give -inf dB; clamp it to a level no microphone reaches.
+SILENCE_DB = -120.0
 
 
-def _energy_zcr_mask(
-    frames: FrameFeatures, *, min_energy: float, max_zcr: float
-) -> NDArray[np.bool_]:
-    return (frames.energy > min_energy) & (frames.zcr < max_zcr)
+def energy_db(frames: FrameFeatures) -> NDArray[np.float64]:
+    return np.maximum(10 * np.log10(frames.energy + 1e-30), SILENCE_DB)
 
 
-def voiced_mask(frames: FrameFeatures, thresholds: VadThresholds) -> NDArray[np.bool_]:
-    passes = _energy_zcr_mask(
-        frames, min_energy=thresholds.min_energy, max_zcr=thresholds.max_zcr
-    )
-    # pYIN marks unvoiced frames with NaN pitch; they cannot be stacked.
-    return passes & np.isfinite(frames.pitch)
+class Vad:
+    """Streaming VAD. MathWorks uses a fixed energy threshold, which depends on
+    the recording level; here the threshold sits ``margin_db`` above a running
+    noise floor (a low quantile of the recent frame energies)."""
+
+    def __init__(self, config: VadConfig, features: FeatureConfig) -> None:
+        self.config = config
+        self._history: deque[float] = deque(
+            maxlen=max(1, round(config.history_s / features.hop_s))
+        )
+        self._n_seen = 0
+        self._threshold = SILENCE_DB
+
+    def masks(self, frames: FrameFeatures) -> VadMasks:
+        level = energy_db(frames)
+        # The floor is updated once per feature chunk on the global frame grid,
+        # so the mask does not depend on how many frames arrive per call.
+        threshold = np.empty_like(level)
+        for i, value in enumerate(level):
+            self._history.append(float(value))
+            if self._n_seen % CHUNK_FRAMES == 0:
+                history = np.fromiter(self._history, float)
+                self._threshold = (
+                    float(np.quantile(history, self.config.floor_quantile))
+                    + self.config.margin_db
+                )
+            self._n_seen += 1
+            threshold[i] = self._threshold
+        return VadMasks(speech=level > threshold, voiced=voiced(frames, self.config))
 
 
-def fit_vad(train_frames: Sequence[FrameFeatures], config: VadConfig) -> VadThresholds:
-    energy = np.concatenate([f.energy for f in train_frames])
-    min_energy = float(np.quantile(energy, config.energy_quantile))
-    voiced_pitch = np.concatenate(
-        [
-            f.pitch[_energy_zcr_mask(f, min_energy=min_energy, max_zcr=config.max_zcr)]
-            for f in train_frames
-        ]
-    )
-    voiced_pitch = voiced_pitch[np.isfinite(voiced_pitch)]
-    if voiced_pitch.size == 0:
-        msg = "no voiced frames in the training data; check the VAD config"
-        raise ValueError(msg)
-    return VadThresholds(
-        min_energy=min_energy,
-        max_zcr=config.max_zcr,
-        fallback_pitch=float(np.median(voiced_pitch)),
-    )
+def voiced(frames: FrameFeatures, config: VadConfig) -> NDArray[np.bool_]:
+    # No energy condition: a trimmed training file has no silence to estimate a
+    # floor from, and pitched frames are well above the noise anyway. pYIN marks
+    # unvoiced frames with NaN pitch; they cannot be stacked.
+    return (frames.zcr < config.max_zcr) & np.isfinite(frames.pitch)
 
 
 def stack_features(
@@ -47,15 +60,3 @@ def stack_features(
 ) -> NDArray[np.float64]:
     """MFCC + pitch of the masked frames as an (n, n_mfcc + 1) matrix."""
     return np.column_stack([frames.mfcc[mask], frames.pitch[mask]])
-
-
-def select_voiced(
-    frames: FrameFeatures, thresholds: VadThresholds
-) -> NDArray[np.float64]:
-    """Stack MFCC + pitch of the voiced frames into an (n, n_mfcc + 1) matrix."""
-    mask = voiced_mask(frames, thresholds)
-    if mask.any():
-        return stack_features(frames, mask)
-    # Fallback: keep every frame so the file still gets a prediction.
-    pitch = np.where(np.isfinite(frames.pitch), frames.pitch, thresholds.fallback_pitch)
-    return np.column_stack([frames.mfcc, pitch])

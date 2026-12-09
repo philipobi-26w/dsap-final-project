@@ -1,9 +1,6 @@
-"""VCTK 0.92 corpus indexing, speaker selection and the train/test split."""
+"""VCTK 0.92: download, indexing and the speaker-disjoint groups."""
 
-import re
 import zipfile
-from collections import Counter
-from operator import attrgetter
 from pathlib import Path
 
 import librosa
@@ -12,9 +9,8 @@ import pandas as pd
 import pooch
 import soundfile as sf
 from numpy.typing import NDArray
-from sklearn.model_selection import train_test_split
 
-from speakerid.protocol import DataConfig, Mic, Speaker, Split, Utterance
+from speakerid.protocol import DataConfig, Mic, Speaker, SpeakerGroups, Utterance
 
 # VCTK-Corpus-0.92.zip on Edinburgh DataShare (11.7 GB); the MD5 is the one the
 # DataShare API reports for this bitstream.
@@ -26,7 +22,7 @@ VCTK_MD5 = "8a6ba2946b36fcbef0212cad601f4bfa"
 
 
 def read_speaker_info(root: Path) -> tuple[Speaker, ...]:
-    lines = (root / "speaker-info.txt").read_text().splitlines()[1:]
+    lines = (root / "speaker-info.txt").read_text(encoding="utf-8").splitlines()[1:]
     speakers = []
     for line in lines:
         fields = line.split()
@@ -40,10 +36,6 @@ def read_speaker_info(root: Path) -> tuple[Speaker, ...]:
 
 def _audio_dir(root: Path, speaker: str) -> Path:
     return root / "wav48_silence_trimmed" / speaker
-
-
-def _transcript_path(root: Path, speaker: str, utterance_id: str) -> Path:
-    return root / "txt" / speaker / f"{utterance_id}.txt"
 
 
 def _audio_paths(root: Path, speaker: str, mic: Mic) -> list[Path]:
@@ -88,133 +80,74 @@ def fetch_vctk(config: DataConfig) -> Path:
 
 
 def _is_usable(root: Path, speaker: str, mic: Mic) -> bool:
-    # Transcripts are needed to tag shared text; p315 has none, p280 lacks mic2.
-    has_text = (root / "txt" / speaker).is_dir()
-    return has_text and len(_audio_paths(root, speaker, mic)) > 0
+    # p280 has no mic2 recordings.
+    return len(_audio_paths(root, speaker, mic)) > 0
 
 
-def select_speakers(
-    speakers: tuple[Speaker, ...], config: DataConfig
-) -> tuple[str, ...]:
-    if config.speakers is not None:
-        return tuple(sorted(config.speakers))
-    rng = np.random.default_rng(config.seed)
-    n_female = (config.n_speakers + 1) // 2
+def _draw_balanced(
+    candidates: list[Speaker], count: int, rng: np.random.Generator
+) -> list[str]:
+    n_female = (count + 1) // 2
     chosen: list[str] = []
-    for gender, count in (("F", n_female), ("M", config.n_speakers - n_female)):
-        candidates = sorted(
-            s.speaker_id
-            for s in speakers
-            if s.gender == gender and _is_usable(config.root, s.speaker_id, config.mic)
-        )
-        if count > len(candidates):
-            msg = f"need {count} {gender} speakers, only {len(candidates)} usable"
+    for gender, n in (("F", n_female), ("M", count - n_female)):
+        pool = sorted(s.speaker_id for s in candidates if s.gender == gender)
+        if n > len(pool):
+            msg = f"need {n} {gender} speakers, only {len(pool)} usable"
             raise ValueError(msg)
-        chosen.extend(rng.choice(candidates, size=count, replace=False).tolist())
-    return tuple(sorted(chosen))
+        chosen.extend(rng.choice(pool, size=n, replace=False).tolist())
+    return sorted(chosen)
 
 
-def _normalise_text(text: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9']+", " ", text.lower()).split())
-
-
-def _read_transcript(root: Path, speaker: str, utterance_id: str) -> str | None:
-    path = _transcript_path(root, speaker, utterance_id)
-    return _normalise_text(path.read_text()) if path.is_file() else None
+def split_speakers(config: DataConfig) -> SpeakerGroups:
+    """Disjoint speaker groups: the conversations used for tuning (dev) and for
+    the reported results (eval) only contain voices never seen in pretraining."""
+    rng = np.random.default_rng(config.seed)
+    usable = [
+        s
+        for s in read_speaker_info(config.root)
+        if _is_usable(config.root, s.speaker_id, config.mic)
+    ]
+    dev = _draw_balanced(usable, config.n_dev_speakers, rng)
+    rest = [s for s in usable if s.speaker_id not in dev]
+    eval_ = _draw_balanced(rest, config.n_eval_speakers, rng)
+    background = sorted(s.speaker_id for s in rest if s.speaker_id not in eval_)
+    return SpeakerGroups(
+        background=tuple(background), dev=tuple(dev), eval=tuple(eval_)
+    )
 
 
 def list_utterances(
-    speakers: tuple[str, ...], config: DataConfig
+    speakers: tuple[str, ...],
+    config: DataConfig,
+    *,
+    files_per_speaker: int | None = None,
 ) -> tuple[Utterance, ...]:
-    entries: list[tuple[str, str, Path, str | None]] = []
+    rng = np.random.default_rng(config.seed)
+    utterances: list[Utterance] = []
     for speaker in speakers:
-        for path in _audio_paths(config.root, speaker, config.mic):
-            utterance_id = path.stem.removesuffix(f"_{config.mic}")
-            text = _read_transcript(config.root, speaker, utterance_id)
-            entries.append((speaker, utterance_id, path, text))
-
-    speaker_texts = {(speaker, text) for speaker, _, _, text in entries}
-    readers = Counter(text for _, text in speaker_texts if text is not None)
-    utterances = [
-        Utterance(
-            speaker=speaker,
-            utterance_id=utterance_id,
-            path=path,
-            shared_text=text is not None and readers[text] >= 2,
+        paths = _audio_paths(config.root, speaker, config.mic)
+        if files_per_speaker is not None and files_per_speaker < len(paths):
+            keep = rng.choice(len(paths), size=files_per_speaker, replace=False)
+            paths = [paths[i] for i in sorted(keep)]
+        utterances.extend(
+            Utterance(
+                speaker=speaker,
+                utterance_id=path.stem.removesuffix(f"_{config.mic}"),
+                path=path,
+            )
+            for path in paths
         )
-        for speaker, utterance_id, path, text in entries
-    ]
-    if config.files_per_speaker is not None:
-        utterances = _subsample(utterances, config.files_per_speaker, seed=config.seed)
     return tuple(utterances)
 
 
-def _subsample(
-    utterances: list[Utterance], files_per_speaker: int, *, seed: int
-) -> list[Utterance]:
-    rng = np.random.default_rng(seed)
-    kept: list[Utterance] = []
-    for speaker in sorted({u.speaker for u in utterances}):
-        own = [u for u in utterances if u.speaker == speaker]
-        indices = rng.choice(
-            len(own), size=min(files_per_speaker, len(own)), replace=False
-        )
-        kept.extend(own[i] for i in sorted(indices))
-    return kept
-
-
-def split_utterances(utterances: tuple[Utterance, ...], config: DataConfig) -> Split:
-    # Split whole files, stratified per speaker: frames of one utterance are
-    # strongly correlated and must never end up on both sides.
-    train, test = train_test_split(
-        list(utterances),
-        test_size=config.test_fraction,
-        stratify=[u.speaker for u in utterances],
-        random_state=config.seed,
-    )
-    by_id = attrgetter("utterance_id")
-    return Split(
-        train=tuple(sorted(train, key=by_id)), test=tuple(sorted(test, key=by_id))
-    )
-
-
-def build_split(config: DataConfig) -> Split:
-    speakers = select_speakers(read_speaker_info(config.root), config)
-    return split_utterances(list_utterances(speakers, config), config)
-
-
-def save_split(split: Split, path: Path) -> None:
+def save_groups(groups: SpeakerGroups, path: Path) -> None:
     rows = [
-        {
-            "subset": subset,
-            "speaker": u.speaker,
-            "utterance_id": u.utterance_id,
-            "path": str(u.path),
-            "shared_text": u.shared_text,
-        }
-        for subset, utterances in (("train", split.train), ("test", split.test))
-        for u in utterances
+        {"group": group, "speaker": speaker}
+        for group in ("background", "dev", "eval")
+        for speaker in getattr(groups, group)
     ]
     path.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(path, index=False)
-
-
-def load_split(path: Path) -> Split:
-    table = pd.read_csv(path)
-
-    def subset(name: str) -> tuple[Utterance, ...]:
-        rows = table[table["subset"] == name]
-        return tuple(
-            Utterance(
-                speaker=str(row.speaker),
-                utterance_id=str(row.utterance_id),
-                path=Path(str(row.path)),
-                shared_text=bool(row.shared_text),
-            )
-            for row in rows.itertuples()
-        )
-
-    return Split(train=subset("train"), test=subset("test"))
 
 
 def load_audio(path: Path, sample_rate: int) -> NDArray[np.float32]:

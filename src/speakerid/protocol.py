@@ -3,51 +3,49 @@
 Every stage imports its inputs and outputs from here, so this file is the
 whole interface of the pipeline. The data flow, as ``stage: input -> output``:
 
-File identification (``experiment.run_experiment``)
-    data.build_split            DataConfig -> Split of Utterances
-    features.extract_files      Utterances, FeatureConfig
-                                -> FileFeatures(Utterance, FrameFeatures)
-    experiment.fit_pipeline     train FileFeatures -> FittedPipeline of
-      vad.fit_vad                 FrameFeatures, VadConfig -> VadThresholds
-      StandardScaler              z-score of the voiced training frames
-      SpeakerClassifier.fit       KnnConfig | GmmConfig
-    experiment.predict          FittedPipeline, test FileFeatures
-                                -> Predictions(FilePrediction, ...)
-    evaluation.score            Predictions -> Scores
-                                => ExperimentResult
+Pretraining (``experiment.fit_model``)
+    data.split_speakers         DataConfig -> SpeakerGroups
+    data.list_utterances        background speakers -> Utterances
+    features.extract_files      Utterances, FeatureConfig -> FrameFeatures per file
+    embedding.voiced_frames     FrameFeatures, speaker, VadConfig -> VoicedFrames
+    embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM (method "ubm")
+    embedding.fit_embedder      VoicedFrames, EmbeddingConfig -> Embedder
+                                => DiarizerModel (+ tuned ClusteringConfig)
 
-Conversations (``experiment.run_conversation_experiment``)
+Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
+    features.StreamingFeatures  audio blocks -> FrameFeatures (causal chunks)
+    vad.Vad                     FrameFeatures -> VadMasks (speech, voiced)
+    streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
+                                (one embedding per step over a sliding window)
+    diarization.OnlineClusterer Step embeddings -> speaker indices
+    diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
+
+Evaluation (``experiment.run_diarization``)
     conversations.build_conversations
-                                test Utterances, ConversationConfig
-                                -> Conversation(Segment, ...)
-    conversations.extract_conversations
-                                Conversations, FeatureConfig
-                                -> ConversationFeatures
-    conversations.frame_truth   Conversation -> FrameTruth
-    experiment.score_conversation
-                                FittedPipeline, ConversationFeatures
-                                -> ScoredConversation
-    segmentation.tune_decoders  CV ScoredConversations, SegmentationConfig
-                                -> DecoderParams
-    segmentation.decode         ScoredConversation, Decoder, DecoderParams
-                                -> ConversationPrediction
-    evaluation.score_segmentation
-                                ConversationPredictions -> SegmentationScores
-                                => ConversationResult
+                                dev/eval Utterances, ConversationConfig
+                                -> Conversations
+    conversations.stream_conversations
+                                Conversations, FeatureConfig -> FrameFeatures
+    streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
+    conversations.frame_truth   Conversation -> true speaker per frame
+    diarization.cluster_online | diarization.cluster_offline
+                                Steps, ClusteringConfig -> labels
+    evaluation.score_diarization
+                                labels, Steps, truth -> DiarizationScores
+                                => DiarizationResult
 
 ``ExperimentConfig`` composes all stage configs.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple, Protocol, Self
+from typing import Literal, NamedTuple, Protocol
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from sklearn.preprocessing import StandardScaler
 
-# --- data: corpus, speakers, split --------------------------------------------
+# --- data: corpus and speaker groups ------------------------------------------
 
 type Mic = Literal["mic1", "mic2"]
 
@@ -56,11 +54,11 @@ type Mic = Literal["mic1", "mic2"]
 class DataConfig:
     root: Path = Path("data/VCTK-Corpus-0.92")
     mic: Mic = "mic2"
-    n_speakers: int = 10
-    # Explicit speaker IDs override the seeded gender-balanced draw.
-    speakers: tuple[str, ...] | None = None
-    files_per_speaker: int | None = None
-    test_fraction: float = 0.2
+    # Dev and eval speakers are drawn gender-balanced; every other usable
+    # speaker is a background speaker, used only for pretraining.
+    n_dev_speakers: int = 12
+    n_eval_speakers: int = 12
+    background_files_per_speaker: int = 100
     seed: int = 0
 
 
@@ -76,14 +74,13 @@ class Utterance:
     speaker: str
     utterance_id: str
     path: Path
-    # Read by several speakers (Rainbow Passage, elicitation paragraph).
-    shared_text: bool
 
 
 @dataclass(frozen=True)
-class Split:
-    train: tuple[Utterance, ...]
-    test: tuple[Utterance, ...]
+class SpeakerGroups:
+    background: tuple[str, ...]
+    dev: tuple[str, ...]
+    eval: tuple[str, ...]
 
 
 # --- features: per-frame MFCC, pitch, ZCR, energy -----------------------------
@@ -92,7 +89,7 @@ class Split:
 @dataclass(frozen=True)
 class FeatureConfig:
     # 16 kHz and a 10 ms hop instead of MathWorks' 48 kHz / 5 ms: speech energy
-    # sits well below 8 kHz, and a quarter of the frames keeps KNN tractable.
+    # sits well below 8 kHz, and fewer frames keep streaming cheap.
     sample_rate: int = 16_000
     frame_length_s: float = 0.030
     hop_s: float = 0.010
@@ -119,115 +116,117 @@ class FrameFeatures:
         return len(self.pitch)
 
 
-@dataclass(frozen=True)
-class FileFeatures:
-    utterance: Utterance
-    frames: FrameFeatures
-
-
-# --- vad: voiced-frame selection ----------------------------------------------
+# --- vad: speech and voiced frames -------------------------------------------
 
 
 @dataclass(frozen=True)
 class VadConfig:
-    # MATLAB's absolute energy threshold (0.005) depends on its signal scaling
-    # and frame length, so the threshold is a quantile of the training frames.
-    energy_quantile: float = 0.25
-    # ZCR is crossings per sample, independent of scale, so 0.2 carries over.
+    # A frame needs this much energy above the running noise floor. The floor
+    # is relative, so the VAD survives a different microphone gain.
+    margin_db: float = 12.0
+    floor_quantile: float = 0.05
+    history_s: float = 20.0
+    # ZCR is crossings per sample, independent of scale (MathWorks' 0.2).
     max_zcr: float = 0.2
 
 
-@dataclass(frozen=True)
-class VadThresholds:
-    min_energy: float
-    max_zcr: float
-    # Stands in for missing pitch when a file has no voiced frames at all.
-    fallback_pitch: float
-
-
-# --- classifiers: frame scores per speaker ------------------------------------
-
-type ClassifierName = Literal["knn", "gmm"]
-CLASSIFIERS: tuple[ClassifierName, ...] = ("knn", "gmm")
+class VadMasks(NamedTuple):
+    # Loud enough to count as speech: decides speech vs silence on the timeline.
+    speech: NDArray[np.bool_]
+    # Pitched and not noise-like: the frames that are embedded.
+    voiced: NDArray[np.bool_]
 
 
 @dataclass(frozen=True)
-class KnnConfig:
-    n_neighbors: int = 5
+class VoicedFrames:
+    """The voiced frames of one background file, as MFCC + pitch rows."""
+
+    speaker: str
+    features: NDArray[np.float64]  # (n_voiced, n_mfcc + 1)
+    index: NDArray[np.intp]  # (n_voiced,), frame index within the file
+
+
+# --- embedding: one vector per window of voiced frames ------------------------
+
+type EmbeddingMethod = Literal["stats", "lda", "ubm"]
+EMBEDDING_METHODS: tuple[EmbeddingMethod, ...] = ("stats", "lda", "ubm")
 
 
 @dataclass(frozen=True)
-class GmmConfig:
-    n_components: int = 32
-    covariance_type: Literal["full", "tied", "diag", "spherical"] = "diag"
+class EmbeddingConfig:
+    # stats: mean and std of the frames, no speaker-discriminative training.
+    # lda: the same statistics, projected by LDA fitted on background speakers.
+    # ubm: MAP-adapted UBM mean supervector, projected by LDA.
+    method: EmbeddingMethod = "lda"
+    window_s: float = 1.5
+    step_s: float = 0.25
+    # Weight, in seconds of speech, of the background mean in the running
+    # session mean that is subtracted from every frame (channel normalisation).
+    # Off by default: on single-channel VCTK it only costs accuracy (it shifts
+    # frames away from the UBM). Worth trying on real microphone recordings.
+    cmn_prior_s: float | None = None
+    ubm_components: int = 64
+    relevance: float = 16.0
     seed: int = 0
 
 
-class SpeakerClassifier(Protocol):
-    """What the pipeline needs from a classifier (KnnClassifier, GmmClassifier).
-    Feature matrices are (n_frames, n_features), scores (n_frames, n_speakers)
-    with columns in the order of ``classes``."""
+class Embedder(Protocol):
+    """What the streaming stage needs from a fitted embedding model."""
 
-    classes: NDArray[np.str_]
+    config: EmbeddingConfig
 
-    def fit(
-        self, features: NDArray[np.float64], speakers: NDArray[np.str_]
-    ) -> Self: ...
-
-    def frame_scores(self, features: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Summed over a file's frames, these give its decision."""
+    def normalise(self, features: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Background z-score of (n_frames, n_features) MFCC + pitch rows."""
         ...
 
-    def frame_log_posteriors(
-        self, features: NDArray[np.float64]
-    ) -> NDArray[np.float64]: ...
-
-    def predict(self, features: NDArray[np.float64]) -> NDArray[np.str_]: ...
+    def embed(self, window: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Unit-length embedding of one window of normalised voiced frames."""
+        ...
 
 
-@dataclass(frozen=True)
-class FittedPipeline:
-    """Everything learned from the training files."""
-
-    thresholds: VadThresholds
-    scaler: StandardScaler
-    classifier: SpeakerClassifier
-
-
-# --- evaluation: file identification ------------------------------------------
+# --- streaming: steps of the sliding window -----------------------------------
 
 
 @dataclass(frozen=True)
-class FilePrediction:
-    utterance: Utterance
-    predicted: str
-    n_frames: int
+class Step:
+    start_s: float
+    end_s: float
+    speech: bool
+    # None in silence, or when the window holds too few voiced frames.
+    embedding: NDArray[np.float64] | None
 
 
 @dataclass(frozen=True)
-class Predictions:
-    frame_true: NDArray[np.str_]
-    frame_predicted: NDArray[np.str_]
-    files: tuple[FilePrediction, ...]
+class Span:
+    start_s: float
+    end_s: float
+    speaker: str
+
+
+# --- diarization: who is who -------------------------------------------------
+
+type Mode = Literal["online", "offline"]
+MODES: tuple[Mode, ...] = ("online", "offline")
 
 
 @dataclass(frozen=True)
-class Scores:
-    frame_accuracy: float
-    file_accuracy: float
-    # Rows are true speakers, columns predicted speakers.
-    frame_confusion: pd.DataFrame
-    file_confusion: pd.DataFrame
-    file_predictions: pd.DataFrame
+class ClusteringConfig:
+    # Cosine similarity below which a window opens a new speaker (online), and
+    # the merge threshold of the agglomerative re-clustering (offline).
+    online_threshold: float = 0.5
+    offline_threshold: float = 0.5
+    # Consecutive dissimilar steps needed before a new speaker is created.
+    confirm_steps: int = 2
 
 
 @dataclass(frozen=True)
-class SubsetSize:
-    n_speakers: int
-    n_train_files: int
-    n_test_files: int
-    files_per_speaker: float
-    seconds_per_file: float  # approximated as frames x hop
+class DiarizerModel:
+    """Everything the live demo needs; ``experiment`` fits and saves it."""
+
+    features: FeatureConfig
+    vad: VadConfig
+    embedder: Embedder
+    clustering: ClusteringConfig
 
 
 # --- conversations: synthetic multi-speaker recordings ------------------------
@@ -260,71 +259,31 @@ class Conversation:
     duration_s: float
 
 
-@dataclass(frozen=True)
-class ConversationFeatures:
-    conversation: Conversation
-    frames: FrameFeatures
-
-
-class FrameTruth(NamedTuple):
-    speaker: NDArray[np.str_]  # (n_frames,), "" in pauses
-    turn: NDArray[np.int_]  # (n_frames,), -1 in pauses
-
-
-# --- segmentation: who speaks when --------------------------------------------
-
-type Decoder = Literal["frame", "window", "hmm"]
-DECODERS: tuple[Decoder, ...] = ("frame", "window", "hmm")
+# --- evaluation: diarization error rate ---------------------------------------
 
 
 @dataclass(frozen=True)
-class SegmentationConfig:
-    # Candidates tried by CV on training conversations; the best one is kept,
-    # and ties go to the earlier, i.e. less smoothing, candidate.
-    window_s: tuple[float, ...] = (0.25, 0.5, 1.0, 2.0)
-    acoustic_scale: tuple[float, ...] = (1.0, 0.5, 0.2, 0.1, 0.05, 0.02)
+class DiarizationScores:
+    """Frame counts of one or more conversations; sum them to aggregate."""
+
+    speech: int
+    missed: int
+    false_alarm: int
+    confusion: int
+    true_speakers: int
+    predicted_speakers: int
+
+    @property
+    def der(self) -> float:
+        return (self.missed + self.false_alarm + self.confusion) / max(self.speech, 1)
 
 
 @dataclass(frozen=True)
-class DecoderParams:
-    window_frames: int
-    acoustic_scale: float
-    self_loop: float
-
-
-@dataclass(frozen=True)
-class ScoredConversation:
-    """Classifier output on the voiced frames of one conversation."""
-
-    conversation: Conversation
-    classes: NDArray[np.str_]
-    frame_scores: NDArray[np.float64]  # (n_voiced, n_speakers), as decide_file uses
-    log_posteriors: NDArray[np.float64]  # (n_voiced, n_speakers)
-    truth: FrameTruth  # restricted to the voiced frames
-
-
-# --- evaluation: conversations ------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ConversationPrediction:
-    """Decoded labels for the voiced frames of one conversation."""
-
-    conversation_id: str
-    true: NDArray[np.str_]  # "" where the frame lies in a pause
-    predicted: NDArray[np.str_]
-    turn: NDArray[np.int_]  # -1 where the frame lies in a pause
-
-
-@dataclass(frozen=True)
-class SegmentationScores:
-    # Over voiced frames that lie inside a turn.
-    frame_accuracy: float
-    # A turn counts as correct when most of its frames carry its speaker.
-    turn_accuracy: float
-    # Predicted speaker changes per true change; 1 means no fragmentation.
-    change_ratio: float
-    frame_confusion: pd.DataFrame
+class TuningConfig:
+    # Grid searched on dev conversations for every method and window length.
+    methods: tuple[EmbeddingMethod, ...] = EMBEDDING_METHODS
+    window_s: tuple[float, ...] = (0.75, 1.5, 3.0)
+    thresholds: tuple[float, ...] = tuple(i / 20 for i in range(20))  # 0 .. 0.95
 
 
 # --- experiment: composition and results --------------------------------------
@@ -335,27 +294,19 @@ class ExperimentConfig:
     data: DataConfig = DataConfig()
     features: FeatureConfig = FeatureConfig()
     vad: VadConfig = VadConfig()
-    knn: KnnConfig = KnnConfig()
-    gmm: GmmConfig = GmmConfig()
+    embedding: EmbeddingConfig = EmbeddingConfig()
+    clustering: ClusteringConfig = ClusteringConfig()
     conversations: ConversationConfig = ConversationConfig()
-    segmentation: SegmentationConfig = SegmentationConfig()
-    cv_folds: int = 5
+    tuning: TuningConfig = TuningConfig()
     output_dir: Path = Path("data/runs/default")
     cache_dir: Path | None = Path("data/cache")
 
 
 @dataclass(frozen=True)
-class ExperimentResult:
-    config: ExperimentConfig
-    split: Split
-    subset: SubsetSize
-    cv: dict[ClassifierName, tuple[Scores, ...]]
-    test: dict[ClassifierName, Scores]
-
-
-@dataclass(frozen=True)
-class ConversationResult:
-    config: ExperimentConfig
-    split: Split
-    decoder_params: dict[ClassifierName, DecoderParams]
-    test: dict[ClassifierName, dict[Decoder, SegmentationScores]]
+class DiarizationResult:
+    groups: SpeakerGroups
+    # One row per method, window length and mode, with the tuned threshold.
+    dev: pd.DataFrame
+    eval: pd.DataFrame
+    # The setting with the lowest online dev DER, ready for the live demo.
+    model: DiarizerModel

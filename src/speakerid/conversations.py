@@ -11,13 +11,12 @@ import soundfile as sf
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
-from speakerid.features import extract_features, load_frames, save_frames
+from speakerid.features import load_frames, save_frames, stream_features
 from speakerid.protocol import (
     Conversation,
     ConversationConfig,
-    ConversationFeatures,
     FeatureConfig,
-    FrameTruth,
+    FrameFeatures,
     Segment,
     Utterance,
 )
@@ -96,17 +95,18 @@ def render(conversation: Conversation, sample_rate: int) -> NDArray[np.float32]:
     return signal
 
 
-def frame_truth(conversation: Conversation, n_frames: int, hop_s: float) -> FrameTruth:
+def frame_truth(
+    conversation: Conversation, n_frames: int, hop_s: float
+) -> NDArray[np.str_]:
+    """True speaker of every frame, "" in pauses."""
     # Frame i is centred at i * hop (librosa's center=True framing).
     centres = np.arange(n_frames) * hop_s
     width = max(len(s.utterance.speaker) for s in conversation.segments)
     speaker = np.full(n_frames, "", dtype=f"<U{width}")
-    turn = np.full(n_frames, -1, dtype=np.int_)
     for segment in conversation.segments:
         inside = (centres >= segment.start_s) & (centres < segment.end_s)
         speaker[inside] = segment.utterance.speaker
-        turn[inside] = segment.turn
-    return FrameTruth(speaker=speaker, turn=turn)
+    return speaker
 
 
 def _cache_path(
@@ -116,27 +116,28 @@ def _cache_path(
     return cache_dir / "conversations" / f"{key[:16]}.npz"
 
 
-def _extract_conversation(
+def _stream_conversation(
     conversation: Conversation, config: FeatureConfig, cache_dir: Path | None
-) -> ConversationFeatures:
+) -> FrameFeatures:
     cache = None if cache_dir is None else _cache_path(cache_dir, conversation, config)
     if cache is not None and cache.is_file():
-        return ConversationFeatures(conversation, frames=load_frames(cache))
-    frames = extract_features(render(conversation, config.sample_rate), config)
+        return load_frames(cache)
+    frames = stream_features(render(conversation, config.sample_rate), config)
     if cache is not None:
         save_frames(cache, frames)
-    return ConversationFeatures(conversation, frames=frames)
+    return frames
 
 
-def extract_conversations(
+def stream_conversations(
     conversations: Sequence[Conversation],
     config: FeatureConfig,
     *,
     cache_dir: Path | None = None,
     n_jobs: int = -1,
-) -> tuple[ConversationFeatures, ...]:
+) -> tuple[FrameFeatures, ...]:
+    """Features of the rendered conversations, computed as the live stream does."""
     tasks = (
-        joblib.delayed(_extract_conversation)(c, config, cache_dir)
+        joblib.delayed(_stream_conversation)(c, config, cache_dir)
         for c in conversations
     )
     return tuple(joblib.Parallel(n_jobs=n_jobs)(tasks))

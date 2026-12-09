@@ -1,11 +1,26 @@
 # speakerid
 
-Text-independent speaker identification on the VCTK corpus, for the DSAP final project. It is a Python port of MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html). Two classifiers run on the same voiced-frame features (13 MFCCs + pitch):
+Real-time speaker attribution for the DSAP final project: while a recording runs, the system tells **who is speaking now**, even for people it has never heard. Each new voice becomes *Speaker 1*, *Speaker 2*, …, and you name them after the session ends. A live window shows a colored timeline of turns and each speaker's talk time.
 
-- **KNN**: classifies single frames (K = 5, 1/d² weights), and a file goes to the speaker with the most frame votes. This is the MathWorks baseline.
-- **GMM**: fits one Gaussian mixture per speaker, and a file goes to the speaker with the highest total log-likelihood over its frames.
+It uses only classical DSP and machine learning. The frame features (13 MFCCs + pitch, with a voiced-frame filter) follow MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), and the data comes from the VCTK corpus.
 
-The same classifiers also label **who speaks when** in synthetic conversations built from held-out utterances (`--task conversations`). Three decoders turn the frame scores into a speaker sequence: per-frame decisions, a sliding-window vote, and an HMM with one state per speaker, decoded with Viterbi.
+## How it works
+
+1. **Pretraining on background speakers.** About 84 VCTK speakers are used only to learn how voices differ. Whoever appears in the dev and eval conversations is never among them. There are three ways to turn a window of speech into a vector (an "embedding"), compared head to head:
+   - `stats`: the mean and standard deviation of the frame features. No speaker-discriminative training, so this answers "do we need pretraining at all?"
+   - `lda`: the same statistics, projected by linear discriminant analysis (LDA), which is fitted on the background speakers to separate voices.
+   - `ubm`: a 64-component universal background model (UBM), a Gaussian mixture of all background frames. It is MAP-adapted to each window, and the adapted means form a supervector (Reynolds et al. 2000), which is then projected by LDA.
+2. **Streaming.** Audio arrives in blocks of 100 ms.
+   - Features come in causal chunks with about 40 ms of look-ahead. The background files go through the same chunks.
+   - Every 0.25 s, a step is labelled speech or silence by its energy, measured against a running noise floor so that it works at any microphone gain.
+   - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
+   - Optionally (`cmn_prior_s`), the session's running mean is subtracted from every frame to remove the channel. It is off by default because it costs accuracy on VCTK; try it on real recordings.
+3. **Clustering unknown speakers** (`diarization`):
+   - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity). It opens a new speaker once two consecutive steps resemble no known one.
+   - **Offline:** agglomerative re-clustering after the session ends. Each label comes from the window centred on its step, i.e. with look-ahead.
+4. **Evaluation on synthetic conversations.** Utterances of unseen speakers are concatenated into turns with pauses. The diarization error rate (DER) is computed on 10 ms frames, without a collar: missed speech + false alarm + speaker confusion, divided by speech time. Clusters are mapped to true speakers one to one. Thresholds and window lengths are tuned on **dev** speakers' conversations, and the results are reported on **eval** speakers' conversations.
+
+The evaluation feeds the rendered conversations through the same streaming code as the live demo, so the reported online numbers are what the demo does.
 
 ## Setup
 
@@ -18,77 +33,74 @@ uv sync
 Pass `--download` once to fetch the corpus:
 
 ```bash
-uv run python -m speakerid --download --mic mic2
+uv run python -m speakerid evaluate --download
 ```
 
-This downloads `VCTK-Corpus-0.92.zip` (11.7 GB) from [Edinburgh DataShare](https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928) with [pooch](https://www.fatiando.org/pooch/) and checks its MD5. Only the chosen microphone is unpacked into `data/VCTK-Corpus-0.92/`, and the zip is deleted afterwards. If the corpus is already there, the flag does nothing. From Python, call `speakerid.data.fetch_vctk(DataConfig())`.
+This downloads `VCTK-Corpus-0.92.zip` (11.7 GB) from [Edinburgh DataShare](https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928) with [pooch](https://www.fatiando.org/pooch/) and checks its MD5. Only the chosen microphone is unpacked into `data/VCTK-Corpus-0.92/`, and the zip is deleted afterwards. If the corpus is already there, the flag does nothing.
 
-To do it by hand instead, unpack the zip (it has no top-level folder) without the other mic:
+To unpack the zip by hand instead (macOS/Linux; it has no top-level folder):
 
 ```bash
 mkdir -p data/VCTK-Corpus-0.92
 unzip VCTK-Corpus-0.92.zip -x '*_mic1.flac' -d data/VCTK-Corpus-0.92
 ```
 
-Layout:
-
-```
-data/VCTK-Corpus-0.92/
-├── speaker-info.txt                        # ID AGE GENDER ACCENTS REGION COMMENTS
-├── txt/pXXX/pXXX_NNN.txt                   # transcripts (none for p315)
-└── wav48_silence_trimmed/pXXX/pXXX_NNN_mic{1,2}.flac
-```
-
 `data/` is git-ignored. Never commit audio.
 
 ## Running
 
-```bash
-uv run python -m speakerid --help
-uv run python -m speakerid --n-speakers 10 --mic mic2 --output-dir data/runs/baseline
-```
-
-A run:
-
-1. Draws a seeded, gender-balanced speaker subset.
-2. Splits each speaker's files 80/20 and writes the split to `split.csv`.
-3. Extracts and caches the frame features in `data/cache/`.
-4. Runs 5-fold CV on the training files for each classifier.
-5. Refits on all training files and scores the held-out test files.
-
-The results are written to `summary.csv`, plus per-classifier file predictions and confusion matrices.
-
-### Conversations
+### Evaluate and fit the model
 
 ```bash
-uv run python -m speakerid --task conversations --output-dir data/runs/conversations
+uv run python -m speakerid evaluate --output-dir data/runs/default
 ```
 
-A conversation run:
+The run does the following:
 
-1. Splits the data and extracts the file features as above.
-2. Builds synthetic conversations from each CV fold's validation files. Each conversation has 3 speakers and 16 turns of 1–3 utterances, separated by 0.1–0.8 s of silence. The HMM's self-loop probability is fitted to their turn lengths. The window length and the HMM's acoustic scale are chosen by grid search on them.
-3. Refits each classifier on all training files and labels conversations built from the **test** files with the frame, window and HMM decoders.
+1. Draws the speaker groups and writes them to `speakers.csv`.
+2. Extracts and caches the background features in `data/cache/`.
+3. Builds 10 dev and 10 eval conversations, each with 3 speakers and 16 turns.
+4. For every method (`--methods`) and window length:
+   - fits the embedding
+   - tunes the online and offline thresholds on dev
+   - scores eval
 
-It writes:
+It writes these files:
 
-- `conversation_summary.csv`: frame accuracy, turn accuracy (majority label per true turn) and change ratio (predicted speaker changes per true change) for each classifier and decoder.
-- `decoder_params.csv`: the tuned decoder parameters.
-- `test_conversations.csv`: the layout of each test conversation.
-- Frame confusion matrices.
+- `dev.csv`, `eval.csv`: DER, missed / false alarm / confusion rates and the mean speaker-count error, per method, window length and mode.
+- `model.joblib`: the setting with the lowest online dev DER, which `live` loads.
+- `conversations.csv`: the layout of every conversation.
+- `demo_conversation.wav` + `.csv`: one eval conversation and its true turns, for trying `live --replay`.
 
-`ConversationConfig` and `SegmentationConfig` hold the knobs.
+Use `--speakers-per-conversation` and `--n-conversations` to vary the task.
 
-In notebooks, compose the stages directly and vary configs with `dataclasses.replace`:
+### Live demo
+
+```bash
+uv run python -m speakerid live --run-dir data/runs/default            # microphone
+uv run python -m speakerid live --replay data/runs/default/demo_conversation.wav
+```
+
+The window shows a timeline per speaker, who is speaking now, and talk time, share and turn counts.
+
+When you close the window:
+
+1. With `--recluster`, the whole session is re-clustered offline first.
+2. The terminal asks for each speaker's name.
+3. `segments.csv`, `stats.csv` and `timeline.png` are written to `<run-dir>/sessions/<timestamp>/`.
+
+Use `--device` to pick another input device (see `python -m sounddevice`).
+
+### From Python
 
 ```python
 from dataclasses import replace
-from speakerid.experiment import run_experiment, summary_table
+from speakerid.experiment import run_diarization
 from speakerid.protocol import ExperimentConfig
 
 base = ExperimentConfig()
-result = run_experiment(replace(base, gmm=replace(base.gmm, n_components=64)))
-summary_table(result)
+result = run_diarization(replace(base, tuning=replace(base.tuning, methods=("lda",))))
+result.eval
 ```
 
 ## Package layout (`src/speakerid/`)
@@ -96,26 +108,27 @@ summary_table(result)
 | Module | Stage |
 |---|---|
 | `protocol` | All configs and the data structures passed between stages, with the data flow in its docstring; start here |
-| `data` | Reads speaker info, selects speakers, lists utterances (with a shared-text flag), makes the train/test split, loads audio |
-| `features` | MFCC, pYIN pitch, ZCR and short-time energy per frame, with a per-file cache |
-| `vad` | Calibrates voiced-frame thresholds on the training frames and stacks MFCC + pitch |
-| `classifiers` | KNN and per-speaker GMM, each returning per-frame scores and log-posteriors, plus the file decision |
-| `conversations` | Builds synthetic conversations from utterances, renders their audio, extracts features and labels frames |
-| `segmentation` | Frame, sliding-window and HMM/Viterbi decoders, and their tuning |
-| `evaluation` | Frame-, file- and turn-level accuracy and confusion matrices |
-| `experiment` | Composes the stages, runs CV and the test evaluation, saves results |
+| `data` | Downloads VCTK, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
+| `features` | MFCC, pYIN pitch, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
+| `vad` | Streaming voiced-frame selection with an adaptive noise floor |
+| `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA |
+| `streaming` | `StepEmbedder` (frames to one embedding per step, with channel normalisation) and `Diarizer` (audio to timeline) |
+| `diarization` | Online leader-follower and offline agglomerative clustering, spans and talk-time statistics |
+| `conversations` | Synthetic conversations: building, rendering, streamed features, frame ground truth |
+| `evaluation` | DER with the optimal speaker mapping |
+| `experiment` | Composes the stages, tunes on dev, scores eval, saves results and the model |
+| `live` | Microphone / replay input, the live matplotlib window, naming and export |
 
 `docs/pipeline.tex` explains the pipeline and its data structures in detail.
 
 ## Deviations from the MathWorks example
 
-- **Corpus:** VCTK (mic2 by default) instead of Common Voice. Speakers without transcripts or without audio for the chosen mic are skipped (p315, and p280 for mic2).
-- **Sample rate and hop:** 16 kHz with a 10 ms hop instead of 48 kHz with a 5 ms hop, to keep the KNN training set small. The frames are still 30 ms periodic Hamming windows.
-- **Features:** librosa MFCCs (32 mel bands, plain log) and pYIN pitch (50–400 Hz) differ numerically from MATLAB's, so compare trends, not digits. Unvoiced frames have NaN pitch and are dropped.
-- **VAD:** the energy threshold is a quantile of the training-frame energies, not MATLAB's absolute 0.005, which depends on its scaling. ZCR < 0.2 is kept.
-- **Methodology:** hyperparameters are chosen with CV on the training files only, and the test set stays held out. The VAD thresholds and the z-score normaliser are fitted on the training files only.
-- **Conversations** (not in MathWorks): they are simulated, so the task is easier than real dialogue. The pauses are digital silence, turns never overlap, and each speaker was recorded in one studio session.
-- **Text overlap:** all speakers read the Rainbow Passage and the elicitation paragraph. The `shared_text` column in the prediction tables marks these utterances, so results can also be reported on newspaper sentences only.
+- **Task:** open-set speaker attribution in a stream, instead of identifying the single, enrolled speaker of a file. No classifier is trained on the test speakers.
+- **Corpus:** VCTK (mic2 by default) instead of Common Voice. p280 has no mic2 audio and is skipped.
+- **Sample rate and hop:** 16 kHz with a 10 ms hop instead of 48 kHz with a 5 ms hop. The frames are still 30 ms periodic Hamming windows.
+- **Features:** librosa MFCCs (32 mel bands, plain log) and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
+- **VAD:** split in two. Speech vs silence uses an energy threshold 12 dB above a running noise floor, instead of MATLAB's absolute 0.005. The embedded frames are the voiced ones: ZCR < 0.2 and a valid pitch, with no energy condition.
+- **Conversations are simulated:** the pauses are digital silence, turns never overlap, and each speaker was recorded in one studio session. Real recordings are harder; record and label some to check.
 
 ## Licence and attribution
 
