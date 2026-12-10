@@ -119,12 +119,16 @@ result.eval
 | `experiment` | Composes the stages, tunes on dev, scores eval, saves results and the model |
 | `live` | Microphone / replay input, the live matplotlib window, naming and export |
 
-`docs/pipeline.tex` explains the pipeline and its data structures in detail.
+`docs/guide.tex` is a guide to the code, from the big picture to the details of every stage. It includes the figures in `proposal/figures/`. Build it from the project root with Docker (no local TeX needed):
+
+```bash
+docker run --rm -v "$PWD:/w" -w /w/docs texlive/texlive:latest latexmk -interaction=nonstopmode -auxdir=aux -pdf
+```
 
 ## Deviations from the MathWorks example
 
 - **Task:** open-set speaker attribution in a stream, instead of identifying the single, enrolled speaker of a file. No classifier is trained on the test speakers.
-- **Corpus:** VCTK (mic2 by default) instead of Common Voice. p280 has no mic2 audio and is skipped.
+- **Corpus:** VCTK (mic2 by default) instead of Common Voice. p280 and p315 have no mic2 audio and are skipped.
 - **Sample rate and hop:** 16 kHz with a 10 ms hop instead of 48 kHz with a 5 ms hop. The frames are still 30 ms periodic Hamming windows.
 - **Features:** librosa MFCCs (32 mel bands, plain log) and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
 - **VAD:** split in two. Speech vs silence uses an energy threshold 12 dB above a running noise floor, instead of MATLAB's absolute 0.005. The embedded frames are the voiced ones: ZCR < 0.2 and a valid pitch, with no energy condition.

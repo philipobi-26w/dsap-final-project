@@ -8,10 +8,12 @@ __pycache__/
 
 # LaTeX build output (figures/*.pdf are sources and stay tracked)
 aux/
+*.log
+*.blg
 *.synctex.gz
 proposal/main.pdf
 proposal/notes.pdf
-docs/pipeline.pdf
+docs/guide.pdf
 
 # local assistant notes
 CLAUDE.md
