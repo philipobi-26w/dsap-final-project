@@ -19,7 +19,13 @@ def _evaluate(args: argparse.Namespace) -> None:
     defaults = ExperimentConfig()
     config = replace(
         defaults,
-        data=replace(defaults.data, root=args.root, mic=args.mic, seed=args.seed),
+        data=replace(
+            defaults.data,
+            root=args.root,
+            mic=args.mic,
+            background_files_per_speaker=args.background_files_per_speaker,
+            seed=args.seed,
+        ),
         conversations=replace(
             defaults.conversations,
             n_conversations=args.n_conversations,
@@ -27,7 +33,11 @@ def _evaluate(args: argparse.Namespace) -> None:
             seed=args.seed,
         ),
         embedding=replace(defaults.embedding, cmn_prior_s=args.cmn_prior_s),
-        tuning=replace(defaults.tuning, methods=tuple(args.methods)),
+        tuning=replace(
+            defaults.tuning,
+            methods=tuple(args.methods),
+            window_s=tuple(args.window_s),
+        ),
         output_dir=args.output_dir,
         cache_dir=args.cache_dir,
     )
@@ -77,6 +87,19 @@ def main() -> None:
         nargs="+",
         choices=EMBEDDING_METHODS,
         default=list(defaults.tuning.methods),
+    )
+    evaluate.add_argument(
+        "--window-s",
+        nargs="+",
+        type=float,
+        default=list(defaults.tuning.window_s),
+        help="embedding window lengths in seconds to search on dev",
+    )
+    evaluate.add_argument(
+        "--background-files-per-speaker",
+        type=int,
+        default=defaults.data.background_files_per_speaker,
+        help="max utterances per background speaker for pretraining",
     )
     evaluate.add_argument(
         "--n-conversations", type=int, default=defaults.conversations.n_conversations
