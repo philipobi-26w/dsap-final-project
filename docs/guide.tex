@@ -10,6 +10,7 @@
 \usepackage{siunitx}
 \usepackage{booktabs}
 \usepackage{tabularx}
+\usepackage{xltabular}
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{enumitem}
@@ -148,8 +149,8 @@ harder than the textbook one:
 The project started as a Python port of the MathWorks example \emph{Speaker
   Identification Using Pitch and MFCC}~\cite{mathworks2026speakerid}, which
 identifies the single, enrolled speaker of a file. The frame features of that
-example (13 MFCCs and the pitch of voiced frames) are still the foundation,
-but everything after them was redesigned for the open-set, streaming task.
+example (MFCCs and the pitch of voiced frames) are still the foundation,
+extended to the usual speaker-recognition set, and everything after them was redesigned for the open-set, streaming task.
 Only classical signal processing and machine learning are used: no neural
 networks.
 
@@ -218,10 +219,10 @@ fields is in \cref{app:config}).
     \midrule
     sample rate             & \SI{16}{kHz}                      & all audio is resampled to this (VCTK is \SI{48}{kHz})                                                             \\
     frame, hop              & \SI{30}{ms}, \SI{10}{ms}          & one feature vector every \SI{10}{ms} from a \SI{30}{ms} Hamming window                                            \\
-    features per frame      & $D = 14$                          & 13 MFCCs and the pitch; zero-crossing rate and energy only select frames                                          \\
+    features per frame      & $D = 63$                          & 20 MFCCs, their deltas and delta-deltas, pitch (semitones), its delta, voicing probability; ZCR and energy only select frames \\
     step $\Delta$           & \SI{0.25}{s}                      & one speaker decision every 25 frames                                                                              \\
     window $W$              & \SI{1.5}{s} (tuned: 0.75, 1.5, 3) & how much past speech each embedding summarises; also sets how late a change of speaker shows (\cref{sec:latency}) \\
-    feature look-ahead      & \SI{32}{ms}                       & half of the pitch tracker's \SI{64}{ms} window                                                                    \\
+    feature look-ahead      & \SI{72}{ms}                       & four frames for the deltas plus half of the pitch tracker's \SI{64}{ms} window                                    \\
     background / dev / eval & 84 / 12 / 12 speakers             & disjoint groups; dev and eval half female, half male                                                              \\
     conversations           & 10 dev + 10 eval                  & 3 speakers, 16 turns each, about \SI{110}{s} long                                                                 \\
     \bottomrule
@@ -326,6 +327,7 @@ options:
     \code{--n-conversations}              & 10                           & conversations per group (dev and eval)                              \\
     \code{--speakers-per-conversation}    & 3                            & speakers in each conversation                                       \\
     \code{--cmn-prior-s}                  & off                          & enable channel normalisation with this prior (seconds)              \\
+    \code{--warp-s}                       & off                          & feature warping over this many seconds instead of CMN               \\
     \code{--output-dir}                   & \code{data/runs/default}     & where results and the model go                                      \\
     \code{--cache-dir}                    & \code{data/cache}            & feature cache                                                       \\
     \bottomrule
@@ -648,15 +650,15 @@ fits the embedding function on the background speakers.
         of node~\nodenum{18}.
   \item[\nodenum{4}] \textbf{\code{features.extract\_files}} takes up to
         100 utterances per background speaker (\code{data.list\_utterances}) and
-        computes, every \SI{10}{ms}, 13 MFCCs, the pitch, the zero-crossing rate
-        and the energy. It runs the same causal extractor as node~\nodenum{10},
+        computes, every \SI{10}{ms}, 20 MFCCs with their deltas, the pitch,
+        its delta, the voicing probability, the zero-crossing rate and the energy. It runs the same causal extractor as node~\nodenum{10},
         in parallel, and caches each file as an \code{.npz}. The result is one
         \code{FrameFeatures} per file.
   \item[\nodenum{5}] \textbf{\code{embedding.voiced\_frames}} keeps the
         voiced frames of a file (pitch found and zero-crossing rate below 0.2)
-        and stacks their 13 MFCCs and pitch into rows of $D = 14$ features.
+        and stacks their MFCCs, deltas and pitch features into rows of $D = 63$ features.
   \item[\nodenum{6}] \textbf{\code{tuple[VoicedFrames]}}: one entry per
-        background file, with the speaker ID, the $n \times 14$ feature matrix
+        background file, with the speaker ID, the $n \times 63$ feature matrix
         and the frame index of every row. The speaker ID is what LDA learns from.
   \item[\nodenum{7}] \textbf{\code{embedding.fit\_ubm},
           \code{fit\_embedder}} fit the embedding function. A z-score normaliser
@@ -683,12 +685,12 @@ turns audio into a speaker timeline, step by step. The live demo
         file. The evaluation pushes a rendered conversation (node~\nodenum{18})
         in one piece; the output does not depend on the block size.
   \item[\nodenum{10}] \textbf{\code{features.StreamingFeatures}} buffers
-        the audio and emits the frames whose \SI{32}{ms} look-ahead has arrived,
-        in chunks of 10 frames. The features are the same four as in
+        the audio and emits the frames whose \SI{72}{ms} look-ahead has arrived,
+        in chunks of 10 frames. The features are the same as in
         node~\nodenum{4}.
-  \item[\nodenum{11}] \textbf{\code{FrameFeatures}}: per frame, the MFCC
-        vector ($n \times 13$), the pitch (NaN where unvoiced), the zero-crossing
-        rate and the energy.
+  \item[\nodenum{11}] \textbf{\code{FrameFeatures}}: per frame, the MFCCs
+        with deltas ($n \times 60$), the pitch (NaN where unvoiced), its delta,
+        the voicing probability, the zero-crossing rate and the energy.
   \item[\nodenum{12}] \textbf{\code{streaming.StepEmbedder}} does three
         things. Its \code{vad.Vad} marks each frame as speech (energy at least
         \SI{12}{dB} above a running noise floor) and as voiced. The voiced frames
@@ -980,13 +982,17 @@ needs no resampling.
 
 \begin{incontext}
   \textbf{Module} \code{features.py}. \textbf{Reads} \code{FeatureConfig}
-  (sample rate \SI{16}{kHz}, frame \SI{30}{ms}, hop \SI{10}{ms}, 13 MFCCs).
+  (sample rate \SI{16}{kHz}, frame \SI{30}{ms}, hop \SI{10}{ms}, 20 MFCCs
+  from 40 mel bands, delta order 2).
   \textbf{Receives} mono audio, either a whole signal or a stream of blocks
-  of any size. \textbf{Produces} \code{FrameFeatures}: four arrays with one
-  entry per frame (\SI{30}{ms} long, one every \SI{10}{ms}), namely 13 MFCCs, the pitch in Hz (NaN where
-  the frame is unvoiced), the zero-crossing rate and the short-time energy.
-  Later stages use the MFCCs and pitch as the description of a voice and the
-  other two only to decide which frames to use.
+  of any size. \textbf{Produces} \code{FrameFeatures}: six arrays with one
+  entry per frame (\SI{30}{ms} long, one every \SI{10}{ms}), namely the 20
+  MFCCs with their deltas and delta-deltas (60 numbers), the pitch in Hz (NaN
+  where the frame is unvoiced), the pitch delta in semitones, pYIN's voicing
+  probability, the zero-crossing rate and the short-time energy.
+  Later stages use the MFCCs, the pitch features and the voicing as the
+  description of a voice and the zero-crossing rate and energy only to
+  decide which frames to use.
 \end{incontext}
 
 \begin{lstlisting}
@@ -1055,7 +1061,7 @@ above \SI{8}{kHz}, and fewer frames make streaming cheaper.
   \label{fig:framing}
 \end{figure}
 
-\subsection{The four features}
+\subsection{The features}
 
 With the windowed samples $w[m]\,x_t[m]$, $m = 0, \dots, N-1$, of frame $t$:
 
@@ -1074,13 +1080,17 @@ ratio, it does not depend on the gain.
 describe the shape of the short-time spectral envelope, which reflects the
 vocal tract and hence the speaker, in a few decorrelated numbers. The chain
 is shown in \cref{fig:mfcc}: the power spectrum $|X_t[k]|^2$ of the windowed
-frame (FFT length 480) is summed by 32 triangular filters spaced evenly on
+frame (FFT length 480) is summed by 40 triangular filters spaced evenly on
 the mel scale (which is approximately linear below \SI{1}{kHz} and
-logarithmic above, like the ear's frequency resolution); the 32 band
+logarithmic above, like the ear's frequency resolution); the 40 band
 energies are converted to decibels; and a type-II discrete cosine transform
-compacts them, of which the first 13 coefficients $c_0, \dots, c_{12}$ are
+compacts them, of which the first 20 coefficients $c_0, \dots, c_{19}$ are
 kept. $c_0$ is essentially the log energy of the frame; the higher
-coefficients describe ever finer ripples of the envelope.
+coefficients describe ever finer ripples of the envelope. The MathWorks
+example keeps 13 coefficients from 32 bands, the usual choice for speech
+recognition, where only the coarse envelope (which sound is said) matters.
+Speaker recognition usually keeps about 20 from 40 or more bands: the finer
+ripples depend more on the individual vocal tract than on the words.
 
 \begin{figure}[htbp]
   \centering
@@ -1088,13 +1098,13 @@ coefficients describe ever finer ripples of the envelope.
     \node[data] (x) {frame $x_t$\\480};
     \node[stage, right=of x] (w) {$\times$ Hamming};
     \node[stage, right=of w] (f) {$|\mathrm{FFT}|^2$\\241 bins};
-    \node[stage, right=of f] (m) {32 mel\\filters};
+    \node[stage, right=of f] (m) {40 mel\\filters};
     \node[stage, right=of m] (l) {$10\log_{10}$};
-    \node[stage, right=of l] (d) {DCT-II,\\keep 13};
-    \node[data, right=of d] (c) {$\vect{c}_t$\\13};
+    \node[stage, right=of l] (d) {DCT-II,\\keep 20};
+    \node[data, right=of d] (c) {$\vect{c}_t$\\20};
     \foreach \a/\b in {x/w, w/f, f/m, m/l, l/d, d/c} \draw[flow] (\a) -- (\b);
   \end{tikzpicture}
-  \caption{From one frame to its 13 MFCCs.}
+  \caption{From one frame to its 20 MFCCs.}
   \label{fig:mfcc}
 \end{figure}
 
@@ -1128,11 +1138,35 @@ def _pitch_frame_length(sample_rate: int) -> int:
     return 2 ** math.ceil(math.log2(min_length))                   # 1024
 \end{lstlisting}
 
-\code{extract\_features} computes all four on a signal and trims them to a
+\paragraph{Deltas.} The MFCCs describe one \SI{30}{ms} snapshot; how the
+spectrum moves from frame to frame (speaking rate, articulation) also
+differs between speakers. \code{librosa.feature.delta} estimates the first
+and second time derivative of every coefficient by a Savitzky--Golay fit
+over \code{DELTA\_WIDTH} $= 9$ frames, $t-4, \dots, t+4$:
+$\Delta\vect{c}_t$ and $\Delta^2\vect{c}_t$. They are appended to the MFCCs
+(\code{delta\_order} $= 2$), giving 60 numbers per frame. Their window means
+are close to zero, but their spread over a window still describes the
+voice. They need four frames of look-ahead (\cref{sec:streaming-features}).
+
+\paragraph{Pitch features and voicing.} Differences between voices are
+roughly ratios: a voice an octave higher has twice the pitch, and in Hz a
+high voice also varies twice as much. The pitch is therefore used in
+semitones, $12 \log_2(f_0 / \SI{440}{Hz}) + 69$ (\code{librosa.hz\_to\_midi}),
+where the same interval counts the same at any pitch. Its delta, the
+intonation, is computed like the MFCC deltas on the semitone track with the
+unvoiced gaps bridged by linear interpolation (\code{pandas}), so that it is
+finite on every voiced frame. Finally, pYIN's voicing probability, how
+sure it is that a frame is periodic, is kept as a feature: breathy and
+creaky voices are less clearly periodic than others. With pitch in
+semitones, its delta and the voicing, every voiced frame is described by
+$D = 60 + 3 = 63$ numbers.
+
+\code{extract\_features} computes all of them on a signal and trims them to a
 common number of frames. It is the only place that calls librosa's feature
 functions.
 
 \subsection{Streaming extraction}
+\label{sec:streaming-features}
 
 In the live demo audio arrives in blocks, and the features of a frame
 should be available as soon as possible, but must not change depending on
@@ -1144,9 +1178,11 @@ with three rules (\cref{fig:chunks}):
         of \code{CHUNK\_FRAMES} $= 10$ frames: frames 0--9, then 10--19, and so
         on, regardless of block boundaries.
   \item \textbf{Look-ahead.} A chunk $[f, f+10)$ is emitted once the audio
-        its last frame's longest window needs has arrived, i.e.\ when more than
-        $(f+9)H + 512$ samples have been received. 512 samples (\SI{32}{ms}) is
-        half the pitch window; it is the only look-ahead in the online system.
+        its last frame's deltas need has arrived, i.e.\ when more than
+        $(f+9)H + 4H + 512$ samples have been received: the deltas of frame
+        $f+9$ use the frames up to $f+13$, and the pitch of that frame needs half
+        the pitch window (512 samples). These \SI{72}{ms} are the only look-ahead
+        in the online system.
   \item \textbf{Left context.} The chunk's features are computed by calling
         \code{extract\_features} on the audio from \code{LEFT\_CONTEXT\_S} $=
           \SI{0.25}{s}$ before the chunk up to the end of the look-ahead. The
@@ -1161,12 +1197,12 @@ with three rules (\cref{fig:chunks}):
     \draw[->, stageline] (0, 0) -- (11.5, 0) node[right, font=\scriptsize] {time};
     \fill[spkA!12] (2.5, 0.1) rectangle (5.0, 0.7);
     \fill[spkA!40] (5.0, 0.1) rectangle (6.0, 0.7);
-    \fill[spkD!25] (6.0, 0.1) rectangle (6.32, 0.7);
-    \draw[stageline] (2.5, 0.1) rectangle (6.32, 0.7);
+    \fill[spkD!25] (6.0, 0.1) rectangle (6.72, 0.7);
+    \draw[stageline] (2.5, 0.1) rectangle (6.72, 0.7);
     \node[font=\scriptsize] at (3.75, 0.4) {left context \SI{0.25}{s}};
     \node[font=\scriptsize] at (5.5, 0.4) {chunk};
-    \draw[<-, spkD] (6.16, 0.7) -- (6.6, 1.1) node[right, font=\scriptsize, text=spkD] {look-ahead \SI{32}{ms}};
-    \draw[dashed, stageline] (6.32, -0.1) -- (6.32, 1.3) node[above, font=\scriptsize] {audio received};
+    \draw[<-, spkD] (6.36, 0.7) -- (6.9, 1.1) node[right, font=\scriptsize, text=spkD] {look-ahead \SI{72}{ms}};
+    \draw[dashed, stageline] (6.72, -0.1) -- (6.72, 1.3) node[above, font=\scriptsize] {audio received};
     \foreach \x in {0, 1, ..., 11} \draw (\x, 0.05) -- (\x, -0.05);
     \node[font=\scriptsize, anchor=north] at (5.5, -0.1) {10 frames emitted};
   \end{tikzpicture}
@@ -1241,12 +1277,12 @@ file path (so two copies of the corpus do not share entries).
   \textbf{Module} \code{vad.py}. \textbf{Reads} \code{VadConfig} (margin
   \SI{12}{dB}, floor quantile 5\,\%, history \SI{20}{s}, maximum
   zero-crossing rate 0.2). \textbf{Receives} \code{FrameFeatures}: per
-  frame (one every \SI{10}{ms}) the 13 MFCCs, the pitch (NaN if pYIN considers the frame
-  unvoiced), the zero-crossing rate $Z_t$ (fraction of sign changes) and the
+  frame (one every \SI{10}{ms}) the MFCCs with deltas, the pitch (NaN if pYIN considers the frame
+  unvoiced), its delta, the voicing probability, the zero-crossing rate $Z_t$ (fraction of sign changes) and the
   energy $E_t$ (sum of squared windowed samples, in arbitrary units that
   depend on the microphone gain). \textbf{Produces} two boolean masks per
   frame: \emph{speech} (someone is talking) and \emph{voiced} (the frame is
-  suitable for describing a voice), plus the matrix of MFCC + pitch rows of
+  suitable for describing a voice), plus the matrix of stacked feature rows of
   selected frames.
 \end{incontext}
 
@@ -1331,9 +1367,11 @@ energy condition is needed: pitched frames lie well above the noise floor,
 and the background files used for training are trimmed recordings without
 pauses, from which no floor could be estimated. With the same rule in
 training and in streaming, both select frames the same way.
-\code{stack\_features} returns the selected frames as an $(n, 14)$ matrix of
-13 MFCCs and the pitch, the representation every later stage uses. Frames
-with NaN pitch could not be stacked into such a matrix anyway.
+\code{stack\_features} returns the selected frames as an $(n, 63)$ matrix,
+the representation every later stage uses: the 60 MFCCs and deltas, the
+pitch in semitones (\code{librosa.hz\_to\_midi}), its delta and the voicing
+probability (\cref{sec:features}). Frames with NaN pitch could not be
+stacked into such a matrix anyway.
 
 % ---------------------------------------------------------------------------
 \Needspace{10\baselineskip}
@@ -1344,7 +1382,7 @@ with NaN pitch could not be stacked into such a matrix anyway.
   \textbf{Module} \code{embedding.py}. \textbf{Reads} \code{EmbeddingConfig}
   (method \code{stats}, \code{lda}, \code{ubm} or \code{plda}; window $W$; UBM size 64;
   MAP relevance 16; seed). \textbf{Receives} for training, the voiced frames
-  of each background file: an $(n, 14)$ matrix of 13 MFCCs plus pitch per
+  of each background file: an $(n, 63)$ matrix of MFCCs, deltas and pitch features per
   frame, with each frame's index in its file (\code{VoicedFrames}). Frames
   are \SI{10}{ms} apart, so a window of $W = \SI{1.5}{s}$ spans 150 frames,
   of which typically about half are voiced. The 84 background speakers never
@@ -1364,8 +1402,8 @@ def fit_embedder(background, config, *, hop_s: float, ubm=None) -> EmbeddingMode
 
 class EmbeddingModel:                       # satisfies protocol.Embedder
     def fit(self, background, *, hop_s) -> EmbeddingModel
-    def normalise(self, features) -> NDArray      # (n, 14) -> (n, 14)
-    def embed(self, window) -> NDArray            # (n, 14) -> (d,), unit length
+    def normalise(self, features) -> NDArray      # (n, 63) -> (n, 63)
+    def embed(self, window) -> NDArray            # (n, 63) -> (d,), unit length
     def similarity(self, a, b) -> NDArray         # (n, d), (m, d) -> (n, m)
 
 def fit_plda(vectors, speakers) -> PldaScorer     # method "plda"
@@ -1390,12 +1428,12 @@ similarity by a learned score (\cref{sec:plda}).
 \begin{figure}[htbp]
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \node[data] (win) at (0, 0) {window\\$(n, 14)$};
+    \node[data] (win) at (0, 0) {window\\$(n, 63)$};
     \foreach \y/\m in {1.3/stats, 0/lda, -1.3/ubm}
     \node[font=\scriptsize\ttfamily, anchor=south] at (1.6, \y) {\m};
-    \node[stage, text width=2.1cm] (s1) at (3.3, 1.3) {mean, std (28)};
-    \node[stage, text width=2.1cm] (s2) at (3.3, 0) {mean, std (28)};
-    \node[stage, text width=2.1cm] (s3) at (3.3, -1.3) {UBM supervector (896)};
+    \node[stage, text width=2.1cm] (s1) at (3.3, 1.3) {mean, std (126)};
+    \node[stage, text width=2.1cm] (s2) at (3.3, 0) {mean, std (126)};
+    \node[stage, text width=2.1cm] (s3) at (3.3, -1.3) {UBM supervector (4032)};
     \foreach \i in {1, 2, 3} {
         \node[stage] (c\i) at (6.0, {1.3 - 1.3*(\i-1)}) {$-\,\bar{\vect{s}}$};
         \draw[flow] (s\i) -- (c\i);
@@ -1423,17 +1461,19 @@ similarity by a learned score (\cref{sec:plda}).
 
 \subsection{Normalisation and training windows}
 
-\paragraph{Why normalise.} The 14 features come in very different units
-and ranges. On the voiced background frames of the default run, the zeroth
-MFCC (overall log energy) has mean $-247$ and standard deviation 96, the
-higher MFCCs have standard deviations between 5 and 26, and pitch has mean
-\SI{168}{Hz} and standard deviation \SI{89}{Hz}. Everything downstream
+\paragraph{Why normalise.} The 63 features come in very different units
+and ranges. On the voiced background frames of the first run (13 MFCCs and
+pitch in Hz), the zeroth MFCC (overall log energy) had mean $-247$ and
+standard deviation 96, the higher MFCCs had standard deviations between 5
+and 26, and pitch had mean \SI{168}{Hz} and standard deviation \SI{89}{Hz};
+the deltas, semitones and the voicing probability (between 0 and 1) add
+yet other scales. Everything downstream
 compares vectors: window statistics are compared by angle, the UBM measures
 how far a frame lies from each Gaussian, LDA looks for directions in which
 speakers differ. Without rescaling, the features with the largest numbers
 (energy and pitch) would dominate these comparisons only because of their
 units, and a difference of one unit in the twelfth MFCC would count as much
-as a difference of \SI{1}{Hz} in pitch.
+as a difference of one semitone in pitch.
 
 \paragraph{What z-scoring is.} Z-scoring (also called standardising)
 rescales each feature on its own so that, over a reference set of frames,
@@ -1448,16 +1488,16 @@ $x_d$ becomes
 \]
 The result counts how many standard deviations the value lies above
 (positive) or below (negative) the reference average. After z-scoring, one unit means ``one
-typical spread'' for every feature, so all 14 start on an equal footing.
+typical spread'' for every feature, so all 63 start on an equal footing.
 Z-scoring is linear and shifts and scales each feature separately, so it
 does not change what is in the data, only its units.
 
 \paragraph{Where $\vect{\mu}$ and $\vect{\sigma}$ come from.} The reference
 set is all voiced frames of all background files (about 1.3 million frames
 from 84 speakers in the default run). \code{EmbeddingModel.fit} calls
-scikit-learn's \code{StandardScaler().fit} on them, which computes the 14
-means and 14 standard deviations and stores them as \code{scaler.mean\_} and
-\code{scaler.scale\_}. These 28 numbers are learned parameters of the model,
+scikit-learn's \code{StandardScaler().fit} on them, which computes the 63
+means and 63 standard deviations and stores them as \code{scaler.mean\_} and
+\code{scaler.scale\_}. These 126 numbers are learned parameters of the model,
 like the LDA projection: they are computed once, during pretraining, saved
 in \code{model.joblib}, and never change afterwards. (\code{fit\_ubm} fits
 its own \code{StandardScaler} on the same frames, so it gets the same
@@ -1512,7 +1552,7 @@ The simplest summary of a window is the mean and the standard deviation of
 each normalised feature over its frames,
 \[
   \vect{s} = \bigl(\operatorname{mean}_t \tilde{\vect{x}}_t,\;
-  \operatorname{std}_t \tilde{\vect{x}}_t\bigr) \in \mathbb{R}^{28}.
+  \operatorname{std}_t \tilde{\vect{x}}_t\bigr) \in \mathbb{R}^{126}.
 \]
 The mean captures the average spectral envelope and pitch of the voice, the
 standard deviation how much they vary. Before comparison, $\vect{s}$ is
@@ -1523,7 +1563,7 @@ average voice), so all pairs look similar. No speaker label is used, so
 this method shows what is possible without speaker-discriminative
 pretraining.
 
-Its weakness is that all 28 numbers count equally in the cosine, although
+Its weakness is that all 126 numbers count equally in the cosine, although
 they are not equally useful. Some of them change a lot from one window of
 the same speaker to the next, depending on which sounds the window happens
 to contain, and these drown out the ones that identify the voice. The two
@@ -1533,7 +1573,7 @@ other methods learn from the background speakers which directions to trust.
 \label{sec:lda}
 
 \paragraph{The idea.} Each background training window gives a vector
-$\vect{s} \in \mathbb{R}^M$ ($M = 28$ for statistics), labelled with its
+$\vect{s} \in \mathbb{R}^M$ ($M = 126$ for statistics), labelled with its
 speaker. The windows of one speaker do not all give the same vector, because
 each window contains different words; they form a \emph{cloud} of points.
 \Cref{fig:lda} sketches three such clouds in two dimensions. Along the
@@ -1641,9 +1681,9 @@ $\Sigma_B$ is built from the $C$ offsets $\vect{m}_c - \vect{m}$, and their
 weighted sum is zero, so they span at most $C - 1$ dimensions. (Two
 speaker means define a line, three a plane.) In every other direction the
 speaker means do not differ at all, and $\lambda = 0$. The output therefore
-has at most $\min(C - 1, M)$ dimensions: $\min(83, 28) = 28$ for statistics
-and $\min(83, 896) = 83$ for supervectors. For supervectors, LDA also
-compresses, from 896 numbers to 83.
+has at most $\min(C - 1, M)$ dimensions: $\min(83, 126) = 83$ for statistics
+and $\min(83, 4032) = 83$ for supervectors. LDA also
+compresses, from 126 or 4032 numbers to 83.
 
 \paragraph{What the projected space looks like.} scikit-learn scales the
 eigenvectors so that $A^\top \Sigma_W A = I$. After the projection, the
@@ -1660,7 +1700,7 @@ projected vectors are compared by cosine similarity.
 
 \paragraph{Shrinkage.} $\Sigma_W$ is estimated from the training windows,
 and the estimate gets unreliable when the vectors are long. Each background
-speaker has only a few hundred training windows, fewer than the 896
+speaker has only a few hundred training windows, fewer than the 4032
 dimensions of a supervector, so that speaker's sample covariance is singular:
 in some directions it shows no variation at all, only because there are too
 few windows to reveal it. Since $\Sigma_W$ sits in the denominator of $J$,
@@ -1943,7 +1983,7 @@ up for by leaning on what is known in general.
 voice. What sets it apart from other windows is how far the evidence moved
 its means away from the average voice. The offsets
 $\hat{\vect{\mu}}_k - \vect{\mu}_k$ of all 64 components are stacked into one
-vector of $64 \times 14 = 896$ numbers, the \emph{supervector}. MAP gives
+vector of $64 \times 63 = 4032$ numbers, the \emph{supervector}. MAP gives
 this vector a useful property: where the window holds no evidence, the
 offset is zero rather than noise, so a sound the speaker did not happen to
 say adds nothing. Each offset is scaled element-wise by
@@ -1962,7 +2002,7 @@ the statistics in the \code{lda} method, it is therefore centred by
 $\bar{\vect{s}}$ and projected by LDA (\cref{sec:lda}), which keeps the 83
 directions in which the background speakers' supervectors differ most,
 relative to how much each speaker's own supervectors vary. Shrinkage is
-essential here, because of the 896 dimensions.
+essential here, because of the 4032 dimensions.
 
 \begin{lstlisting}
 def ubm_supervector(window, ubm, relevance):
@@ -1973,7 +2013,7 @@ def ubm_supervector(window, ubm, relevance):
     means = first_order / np.maximum(counts, 1e-10)[:, np.newaxis]   # E_k
     adapted = alpha * means + (1 - alpha) * ubm_means
     scale = np.sqrt(weights)[:, np.newaxis] / np.sqrt(variances)
-    return (scale * (adapted - ubm_means)).ravel()   # (896,)
+    return (scale * (adapted - ubm_means)).ravel()   # (4032,)
 \end{lstlisting}
 
 \subsection{\code{plda}: scoring with probabilistic LDA}
@@ -2070,10 +2110,10 @@ at $W = \SI{3}{s}$. The ranking is the same as for the final DER.
 \begin{incontext}
   \textbf{Module} \code{streaming.py}. \textbf{Reads} the step length
   $\Delta = \SI{0.25}{s}$, the window length $W$ and the optional
-  \code{cmn\_prior\_s} from \code{EmbeddingConfig}, plus the feature and VAD
+  \code{cmn\_prior\_s} or \code{warp\_s} from \code{EmbeddingConfig}, plus the feature and VAD
   configurations. \textbf{Receives} frame features in arbitrary portions
-  (one frame every \SI{10}{ms}: 13 MFCCs, pitch, zero-crossing rate,
-  energy) and a fitted \code{Embedder}, which z-scores frames
+  (one frame every \SI{10}{ms}: MFCCs with deltas, pitch, its delta,
+  voicing, zero-crossing rate, energy) and a fitted \code{Embedder}, which z-scores frames
   (\code{normalise}) and turns a window of normalised voiced frames into a
   unit vector (\code{embed}).
   \textbf{Produces} one \code{Step} every $\Delta$: its time span, whether
@@ -2139,7 +2179,7 @@ On each \code{push(frames)}:
 \begin{enumerate}
   \item It runs its own \code{Vad} (one per session, since the noise floor
         is per-session state) and appends the speech flags to a buffer.
-  \item It stacks the voiced frames into MFCC + pitch rows, normalises them
+  \item It stacks the voiced frames into feature rows, normalises them
         with the embedder's background z-score (and, if enabled, the channel
         normalisation below), and appends \code{(global frame index, row)} pairs
         to a \code{deque}.
@@ -2197,6 +2237,33 @@ microphone recordings, where the channel differs from training
 as always applied; the code applies it only when \code{cmn\_prior\_s} is
 set.)
 
+\paragraph{Feature warping.} CMN removes a constant offset, but a different
+microphone or room also changes how much each coefficient varies, and
+noise squashes its distribution. Feature
+warping~\cite{pelecanos2001warping} removes both: every feature of a frame is
+replaced by the standard normal quantile of its rank among the last $N$
+voiced frames,
+\[
+  \bar{x}_{t,d} = \Phi^{-1}\!\left(\frac{r_{t,d} + 0.5}{N}\right),
+\]
+where $r_{t,d} \in \{0, \dots, N - 1\}$ is the number of frames in the
+window whose feature $d$ is smaller than $x_{t,d}$ (ties counted half).
+Whatever the channel does to a feature, as long as it does not change the
+order of the values, the warped feature is the same: over any \SI{3}{s} the
+features are standard normal. With \code{warp\_s} set (e.g.\ \code{--warp-s
+3}), \code{StepEmbedder} warps every normalised voiced frame over the last
+$N = \code{warp\_s}/\text{hop}$ voiced frames, or all frames so far at the
+start of a session, instead of applying CMN. The ranks come from
+\code{bottleneck.move\_rank}, a fast moving-window rank, and $\Phi^{-1}$
+from \code{scipy.special.ndtri}, in the small class
+\code{embedding.FeatureWarper}, which keeps the last $N - 1$ frames between
+calls, so the result does not depend on how the frames arrive. Unlike CMN,
+warping changes the distribution of the features a great deal, so the
+background frames must be warped the same way: \code{fit\_ubm} and the
+training windows warp each background file with its own warper, as if each
+file were a session. Like CMN it is off by default; setting both raises an
+error.
+
 \subsection{Batch and live use the same code}
 
 \code{embed\_steps(frames, \dots)} creates a \code{StepEmbedder}, pushes all
@@ -2223,9 +2290,10 @@ the same labels as \code{embed\_steps} followed by \code{cluster\_online}.
 \label{sec:latency}
 
 The step ending at time $t$ is produced as soon as the features of its last
-frame exist. Frames come in chunks of 10, each needing \SI{32}{ms} of audio
-beyond its last frame, so the step appears once the audio up to roughly
-$t + \SI{20}{ms}$ to $t + \SI{70}{ms}$ has arrived. In the live demo the
+frame exist. Frames come in chunks of 10, each needing \SI{72}{ms} of audio
+beyond its last frame (the deltas' four frames plus half the pitch window),
+so the step appears once the audio up to roughly
+$t + \SI{60}{ms}$ to $t + \SI{110}{ms}$ has arrived. In the live demo the
 microphone adds its \SI{100}{ms} block and the display its \SI{200}{ms}
 refresh interval (\cref{sec:live}).
 
@@ -2738,21 +2806,22 @@ Python's \code{pickle} with efficient storage of large numpy arrays.
     \toprule
     Field                       & Part               & Content (default run)                                                                                                                     \\
     \midrule
-    \code{features}             &                    & \code{FeatureConfig}: \SI{16}{kHz}, \SI{30}{ms} frames, \SI{10}{ms} hop, 13 MFCCs                                                          \\
+    \code{features}             &                    & \code{FeatureConfig}: \SI{16}{kHz}, \SI{30}{ms} frames, \SI{10}{ms} hop, 20 MFCCs from 40 mel bands, deltas of order 2                     \\
     \code{vad}                  &                    & \code{VadConfig}: \SI{12}{dB} margin, 5\,\% floor quantile, \SI{20}{s} history, ZCR below 0.2                                               \\
     \code{embedder}             & \code{config}      & \code{EmbeddingConfig}: method \code{ubm}, window $W = \SI{1.5}{s}$, step \SI{0.25}{s}, 64 UBM components, relevance 16, no CMN           \\
-                                & \code{scaler}      & 14 means and 14 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
-                                & \code{ubm}         & the UBM: 64 weights, $64 \times 14$ means and $64 \times 14$ diagonal variances                                                           \\
-                                & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 896 numbers ($64 \times 14$)                                                   \\
-                                & \code{lda}         & scikit-learn's fitted LDA: an $896 \times 896$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
+                                & \code{scaler}      & 63 means and 63 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
+                                & \code{ubm}         & the UBM: 64 weights, $64 \times 63$ means and $64 \times 63$ diagonal variances                                                           \\
+                                & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 4032 numbers ($64 \times 63$)                                                   \\
+                                & \code{lda}         & scikit-learn's fitted LDA: a $4032 \times 4032$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
                                 & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
     \code{clustering}           &                    & \code{ClusteringConfig}: tuned thresholds $\theta_\text{online} = 0.1$, $\theta_\text{offline} = 0.15$ (and the spectral $p$ in newer runs); 2 confirmation steps \\
     \bottomrule
   \end{tabularx}
 \end{center}
 
-The file is about \SI{14}{MB}, almost all of it from the LDA: besides the
-projection, scikit-learn keeps the $896 \times 896$ within-speaker
+Almost all of the file is the LDA (about \SI{14}{MB} with the earlier 14
+features; with 63 features the matrices are 20 times larger): besides the
+projection, scikit-learn keeps the $4032 \times 4032$ within-speaker
 covariance and the mean vector of each background speaker. Only the
 projection is used at run time. With method \code{stats} there is neither
 UBM nor LDA, and the file is tiny.
@@ -2790,7 +2859,7 @@ from speakerid.experiment import load_model
 
 model = load_model(Path("data/runs/default"))
 print(model.embedder.config, model.clustering)
-print(model.embedder.ubm.means_.shape)    # (64, 14)
+print(model.embedder.ubm.means_.shape)    # (64, 63)
 \end{lstlisting}
 
 \subsection{Reading the results}
@@ -3041,12 +3110,12 @@ and update this guide and the README.
 All configuration dataclasses live in \code{protocol.py}; every field has
 the default shown.
 
-\begin{center}
-  \footnotesize
-  \begin{tabularx}{\linewidth}{@{}l l l >{\raggedright\arraybackslash}X@{}}
+{\footnotesize
+  \begin{xltabular}{\linewidth}{@{}l l l >{\raggedright\arraybackslash}X@{}}
     \toprule
     Config                    & Field                                  & Default                      & Meaning                                                              \\
     \midrule
+    \endhead
     \code{DataConfig}         & \code{root}                            & \code{data/VCTK-Corpus-0.92} & corpus folder                                                        \\
                               & \code{mic}                             & \code{"mic2"}                & microphone, never mixed                                              \\
                               & \code{n\_dev\_speakers}                & 12                           & gender-balanced, for tuning                                          \\
@@ -3060,7 +3129,9 @@ the default shown.
     \code{FeatureConfig}      & \code{sample\_rate}                    & \num{16000}                  & Hz, after resampling                                                 \\
                               & \code{frame\_length\_s}                & 0.030                        & periodic Hamming window                                              \\
                               & \code{hop\_s}                          & 0.010                        & frame hop                                                            \\
-                              & \code{n\_mfcc}                         & 13                           & MFCC coefficients                                                    \\
+                              & \code{n\_mfcc}                         & 20                           & MFCC coefficients                                                    \\
+                              & \code{n\_mels}                         & 40                           & mel bands                                                            \\
+                              & \code{delta\_order}                    & 2                            & 0: MFCCs only, 1: + deltas, 2: + delta-deltas                        \\
     \midrule
     \code{VadConfig}          & \code{margin\_db}                      & 12                           & speech: energy above the noise floor                                 \\
                               & \code{floor\_quantile}                 & 0.05                         & noise floor quantile                                                 \\
@@ -3071,6 +3142,7 @@ the default shown.
                               & \code{window\_s}                       & 1.5                          & window $W$ (likewise)                                                \\
                               & \code{step\_s}                         & 0.25                         & step $\Delta$                                                        \\
                               & \code{cmn\_prior\_s}                   & \code{None}                  & prior of the session mean in seconds; \code{None} = off              \\
+                              & \code{warp\_s}                         & \code{None}                  & feature warping window in seconds of voiced frames; \code{None} = off \\
                               & \code{ubm\_components}                 & 64                           & UBM size $K$                                                         \\
                               & \code{relevance}                       & 16                           & MAP relevance factor $r$                                             \\
                               & \code{seed}                            & 0                            & UBM initialisation and frame subsample                               \\
@@ -3096,11 +3168,12 @@ the default shown.
                               & \code{cache\_dir}                      & \code{data/cache}            & feature cache; \code{None} disables it                               \\
                               & (others)                               & defaults above               & one field per stage configuration                                    \\
     \bottomrule
-  \end{tabularx}
-\end{center}
+  \end{xltabular}
+}
 
 \paragraph{Module constants.} \code{features}: \code{PITCH\_FMIN\_HZ} $= 50$,
-\code{PITCH\_FMAX\_HZ} $= 400$, \code{CHUNK\_FRAMES} $= 10$,
+\code{PITCH\_FMAX\_HZ} $= 400$, \code{DELTA\_WIDTH} $= 9$,
+\code{FEATURE\_VERSION} $= 2$, \code{CHUNK\_FRAMES} $= 10$,
 \code{LEFT\_CONTEXT\_S} $= 0.25$. \code{vad}: \code{SILENCE\_DB} $= -120$.
 \code{embedding}: \code{MIN\_WINDOW\_FRAMES} $= 20$, \code{UBM\_MAX\_FRAMES}
 $= \num{200000}$, \code{PLDA\_RANK} $= 100$.
@@ -3120,8 +3193,8 @@ $= \num{200000}$, \code{PLDA\_RANK} $= 100$.
     $t$                                             & frame index; frame $t$ is centred at $t \cdot \SI{10}{ms}$ \\
     $N$, $H$                                        & frame length (480 samples) and hop (160 samples)           \\
     $E_t$, $Z_t$, $f_{0,t}$                         & energy, zero-crossing rate and pitch of frame $t$          \\
-    $\vect{c}_t$                                    & the 13 MFCCs of frame $t$                                  \\
-    $\vect{x}_t$, $\tilde{\vect{x}}_t$              & MFCC + pitch row ($D = 14$) and its z-scored version       \\
+    $\vect{c}_t$                                    & the 20 MFCCs of frame $t$                                  \\
+    $\vect{x}_t$, $\tilde{\vect{x}}_t$              & feature row ($D = 63$) and its z-scored version         \\
     $F_t$                                           & running noise floor in dB                                  \\
     $\Delta$, $W$                                   & step length (\SI{0.25}{s}) and window length               \\
     $\vect{s}$, $\bar{\vect{s}}$                    & raw window vector and the background mean of such vectors  \\

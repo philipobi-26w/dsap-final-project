@@ -2,7 +2,7 @@
 
 Real-time speaker attribution for the DSAP final project: while a recording runs, the system tells **who is speaking now**, even for people it has never heard. Each new voice becomes *Speaker 1*, *Speaker 2*, …, and you name them after the session ends. A live window shows a colored timeline of turns and each speaker's talk time.
 
-It uses only classical DSP and machine learning. The frame features (13 MFCCs + pitch, with a voiced-frame filter) follow MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), and the data comes from the VCTK corpus, with LibriSpeech as optional extra pretraining data.
+It uses only classical DSP and machine learning. The frame features start from MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), extended to the usual speaker-recognition set: 20 MFCCs with deltas and delta-deltas, pitch in semitones with its delta, and the voicing probability (63 numbers per voiced frame). The data comes from the VCTK corpus, with LibriSpeech as optional extra pretraining data.
 
 ## How it works
 
@@ -12,10 +12,10 @@ It uses only classical DSP and machine learning. The frame features (13 MFCCs + 
    - `ubm`: a 64-component universal background model (UBM), a Gaussian mixture of all background frames. It is MAP-adapted to each window, and the adapted means form a supervector (Reynolds et al. 2000), which is then projected by LDA.
    - `plda`: the `ubm` embedding, length-normalised and scored by probabilistic LDA (PLDA, fitted with [speechbrain](https://speechbrain.github.io/)): the log-likelihood ratio that two windows share a speaker, instead of their cosine similarity.
 2. **Streaming.** Audio arrives in blocks of 100 ms.
-   - Features come in causal chunks with about 40 ms of look-ahead. The background files go through the same chunks.
+   - Features come in causal chunks with about 70 ms of look-ahead (the deltas need four frames ahead). The background files go through the same chunks.
    - Every 0.25 s, a step is labelled speech or silence by its energy, measured against a running noise floor so that it works at any microphone gain.
    - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
-   - Optionally (`cmn_prior_s`), the session's running mean is subtracted from every frame to remove the channel. It is off by default because it costs accuracy on VCTK; try it on real recordings.
+   - Optionally, the channel is normalised: `--cmn-prior-s` subtracts the session's running mean from every frame, and `--warp-s 3` instead applies feature warping (Pelecanos & Sridharan 2001), mapping every feature to a standard normal by its rank among the last 3 s of voiced frames. Warping is applied to the background files too, so pretraining and streaming match. Both are off by default; try them on real recordings.
 3. **Clustering unknown speakers** (`diarization`):
    - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once two consecutive steps resemble no known one.
    - **Offline:** agglomerative re-clustering after the session ends. Each label comes from the window centred on its step, i.e. with look-ahead.
@@ -119,7 +119,7 @@ result.eval
 |---|---|
 | `protocol` | All configs and the data structures passed between stages, with the data flow in its docstring; start here |
 | `data` | Downloads VCTK and LibriSpeech, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
-| `features` | MFCC, pYIN pitch, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
+| `features` | MFCCs with deltas, pYIN pitch and voicing, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
 | `vad` | Streaming voiced-frame selection with an adaptive noise floor |
 | `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA, PLDA |
 | `streaming` | `StepEmbedder` (frames to one embedding per step, with channel normalisation) and `Diarizer` (audio to timeline) |
@@ -140,7 +140,7 @@ docker run --rm -v "$PWD:/w" -w /w/docs texlive/texlive:latest latexmk -interact
 - **Task:** open-set speaker attribution in a stream, instead of identifying the single, enrolled speaker of a file. No classifier is trained on the test speakers.
 - **Corpus:** VCTK (mic2 by default) instead of Common Voice. p280 and p315 have no mic2 audio and are skipped.
 - **Sample rate and hop:** 16 kHz with a 10 ms hop instead of 48 kHz with a 5 ms hop. The frames are still 30 ms periodic Hamming windows.
-- **Features:** librosa MFCCs (32 mel bands, plain log) and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
+- **Features:** 20 MFCCs from 40 mel bands (plain log) instead of 13, plus their deltas and delta-deltas (`librosa.feature.delta`, width 9); pitch in semitones instead of Hz (voices differ by ratios), its delta, and pYIN's voicing probability. librosa's MFCCs and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
 - **VAD:** split in two. Speech vs silence uses an energy threshold 12 dB above a running noise floor, instead of MATLAB's absolute 0.005. The embedded frames are the voiced ones: ZCR < 0.2 and a valid pitch, with no energy condition.
 - **Conversations are simulated:** the pauses are digital silence, turns never overlap, and each speaker was recorded in one studio session. Real recordings are harder; record and label some to check.
 
