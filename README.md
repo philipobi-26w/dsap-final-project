@@ -2,7 +2,7 @@
 
 Real-time speaker attribution for the DSAP final project: while a recording runs, the system tells **who is speaking now**, even for people it has never heard. Each new voice becomes *Speaker 1*, *Speaker 2*, …, and you name them after the session ends. A live window shows a colored timeline of turns and each speaker's talk time.
 
-It uses only classical DSP and machine learning. The frame features (13 MFCCs + pitch, with a voiced-frame filter) follow MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), and the data comes from the VCTK corpus.
+It uses only classical DSP and machine learning. The frame features (13 MFCCs + pitch, with a voiced-frame filter) follow MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), and the data comes from the VCTK corpus, with LibriSpeech as optional extra pretraining data.
 
 ## How it works
 
@@ -44,6 +44,14 @@ To unpack the zip by hand instead (macOS/Linux; it has no top-level folder):
 mkdir -p data/VCTK-Corpus-0.92
 unzip VCTK-Corpus-0.92.zip -x '*_mic1.flac' -d data/VCTK-Corpus-0.92
 ```
+
+### LibriSpeech train-clean-100 (optional background speakers)
+
+```bash
+uv run python -m speakerid evaluate --download --background both
+```
+
+With `--background librispeech` or `both`, `--download` also fetches `train-clean-100.tar.gz` (6.3 GB) from [OpenSLR](https://www.openslr.org/12), checks its SHA-256 and unpacks it into `data/LibriSpeech/` (`SPEAKERS.TXT`, `train-clean-100/<speaker>/<chapter>/*.flac`). The archive is deleted afterwards. By hand: `tar -xzf train-clean-100.tar.gz -C data` gives the same layout. Each speaker contributes at most `--librispeech-files-per-speaker` utterances (12, about 2.5 minutes), spread over their chapters.
 
 `data/` is git-ignored. Never commit audio.
 
@@ -108,7 +116,7 @@ result.eval
 | Module | Stage |
 |---|---|
 | `protocol` | All configs and the data structures passed between stages, with the data flow in its docstring; start here |
-| `data` | Downloads VCTK, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
+| `data` | Downloads VCTK and LibriSpeech, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
 | `features` | MFCC, pYIN pitch, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
 | `vad` | Streaming voiced-frame selection with an adaptive noise floor |
 | `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA |
@@ -137,3 +145,5 @@ docker run --rm -v "$PWD:/w" -w /w/docs texlive/texlive:latest latexmk -interact
 ## Licence and attribution
 
 The VCTK data comes from Christophe Veaux, Junichi Yamagishi and Kirsten MacDonald, *CSTR VCTK Corpus: English Multi-speaker Corpus for CSTR Voice Cloning Toolkit* (version 0.92), University of Edinburgh, CSTR, 2019, <https://doi.org/10.7488/ds/2645>. It is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+LibriSpeech comes from Vassil Panayotov, Guoguo Chen, Daniel Povey and Sanjeev Khudanpur, "LibriSpeech: an ASR corpus based on public domain audio books", ICASSP 2015, <https://www.openslr.org/12>. It is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

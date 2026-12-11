@@ -3,9 +3,10 @@
 Every stage imports its inputs and outputs from here, so this file is the
 whole interface of the pipeline. The data flow, as ``stage: input -> output``:
 
-Pretraining (``experiment.fit_model``)
+Pretraining (``experiment.load_background`` and ``run_diarization``)
     data.split_speakers         DataConfig -> SpeakerGroups
-    data.list_utterances        background speakers -> Utterances
+                                (background: VCTK and/or LibriSpeech)
+    data.list_background        background speakers -> Utterances
     features.extract_files      Utterances, FeatureConfig -> FrameFeatures per file
     embedding.voiced_frames     FrameFeatures, speaker, VadConfig -> VoicedFrames
     embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM (method "ubm")
@@ -48,17 +49,25 @@ from numpy.typing import NDArray
 # --- data: corpus and speaker groups ------------------------------------------
 
 type Mic = Literal["mic1", "mic2"]
+# Where the background (pretraining) speakers come from. Dev and eval
+# conversations are always VCTK.
+type BackgroundCorpus = Literal["vctk", "librispeech", "both"]
 
 
 @dataclass(frozen=True)
 class DataConfig:
     root: Path = Path("data/VCTK-Corpus-0.92")
     mic: Mic = "mic2"
-    # Dev and eval speakers are drawn gender-balanced; every other usable
-    # speaker is a background speaker, used only for pretraining.
+    # Dev and eval speakers are drawn gender-balanced from VCTK; every other
+    # usable speaker is a background speaker, used only for pretraining.
     n_dev_speakers: int = 12
     n_eval_speakers: int = 12
     background_files_per_speaker: int = 100
+    # LibriSpeech train-clean-100 adds 251 speakers with several recording
+    # sessions each; its utterances are ~12 s, four times VCTK's.
+    background: BackgroundCorpus = "vctk"
+    librispeech_root: Path = Path("data/LibriSpeech")
+    librispeech_files_per_speaker: int = 12
     seed: int = 0
 
 

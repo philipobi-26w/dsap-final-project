@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from speakerid.data import fetch_vctk
+from speakerid.data import fetch_librispeech, fetch_vctk
 from speakerid.experiment import load_model, run_diarization, save_result
 from speakerid.protocol import EMBEDDING_METHODS, ExperimentConfig
 
@@ -24,6 +24,9 @@ def _evaluate(args: argparse.Namespace) -> None:
             root=args.root,
             mic=args.mic,
             background_files_per_speaker=args.background_files_per_speaker,
+            background=args.background,
+            librispeech_root=args.librispeech_root,
+            librispeech_files_per_speaker=args.librispeech_files_per_speaker,
             seed=args.seed,
         ),
         conversations=replace(
@@ -43,6 +46,8 @@ def _evaluate(args: argparse.Namespace) -> None:
     )
     if args.download:
         fetch_vctk(config.data)
+        if config.data.background != "vctk":
+            fetch_librispeech(config.data)
     result = run_diarization(config)
     save_result(result, config.output_dir)
     with pd.option_context("display.float_format", "{:.3f}".format):
@@ -78,7 +83,9 @@ def main() -> None:
     evaluate.add_argument(
         "--download",
         action="store_true",
-        help="download and unpack VCTK 0.92 (11.7 GB) into --root if missing",
+        help="download and unpack VCTK 0.92 (11.7 GB) into --root and, unless "
+        "--background is vctk, LibriSpeech train-clean-100 (6.3 GB) into "
+        "--librispeech-root, if missing",
     )
     evaluate.add_argument("--mic", choices=["mic1", "mic2"], default=defaults.data.mic)
     evaluate.add_argument("--seed", type=int, default=defaults.data.seed)
@@ -99,7 +106,22 @@ def main() -> None:
         "--background-files-per-speaker",
         type=int,
         default=defaults.data.background_files_per_speaker,
-        help="max utterances per background speaker for pretraining",
+        help="max utterances per VCTK background speaker for pretraining",
+    )
+    evaluate.add_argument(
+        "--background",
+        choices=["vctk", "librispeech", "both"],
+        default=defaults.data.background,
+        help="corpus of the background speakers (dev and eval are always VCTK)",
+    )
+    evaluate.add_argument(
+        "--librispeech-root", type=Path, default=defaults.data.librispeech_root
+    )
+    evaluate.add_argument(
+        "--librispeech-files-per-speaker",
+        type=int,
+        default=defaults.data.librispeech_files_per_speaker,
+        help="max utterances per LibriSpeech background speaker (spread over chapters)",
     )
     evaluate.add_argument(
         "--n-conversations", type=int, default=defaults.conversations.n_conversations

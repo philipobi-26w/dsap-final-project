@@ -308,12 +308,15 @@ options:
     Option                                & Default                      & Effect                                                              \\
     \midrule
     \code{--root}                         & \code{data/VCTK-Corpus-0.92} & corpus folder                                                       \\
-    \code{--download}                     & off                          & fetch and unpack VCTK if it is missing                              \\
+    \code{--download}                     & off                          & fetch and unpack VCTK (and LibriSpeech, if used) if missing         \\
     \code{--mic}                          & \code{mic2}                  & which of VCTK's two microphones to use                              \\
     \code{--seed}                         & 0                            & seed of the speaker draw, the file subsample and the conversations  \\
     \code{--methods}                      & \code{stats lda ubm}         & embedding methods to compare                                        \\
     \code{--window-s}                     & \code{0.75 1.5 3.0}          & window lengths $W$ to compare                                       \\
-    \code{--background-files-per-speaker} & 100                          & utterances per background speaker for pretraining (fewer is faster) \\
+    \code{--background-files-per-speaker} & 100                          & utterances per VCTK background speaker for pretraining (fewer is faster) \\
+    \code{--background}                   & \code{vctk}                  & background corpus: \code{vctk}, \code{librispeech} or \code{both}   \\
+    \code{--librispeech-root}             & \code{data/LibriSpeech}      & LibriSpeech folder                                                  \\
+    \code{--librispeech-files-per-speaker} & 12                          & utterances per LibriSpeech background speaker                       \\
     \code{--n-conversations}              & 10                           & conversations per group (dev and eval)                              \\
     \code{--speakers-per-conversation}    & 3                            & speakers in each conversation                                       \\
     \code{--cmn-prior-s}                  & off                          & enable channel normalisation with this prior (seconds)              \\
@@ -427,7 +430,7 @@ module; \code{experiment} and \code{live} compose the stages, and
     Module               & Responsibility                                                                        & Main names                                 \\
     \midrule
     \code{protocol}      & every configuration and every structure passed between stages                         & dataclasses, \code{Embedder}               \\
-    \code{data}          & download VCTK, read speaker metadata, draw speaker groups, list and load audio        & \code{split\_speakers}, \code{load\_audio} \\
+    \code{data}          & download VCTK and LibriSpeech, read speaker metadata, draw speaker groups, list and load audio & \code{split\_speakers}, \code{load\_audio} \\
     \code{features}      & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures}                   \\
     \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
     \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA                                 & \code{EmbeddingModel}                      \\
@@ -828,7 +831,7 @@ fitted embedder and the tuned clustering configuration. It is what
 \begin{incontext}
   \textbf{Module} \code{data.py}. \textbf{Reads} \code{DataConfig}
   (\code{root}, \code{mic}, group sizes, files per background speaker,
-  seed). \textbf{Produces} \code{SpeakerGroups} (three disjoint tuples of
+  background corpus, LibriSpeech root and files per speaker, seed). \textbf{Produces} \code{SpeakerGroups} (three disjoint tuples of
   speaker IDs), \code{Utterance}s (speaker, utterance ID, path) and audio as
   mono \code{float32} arrays at the requested sample rate.
   \textbf{Why it matters:} the system must work for voices it has never
@@ -838,10 +841,14 @@ fitted embedder and the tuned clustering configuration. It is what
 
 \begin{lstlisting}
 def fetch_vctk(config: DataConfig) -> Path
+def fetch_librispeech(config: DataConfig) -> Path
 def read_speaker_info(root: Path) -> tuple[Speaker, ...]
+def read_librispeech_speakers(root: Path) -> tuple[Speaker, ...]
 def split_speakers(config: DataConfig) -> SpeakerGroups
 def list_utterances(speakers: tuple[str, ...], config: DataConfig, *,
                     files_per_speaker: int | None = None) -> tuple[Utterance, ...]
+def list_background(speakers: tuple[str, ...],
+                    config: DataConfig) -> tuple[Utterance, ...]
 def save_groups(groups: SpeakerGroups, path: Path) -> None
 def load_audio(path: Path, sample_rate: int) -> NDArray[np.float32]
 \end{lstlisting}
@@ -866,6 +873,27 @@ corpus is already present, nothing happens. \code{read\_speaker\_info}
 parses the metadata file into \code{Speaker(speaker\_id, gender, accent)}
 records.
 
+\paragraph{LibriSpeech as extra background speakers.}
+84 background speakers are few for anything that learns how speakers differ
+(LDA keeps at most 83 dimensions), and every VCTK speaker was recorded in a
+single session, so the background never shows how one voice varies between
+recordings. The \code{train-clean-100} subset of LibriSpeech~\cite{panayotov2015librispeech}
+(read audiobooks, \SI{16}{kHz} FLAC, CC~BY~4.0) adds 251 speakers, each
+reading several chapters, often in different sessions. It is used for
+pretraining only: its utterances are about \SI{12}{s} long and keep their
+pauses and leading and trailing silence, so a whole utterance would be a poor
+``speech'' label in a synthetic conversation, whereas the VAD simply drops
+those frames during pretraining. \code{DataConfig.background} selects
+\code{"vctk"} (default), \code{"librispeech"} or \code{"both"}.
+\code{fetch\_librispeech} downloads \code{train-clean-100.tar.gz}
+(\SI{6.3}{GB}, SHA-256 checked) and unpacks it into
+\code{DataConfig.librispeech\_root} (\code{SPEAKERS.TXT},
+\code{train-clean-100/<speaker>/<chapter>/*.flac}).
+\code{read\_librispeech\_speakers} parses \code{SPEAKERS.TXT} and prefixes
+the numeric IDs with \code{ls} (e.g.\ \code{ls19}), so they never collide
+with VCTK's \code{pXXX}; every other function tells the corpora apart by
+that prefix.
+
 \subsection{Three disjoint speaker groups}
 
 \code{split\_speakers} divides the usable speakers into three groups
@@ -876,9 +904,13 @@ records.
         to tune thresholds and window lengths;
   \item[eval] (12 speakers) appear only in the synthetic conversations whose
         scores are reported;
-  \item[background] (all remaining, 84) are used only to fit the parts of
-        the system that learn from data.
+  \item[background] (all remaining, 84, plus or instead of the 251
+        LibriSpeech speakers) are used only to fit the parts of the system
+        that learn from data.
 \end{description}
+
+Dev and eval are always VCTK speakers; LibriSpeech only ever adds background
+speakers, so it cannot leak into the evaluation.
 
 Dev is drawn first, then eval from the speakers that are left, so the groups
 cannot overlap. Each draw is gender-balanced: \code{\_draw\_balanced} picks
@@ -920,6 +952,13 @@ seeded random subset per speaker (the background speakers use 100 of their
 roughly 400 files by default, which is plenty for pretraining and saves
 three quarters of the feature extraction). Dev and eval speakers always use
 all files, because the conversations draw from them.
+\code{list\_background} applies each corpus' own cap
+(\code{background\_files\_per\_speaker} for VCTK,
+\code{librispeech\_files\_per\_speaker}, 12 by default, for LibriSpeech,
+whose utterances are four times longer). The subset is spread evenly over
+the speaker's sessions (LibriSpeech chapters, i.e.\ folders) and drawn at
+random within each, so several recording sessions of a speaker survive the
+cap; for VCTK, with one folder per speaker, this is the plain random subset.
 
 \code{load\_audio} reads a file with \code{soundfile} as \code{float32},
 averages the channels to mono and resamples to the target rate with
@@ -2541,7 +2580,8 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
   \item \textbf{Groups.} \code{split\_speakers} draws the background, dev
         and eval speakers.
   \item \textbf{Background.} \code{load\_background} lists up to 100 files
-        per background speaker, extracts their features (cached, in parallel)
+        per VCTK and 12 per LibriSpeech background speaker
+        (\code{list\_background}), extracts their features (cached, in parallel)
         and keeps the voiced frames of each file.
   \item \textbf{Conversations.} For dev and for eval: build the
         conversations from that group's utterances, compute their streamed
@@ -2900,7 +2940,10 @@ the default shown.
                               & \code{mic}                             & \code{"mic2"}                & microphone, never mixed                                              \\
                               & \code{n\_dev\_speakers}                & 12                           & gender-balanced, for tuning                                          \\
                               & \code{n\_eval\_speakers}               & 12                           & gender-balanced, for results                                         \\
-                              & \code{background\_files\_per\_speaker} & 100                          & pretraining subsample                                                \\
+                              & \code{background\_files\_per\_speaker} & 100                          & pretraining subsample (VCTK)                                         \\
+                              & \code{background}                      & \code{"vctk"}                & background corpus: \code{vctk}, \code{librispeech} or \code{both}   \\
+                              & \code{librispeech\_root}               & \code{data/LibriSpeech}      & LibriSpeech folder (\code{train-clean-100})                          \\
+                              & \code{librispeech\_files\_per\_speaker} & 12                          & pretraining subsample, spread over chapters                          \\
                               & \code{seed}                            & 0                            & speaker draw and subsample                                           \\
     \midrule
     \code{FeatureConfig}      & \code{sample\_rate}                    & \num{16000}                  & Hz, after resampling                                                 \\
