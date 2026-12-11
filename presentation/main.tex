@@ -1,0 +1,159 @@
+% Build variants:
+%   main.tex  -> main.pdf   presentation, content revealed step by step, no notes
+%   notes.tex -> notes.pdf  every frame fully revealed, followed by a page of speaker notes
+% \PassOptionsToPackage{draft}{graphicx} % beamer already loads graphicx
+\documentclass[aspectratio=169]{beamer}
+
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{dsfont}
+\usepackage{tikz}
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\addbibresource{refs.bib}
+
+\graphicspath{ {./figures/} }
+
+\hypersetup{colorlinks=true, allcolors=black}
+
+\DeclarePairedDelimiter\abs{\lvert}{\rvert}%
+\DeclarePairedDelimiter\norm{\lVert}{\rVert}%
+
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\sisetup{retain-explicit-plus}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.5em}}
+\setbeamertemplate{bibliography item}{\insertbiblabel}
+
+% Speaker notes: only shown when built through notes.tex
+\makeatletter
+\newcommand{\notes@compactlists}{%
+  \setlength\leftmargini{1.2em}%
+  \setlength\leftmarginii{1.2em}%
+  \def\@listi{\leftmargin\leftmargini \topsep1pt \parsep0pt \itemsep1pt}%
+  \let\@listI\@listi
+  \def\@listii{\leftmargin\leftmarginii \topsep0.5pt \parsep0pt \itemsep0.5pt}%
+  \@listi}
+\ifdefined\shownotes
+  \setbeameroption{show notes}
+  \setbeamerfont{note page}{size=\scriptsize}
+  \setbeamertemplate{note page}{%
+    \vskip0.6em
+    {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\small
+      Notes: \insertshortframetitle\par}
+    \vskip0.3em
+    \setbeamerfont{itemize/enumerate body}{size=\scriptsize}%
+    \setbeamerfont{itemize/enumerate subbody}{size=\scriptsize}%
+    \usebeamerfont{note page}\notes@compactlists\insertnote}
+\fi
+\makeatother
+
+\title{Speaker Identification}
+\subtitle{DSAP Final Project}
+\author{Pau, Phillip, Francois}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+%\begin{frame}{Outline}
+%  \tableofcontents
+%\end{frame}
+
+\section{Architecture}
+
+\begin{frame}{Initial Architecture}
+  \begin{enumerate}
+    \item slice up with vad
+    \item Feature Extraction
+    \begin{itemize}
+      \item MFCC
+      \item Pitch
+    \end{itemize}
+    \item Classification (against fixed set)
+    \begin{itemize}
+      \item KNN
+      \item GMM
+    \end{itemize}
+  \end{enumerate}
+
+  Disadvantage of old Architecture, why is would we pivot to new one, why as it possible (libraries)
+\end{frame}
+
+\begin{frame}{New Architecture}
+  Same idea as before (slice up with vad) extract features classify. But more features, pre-training (embedding) and thus better Classification \\
+  Pre-training: function which groups features with speakers (LDA, LDA+UBM)
+  \begin{enumerate}
+    \item Features MFCC, Pitch, zero crossings, energy
+    \item embedding function
+    \item Classification / diarization
+  \end{enumerate}
+\end{frame}
+
+\section{Theory/How it works}
+
+\begin{frame}{Features + VAD}
+  What kind of VAD
+  \begin{itemize}
+    \item MFCC
+    \item Pitch
+    \item Zero Crossings
+    \item Energy
+  \end{itemize}
+\end{frame}
+
+
+\begin{frame}{Pre-Training - LDA}
+  find function which further clusters the features.
+\end{frame}
+
+\begin{frame}{Pre-Training - UBM+LDA}
+  increase the dimentionality with GMM, LDA then reduces it
+\end{frame}
+
+\begin{frame}{Diarization}
+  find function which further clusters the features.
+\end{frame}
+
+\begin{frame}{Online vs Offline}
+  difference in handling, performance probably better discussed in evaluation
+\end{frame}
+
+\section{Evaluation}
+\begin{frame}{Performance - Good Conditions}
+  How well it works under good conditions: so stitched together conversations from corpus, live and offline
+\end{frame}
+
+\begin{frame}{Performance - Bad Conditions}
+  How well it works with disturbances. 
+  \begin{itemize}
+    \item Decrease SNR
+    \item Noises / interferers above VAD threshold
+    \item Other languages, (corpus English only)
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusion and Outlook}
+  What and why are the problems \\
+  What is the state of the art \\
+  Which design decision should we change
+\end{frame}
+
+% ---------------------------------------------------------------------------
+
+\begin{frame}[allowframebreaks]{References}
+  \footnotesize
+  \nocite{*}
+  \printbibliography
+\end{frame}
+
+\end{document}
