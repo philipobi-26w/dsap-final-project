@@ -2,6 +2,7 @@
 background speakers so that they also separate voices never seen before."""
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
@@ -16,6 +17,9 @@ from speakerid.vad import stack_features, voiced
 MIN_WINDOW_FRAMES = 20
 # Frames the UBM is fitted on, drawn at random from all background frames.
 UBM_MAX_FRAMES = 200_000
+# Rank of the PLDA speaker subspace (speechbrain's default), at most the
+# LDA dimension.
+PLDA_RANK = 100
 
 
 def voiced_frames(frames: FrameFeatures, speaker: str, vad: VadConfig) -> VoicedFrames:
@@ -70,8 +74,69 @@ def ubm_supervector(
     return (scale * (adapted - ubm_means)).ravel()
 
 
+def _unit_rows(vectors: NDArray[np.float64]) -> NDArray[np.float64]:
+    norms = np.linalg.norm(vectors, axis=-1, keepdims=True)
+    return vectors / np.maximum(norms, 1e-12)
+
+
+@dataclass(frozen=True)
+class PldaScorer:
+    """Two-covariance PLDA scoring with matrices precomputed once, so scoring a
+    step costs two matrix products instead of a speechbrain call."""
+
+    mean: NDArray[np.float64]
+    phi: NDArray[np.float64]
+    psi: NDArray[np.float64]
+    constant: float
+
+    def llr(
+        self, a: NDArray[np.float64], b: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        a, b = a - self.mean, b - self.mean
+        a_part = 0.5 * np.einsum("ij,jk,ik->i", a, self.phi, a)
+        b_part = 0.5 * np.einsum("ij,jk,ik->i", b, self.phi, b)
+        return a_part[:, np.newaxis] + b_part + self.constant + a @ self.psi @ b.T
+
+
+def fit_plda(vectors: NDArray[np.float64], speakers: Sequence[str]) -> PldaScorer:
+    """PLDA (Prince & Elder 2007) fitted by speechbrain's EM on unit-length
+    background embeddings (Garcia-Romero & Espy-Wilson 2011)."""
+    # Imported here: speechbrain imports torch, which neither the live demo nor
+    # loading a saved model needs.
+    from speechbrain.processing.PLDA_LDA import PLDA, StatObject_SB
+
+    n, dim = vectors.shape
+    stats = StatObject_SB(
+        modelset=np.array(speakers, dtype=object),
+        segset=np.array([f"w{i}" for i in range(n)], dtype=object),
+        start=np.array([None] * n),
+        stop=np.array([None] * n),
+        stat0=np.ones((n, 1)),
+        stat1=vectors.astype(np.float64),
+    )
+    plda = PLDA(rank_f=min(PLDA_RANK, dim))
+    plda.plda(stats)
+    f, sigma = np.asarray(plda.F), np.asarray(plda.Sigma)
+    # The same closed form as speechbrain's fast_PLDA_scoring.
+    k = f.T @ np.linalg.inv(sigma) @ f
+    identity = np.eye(k.shape[0])
+    constant = (
+        np.linalg.slogdet(np.linalg.inv(2 * k + identity))[1] / 2
+        - np.linalg.slogdet(np.linalg.inv(k + identity))[1]
+    )
+    across = f @ f.T
+    total_inv = np.linalg.inv(across + sigma)
+    tmp = np.linalg.inv(across + sigma - across @ total_inv @ across)
+    return PldaScorer(
+        mean=np.asarray(plda.mean, dtype=np.float64),
+        phi=total_inv - tmp,
+        psi=total_inv @ across @ tmp,
+        constant=float(constant),
+    )
+
+
 class EmbeddingModel:
-    """Implements ``protocol.Embedder`` for the three methods."""
+    """Implements ``protocol.Embedder`` for the four methods."""
 
     def __init__(
         self, config: EmbeddingConfig, ubm: GaussianMixture | None = None
@@ -80,6 +145,7 @@ class EmbeddingModel:
         self.ubm = ubm
         self.scaler = StandardScaler()
         self.lda: LinearDiscriminantAnalysis | None = None
+        self.plda: PldaScorer | None = None
         self.centre = np.zeros(0)
 
     def fit(
@@ -102,6 +168,9 @@ class EmbeddingModel:
             self.lda = LinearDiscriminantAnalysis(solver="eigen", shrinkage="auto").fit(
                 np.array(windows) - self.centre, speakers
             )
+        if self.config.method == "plda" and self.lda is not None:
+            projected = self.lda.transform(np.array(windows) - self.centre)
+            self.plda = fit_plda(_unit_rows(projected), speakers)
         return self
 
     def normalise(self, features: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -113,10 +182,20 @@ class EmbeddingModel:
             vector = self.lda.transform(vector[np.newaxis])[0]
         return vector / max(float(np.linalg.norm(vector)), 1e-12)
 
+    def similarity(
+        self, a: NDArray[np.float64], b: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        # Inputs may be means of embeddings (speaker centroids), so they are
+        # brought back to unit length, as the PLDA was trained on.
+        a, b = _unit_rows(a), _unit_rows(b)
+        if self.plda is not None:
+            return self.plda.llr(a, b)
+        return a @ b.T
+
     def _raw(self, window: NDArray[np.float64]) -> NDArray[np.float64]:
-        if self.config.method == "ubm":
+        if self.config.method in ("ubm", "plda"):
             if self.ubm is None:
-                msg = 'method "ubm" needs a fitted UBM (embedding.fit_ubm)'
+                msg = f'method "{self.config.method}" needs a fitted UBM (fit_ubm)'
                 raise ValueError(msg)
             return ubm_supervector(window, self.ubm, self.config.relevance)
         return window_stats(window)

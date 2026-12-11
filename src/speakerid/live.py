@@ -208,7 +208,10 @@ def run_live(
         config = model.embedder.config
         shift = round((config.window_s - config.step_s) / (2 * config.step_s))
         diarizer.labels = cluster_offline(
-            diarizer.steps, model.clustering, centre_shift=shift
+            diarizer.steps,
+            model.clustering,
+            similarity=model.embedder.similarity,
+            centre_shift=shift,
         )
     n_speakers = max((x for x in diarizer.labels if x is not None), default=-1) + 1
     names = _ask_names(n_speakers)

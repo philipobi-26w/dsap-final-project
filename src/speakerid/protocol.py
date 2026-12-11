@@ -9,8 +9,9 @@ Pretraining (``experiment.load_background`` and ``run_diarization``)
     data.list_background        background speakers -> Utterances
     features.extract_files      Utterances, FeatureConfig -> FrameFeatures per file
     embedding.voiced_frames     FrameFeatures, speaker, VadConfig -> VoicedFrames
-    embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM (method "ubm")
+    embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM ("ubm", "plda")
     embedding.fit_embedder      VoicedFrames, EmbeddingConfig -> Embedder
+                                (PLDA via speechbrain for "plda")
                                 => DiarizerModel (+ tuned ClusteringConfig)
 
 Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
@@ -18,7 +19,7 @@ Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
     vad.Vad                     FrameFeatures -> VadMasks (speech, voiced)
     streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
                                 (one embedding per step over a sliding window)
-    diarization.OnlineClusterer Step embeddings -> speaker indices
+    diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
 
 Evaluation (``experiment.run_diarization``)
@@ -29,8 +30,8 @@ Evaluation (``experiment.run_diarization``)
                                 Conversations, FeatureConfig -> FrameFeatures
     streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
     conversations.frame_truth   Conversation -> true speaker per frame
-    diarization.cluster_online | diarization.cluster_offline
-                                Steps, ClusteringConfig -> labels
+    diarization.cluster_online | cluster_offline | cluster_spectral
+                                Steps, ClusteringConfig, Similarity -> labels
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
                                 => DiarizationResult
@@ -38,6 +39,7 @@ Evaluation (``experiment.run_diarization``)
 ``ExperimentConfig`` composes all stage configs.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple, Protocol
@@ -157,8 +159,8 @@ class VoicedFrames:
 
 # --- embedding: one vector per window of voiced frames ------------------------
 
-type EmbeddingMethod = Literal["stats", "lda", "ubm"]
-EMBEDDING_METHODS: tuple[EmbeddingMethod, ...] = ("stats", "lda", "ubm")
+type EmbeddingMethod = Literal["stats", "lda", "ubm", "plda"]
+EMBEDDING_METHODS: tuple[EmbeddingMethod, ...] = ("stats", "lda", "ubm", "plda")
 
 
 @dataclass(frozen=True)
@@ -166,6 +168,8 @@ class EmbeddingConfig:
     # stats: mean and std of the frames, no speaker-discriminative training.
     # lda: the same statistics, projected by LDA fitted on background speakers.
     # ubm: MAP-adapted UBM mean supervector, projected by LDA.
+    # plda: the ubm embedding, scored by PLDA log-likelihood ratios instead of
+    # cosine similarity.
     method: EmbeddingMethod = "lda"
     window_s: float = 1.5
     step_s: float = 0.25
@@ -192,6 +196,13 @@ class Embedder(Protocol):
         """Unit-length embedding of one window of normalised voiced frames."""
         ...
 
+    def similarity(
+        self, a: NDArray[np.float64], b: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """(n, m) same-speaker scores of (n, d) against (m, d) embeddings:
+        cosine similarity, or the PLDA log-likelihood ratio."""
+        ...
+
 
 # --- streaming: steps of the sliding window -----------------------------------
 
@@ -214,16 +225,25 @@ class Span:
 
 # --- diarization: who is who -------------------------------------------------
 
-type Mode = Literal["online", "offline"]
-MODES: tuple[Mode, ...] = ("online", "offline")
+# Embedder.similarity, handed to the clusterers.
+type Similarity = Callable[
+    [NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]
+]
+
+type Mode = Literal["online", "offline", "spectral"]
+MODES: tuple[Mode, ...] = ("online", "offline", "spectral")
 
 
 @dataclass(frozen=True)
 class ClusteringConfig:
-    # Cosine similarity below which a window opens a new speaker (online), and
-    # the merge threshold of the agglomerative re-clustering (offline).
+    # Similarity (cosine, or PLDA log-likelihood ratio) below which a window
+    # opens a new speaker (online), and the merge threshold of the
+    # agglomerative re-clustering (offline).
     online_threshold: float = 0.5
     offline_threshold: float = 0.5
+    # Spectral clustering keeps this upper fraction of each row's affinities
+    # (p-percentile) and picks the number of speakers from the eigengap.
+    spectral_threshold: float = 0.95
     # Consecutive dissimilar steps needed before a new speaker is created.
     confirm_steps: int = 2
 
@@ -293,6 +313,8 @@ class TuningConfig:
     methods: tuple[EmbeddingMethod, ...] = EMBEDDING_METHODS
     window_s: tuple[float, ...] = (0.75, 1.5, 3.0)
     thresholds: tuple[float, ...] = tuple(i / 20 for i in range(20))  # 0 .. 0.95
+    # PLDA scores are log-likelihood ratios, not cosines.
+    plda_thresholds: tuple[float, ...] = tuple(float(t) for t in range(-40, 21, 3))
 
 
 # --- experiment: composition and results --------------------------------------

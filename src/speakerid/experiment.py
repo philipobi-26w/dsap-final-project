@@ -26,7 +26,7 @@ from speakerid.data import (
     save_groups,
     split_speakers,
 )
-from speakerid.diarization import cluster_offline, cluster_online
+from speakerid.diarization import cluster_offline, cluster_online, cluster_spectral
 from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
 from speakerid.evaluation import frame_labels, score_diarization, total
 from speakerid.features import extract_files
@@ -38,12 +38,13 @@ from speakerid.protocol import (
     DiarizationScores,
     DiarizerModel,
     Embedder,
-    EmbeddingConfig,
+    EmbeddingMethod,
     ExperimentConfig,
     FrameFeatures,
     Mode,
     SpeakerGroups,
     Step,
+    TuningConfig,
     VoicedFrames,
 )
 from speakerid.streaming import embed_steps
@@ -96,12 +97,28 @@ def _steps(
 
 
 def _clusterer(
-    mode: Mode, embedding: EmbeddingConfig
+    mode: Mode, embedder: Embedder
 ) -> Callable[[Sequence[Step], ClusteringConfig], list[int | None]]:
+    similarity = embedder.similarity
     if mode == "online":
-        return cluster_online
+        return lambda steps, config: cluster_online(
+            steps, config, similarity=similarity
+        )
+    embedding = embedder.config
     shift = round((embedding.window_s - embedding.step_s) / (2 * embedding.step_s))
-    return lambda steps, config: cluster_offline(steps, config, centre_shift=shift)
+    cluster = cluster_offline if mode == "offline" else cluster_spectral
+    return lambda steps, config: cluster(
+        steps, config, similarity=similarity, centre_shift=shift
+    )
+
+
+def _thresholds(
+    mode: Mode, method: EmbeddingMethod, tuning: TuningConfig
+) -> tuple[float, ...]:
+    # Spectral clustering's threshold is a percentile whatever the scoring.
+    if method == "plda" and mode != "spectral":
+        return tuning.plda_thresholds
+    return tuning.thresholds
 
 
 def _score(
@@ -124,7 +141,9 @@ def _with_threshold(
 ) -> ClusteringConfig:
     if mode == "online":
         return replace(clustering, online_threshold=threshold)
-    return replace(clustering, offline_threshold=threshold)
+    if mode == "offline":
+        return replace(clustering, offline_threshold=threshold)
+    return replace(clustering, spectral_threshold=threshold)
 
 
 def _row(scores: list[DiarizationScores]) -> dict[str, float]:
@@ -153,7 +172,7 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
     hop_s = config.features.hop_s
 
     ubm: GaussianMixture | None = None
-    if "ubm" in config.tuning.methods:
+    if {"ubm", "plda"} & set(config.tuning.methods):
         print("fitting the UBM", flush=True)
         ubm = fit_ubm(background, config.embedding)
 
@@ -167,7 +186,7 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
             eval_steps = _steps(eval_, embedder, config)
             clustering = config.clustering
             for mode in MODES:
-                cluster = _clusterer(mode, embedding)
+                cluster = _clusterer(mode, embedder)
                 # Ties keep the first, i.e. lowest, threshold.
                 tuned = min(
                     (
@@ -183,7 +202,7 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
                             ).der,
                             t,
                         )
-                        for t in config.tuning.thresholds
+                        for t in _thresholds(mode, method, config.tuning)
                     ),
                     key=lambda pair: pair[0],
                 )
@@ -202,8 +221,8 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
                     | _row(_score(eval_steps, eval_, cluster, clustering, hop_s))
                 )
                 print(
-                    f"{method:5s} {window_s:4.2f} s {mode:7s} "
-                    f"threshold {tuned[1]:.2f}: dev DER {dev_rows[-1]['der']:.3f}, "
+                    f"{method:5s} {window_s:4.2f} s {mode:8s} "
+                    f"threshold {tuned[1]:5.2f}: dev DER {dev_rows[-1]['der']:.3f}, "
                     f"eval DER {eval_rows[-1]['der']:.3f}",
                     flush=True,
                 )

@@ -6,22 +6,38 @@
 - ``offline``: agglomerative clustering of all steps after the session ends,
   each label taken from the window centred on its step instead of the window
   that ends there, i.e. with look-ahead.
+- ``spectral``: like offline, but spectral clustering (Wang et al. 2018), which
+  picks the number of speakers from the eigengap of the affinity matrix.
+
+All three compare embeddings through the embedder's similarity: cosine, or the
+PLDA log-likelihood ratio.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from sklearn.cluster import AgglomerativeClustering
+from spectralcluster import (
+    RefinementName,
+    RefinementOptions,
+    SpectralClusterer,
+    ThresholdType,
+)
 
-from speakerid.protocol import ClusteringConfig, Span, Step
+from speakerid.protocol import ClusteringConfig, Similarity, Span, Step
+
+# Upper bound for the eigengap search of spectral clustering.
+SPECTRAL_MAX_SPEAKERS = 8
 
 
 class OnlineClusterer:
-    def __init__(self, config: ClusteringConfig) -> None:
+    def __init__(self, config: ClusteringConfig, similarity: Similarity) -> None:
         self.config = config
+        self._similarity = similarity
         self._sums: list[NDArray[np.float64]] = []
+        self._counts: list[int] = []
         self._pending: list[NDArray[np.float64]] = []
         self._current: int | None = None
 
@@ -39,13 +55,13 @@ class OnlineClusterer:
             return self._current
         if not self._sums:
             return self._open([embedding])
-        centroids = np.array(self._sums)
-        centroids /= np.linalg.norm(centroids, axis=1, keepdims=True)
-        similarity = centroids @ embedding
+        centroids = np.array(self._sums) / np.array(self._counts)[:, np.newaxis]
+        similarity = self._similarity(embedding[np.newaxis], centroids)[0]
         best = int(np.argmax(similarity))
         if similarity[best] >= self.config.online_threshold:
             self._pending.clear()
             self._sums[best] = self._sums[best] + embedding
+            self._counts[best] += 1
             self._current = best
             return best
         self._pending.append(embedding)
@@ -56,34 +72,102 @@ class OnlineClusterer:
 
     def _open(self, embeddings: list[NDArray[np.float64]]) -> int:
         self._sums.append(np.sum(embeddings, axis=0))
+        self._counts.append(len(embeddings))
         self._pending = []
         self._current = len(self._sums) - 1
         return self._current
 
 
-def cluster_online(steps: Sequence[Step], config: ClusteringConfig) -> list[int | None]:
-    clusterer = OnlineClusterer(config)
+def cluster_online(
+    steps: Sequence[Step], config: ClusteringConfig, *, similarity: Similarity
+) -> list[int | None]:
+    clusterer = OnlineClusterer(config, similarity)
     return [clusterer.update(step) for step in steps]
 
 
+def _agglomerative(scores: NDArray[np.float64], threshold: float) -> NDArray[np.intp]:
+    # Distances must be non-negative; average linkage is invariant to the shift.
+    shift = max(float(scores.max()), threshold) + 1.0
+    return AgglomerativeClustering(
+        n_clusters=None,
+        metric="precomputed",
+        linkage="average",
+        distance_threshold=shift - threshold,
+    ).fit_predict(shift - scores)
+
+
+def _spectral(scores: NDArray[np.float64], p_percentile: float) -> NDArray[np.intp]:
+    # Min-max scaling turns cosines and PLDA log-likelihood ratios alike into
+    # the [0, 1] affinities spectral clustering expects.
+    affinity = (scores - scores.min()) / max(float(np.ptp(scores)), 1e-12)
+    # The refinement of the ICASSP 2018 paper (spectralcluster's configs.py).
+    refinement = RefinementOptions(
+        gaussian_blur_sigma=1,
+        p_percentile=p_percentile,
+        thresholding_soft_multiplier=0.01,
+        thresholding_type=ThresholdType.RowMax,
+        refinement_sequence=[
+            RefinementName.CropDiagonal,
+            RefinementName.GaussianBlur,
+            RefinementName.RowWiseThreshold,
+            RefinementName.Symmetrize,
+            RefinementName.Diffuse,
+            RefinementName.RowWiseNormalize,
+        ],
+    )
+    return SpectralClusterer(
+        min_clusters=1,
+        max_clusters=SPECTRAL_MAX_SPEAKERS,
+        refinement_options=refinement,
+    ).predict_with_affinity(affinity)
+
+
 def cluster_offline(
-    steps: Sequence[Step], config: ClusteringConfig, *, centre_shift: int
+    steps: Sequence[Step],
+    config: ClusteringConfig,
+    *,
+    similarity: Similarity,
+    centre_shift: int,
 ) -> list[int | None]:
     """``centre_shift`` is how many steps ahead the window centred on a step
     ends, i.e. round((window - step) / (2 step))."""
+    return _cluster_all(
+        steps,
+        lambda scores: _agglomerative(scores, config.offline_threshold),
+        similarity=similarity,
+        centre_shift=centre_shift,
+    )
+
+
+def cluster_spectral(
+    steps: Sequence[Step],
+    config: ClusteringConfig,
+    *,
+    similarity: Similarity,
+    centre_shift: int,
+) -> list[int | None]:
+    return _cluster_all(
+        steps,
+        lambda scores: _spectral(scores, config.spectral_threshold),
+        similarity=similarity,
+        centre_shift=centre_shift,
+    )
+
+
+def _cluster_all(
+    steps: Sequence[Step],
+    cluster: Callable[[NDArray[np.float64]], NDArray[np.intp]],
+    *,
+    similarity: Similarity,
+    centre_shift: int,
+) -> list[int | None]:
+    """Clusters all embedded steps at once from their pairwise similarities and
+    labels each speech step from the window centred on it."""
     embedded = [i for i, s in enumerate(steps) if s.embedding is not None]
     clusters = [0] * len(embedded)
     if len(embedded) >= 2:
-        clusters = (
-            AgglomerativeClustering(
-                n_clusters=None,
-                metric="cosine",
-                linkage="average",
-                distance_threshold=1.0 - config.offline_threshold,
-            )
-            .fit_predict(np.array([steps[i].embedding for i in embedded]))
-            .tolist()
-        )
+        embeddings = np.array([steps[i].embedding for i in embedded])
+        clusters = cluster(similarity(embeddings, embeddings)).tolist()
     by_step = dict(zip(embedded, clusters, strict=True))
     labels: list[int | None] = [None] * len(steps)
     previous: int | None = None

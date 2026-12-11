@@ -124,7 +124,7 @@ class Diarizer:
         self._stepper = StepEmbedder(
             model.embedder, features=model.features, vad=model.vad
         )
-        self._clusterer = OnlineClusterer(model.clustering)
+        self._clusterer = OnlineClusterer(model.clustering, model.embedder.similarity)
         self.steps: list[Step] = []
         self.labels: list[int | None] = []
 

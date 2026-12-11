@@ -34,6 +34,7 @@
 \DeclareMathOperator*{\argmax}{arg\,max}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\vect}[1]{\boldsymbol{#1}}
+\newcommand{\mat}[1]{\mathbf{#1}}
 
 % Okabe-Ito colours (colour-blind safe), one per speaker in the figures.
 \definecolor{spkA}{HTML}{0072B2}
@@ -280,8 +281,13 @@ everything, including \code{sounddevice}, which ships the PortAudio library
 for macOS and Windows. The corpus is VCTK 0.92 (\SI{11.7}{GB} zip); passing
 \code{--download} once fetches it from Edinburgh DataShare, checks its MD5,
 unpacks only the chosen microphone's files into
-\code{data/VCTK-Corpus-0.92/} and deletes the zip. Everything under
-\code{data/} is git-ignored.
+\code{data/VCTK-Corpus-0.92/} and deletes the zip. With
+\code{--background librispeech} or \code{both}, it also fetches LibriSpeech
+\code{train-clean-100} (\SI{6.3}{GB}) from OpenSLR into
+\code{data/LibriSpeech/} (\cref{sec:data}). Everything under
+\code{data/} is git-ignored. The PLDA comes from speechbrain, which pulls in
+torch (about \SI{0.6}{GB} more in the virtual environment); spectral
+clustering comes from the small \code{spectralcluster} package.
 
 \subsection{The two commands}
 
@@ -311,7 +317,7 @@ options:
     \code{--download}                     & off                          & fetch and unpack VCTK (and LibriSpeech, if used) if missing         \\
     \code{--mic}                          & \code{mic2}                  & which of VCTK's two microphones to use                              \\
     \code{--seed}                         & 0                            & seed of the speaker draw, the file subsample and the conversations  \\
-    \code{--methods}                      & \code{stats lda ubm}         & embedding methods to compare                                        \\
+    \code{--methods}                      & \code{stats lda ubm plda}    & embedding methods to compare                                        \\
     \code{--window-s}                     & \code{0.75 1.5 3.0}          & window lengths $W$ to compare                                       \\
     \code{--background-files-per-speaker} & 100                          & utterances per VCTK background speaker for pretraining (fewer is faster) \\
     \code{--background}                   & \code{vctk}                  & background corpus: \code{vctk}, \code{librispeech} or \code{both}   \\
@@ -433,9 +439,9 @@ module; \code{experiment} and \code{live} compose the stages, and
     \code{data}          & download VCTK and LibriSpeech, read speaker metadata, draw speaker groups, list and load audio & \code{split\_speakers}, \code{load\_audio} \\
     \code{features}      & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures}                   \\
     \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
-    \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA                                 & \code{EmbeddingModel}                      \\
+    \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA, PLDA                           & \code{EmbeddingModel}                      \\
     \code{streaming}     & steps from frames; the complete audio-to-timeline chain                               & \code{StepEmbedder}, \code{Diarizer}       \\
-    \code{diarization}   & online and offline clustering, spans, talk-time statistics                            & \code{OnlineClusterer}                     \\
+    \code{diarization}   & online, offline and spectral clustering, spans, talk-time statistics                  & \code{OnlineClusterer}                     \\
     \code{conversations} & synthetic conversations: layout, audio, ground truth                                  & \code{build\_conversations}                \\
     \code{evaluation}    & diarization error rate                                                                & \code{score\_diarization}                  \\
     \code{experiment}    & pretrain, tune on dev, score eval, save the model                                     & \code{run\_diarization}                    \\
@@ -733,8 +739,9 @@ and picks the settings.
         empty string in a pause.
   \item[\nodenum{21}] \textbf{Thresholds tuned on dev.} For each method and
         window length, the threshold of node~\nodenum{14} is tried at $\theta =
-          0, 0.05, \dots, 0.95$, and the value with the lowest DER on the dev
-        conversations is kept, separately for online and offline
+          0, 0.05, \dots, 0.95$ (for PLDA scores $-40, -37, \dots, 20$), and the
+        value with the lowest DER on the dev conversations is kept, separately
+        for online, offline and spectral
         (\code{experiment.run\_diarization}). The
         setting with the lowest online dev DER is saved as \code{model.joblib}:
         the feature and VAD configurations, the \code{Embedder} and the tuned
@@ -1335,17 +1342,19 @@ with NaN pitch could not be stacked into such a matrix anyway.
 
 \begin{incontext}
   \textbf{Module} \code{embedding.py}. \textbf{Reads} \code{EmbeddingConfig}
-  (method \code{stats}, \code{lda} or \code{ubm}; window $W$; UBM size 64;
+  (method \code{stats}, \code{lda}, \code{ubm} or \code{plda}; window $W$; UBM size 64;
   MAP relevance 16; seed). \textbf{Receives} for training, the voiced frames
   of each background file: an $(n, 14)$ matrix of 13 MFCCs plus pitch per
   frame, with each frame's index in its file (\code{VoicedFrames}). Frames
   are \SI{10}{ms} apart, so a window of $W = \SI{1.5}{s}$ spans 150 frames,
   of which typically about half are voiced. The 84 background speakers never
   appear in the test conversations. \textbf{Produces} an \code{Embedder}
-  with two methods: \code{normalise} (z-score frames) and \code{embed} (a
-  window of normalised voiced frames $\to$ a unit-length vector). Two
-  windows of the same voice should have a high cosine similarity (the dot
-  product of the unit vectors), windows of different voices a low one.
+  with three methods: \code{normalise} (z-score frames), \code{embed} (a
+  window of normalised voiced frames $\to$ a unit-length vector) and
+  \code{similarity} (all pairs of two sets of embeddings $\to$ a score
+  matrix). Two windows of the same voice should score high, windows of
+  different voices low. The score is the cosine similarity (the dot product
+  of the unit vectors), or for \code{plda} a log-likelihood ratio.
 \end{incontext}
 
 \begin{lstlisting}
@@ -1357,6 +1366,9 @@ class EmbeddingModel:                       # satisfies protocol.Embedder
     def fit(self, background, *, hop_s) -> EmbeddingModel
     def normalise(self, features) -> NDArray      # (n, 14) -> (n, 14)
     def embed(self, window) -> NDArray            # (n, 14) -> (d,), unit length
+    def similarity(self, a, b) -> NDArray         # (n, d), (m, d) -> (n, m)
+
+def fit_plda(vectors, speakers) -> PldaScorer     # method "plda"
 \end{lstlisting}
 
 \subsection{Why pretraining, and on whom}
@@ -1369,9 +1381,11 @@ by \emph{who} says it. A projection learned from many labelled speakers can
 keep the directions in which voices differ and suppress the directions in
 which one voice varies with the words. Since the test speakers are unknown,
 the projection is learned from other speakers, the background group, and
-relies on generalising to new voices. Three methods of increasing strength
+relies on generalising to new voices. Three embeddings of increasing strength
 are implemented (\cref{fig:embeddings}), so that the evaluation can answer
-whether pretraining is needed and how much it buys.
+whether pretraining is needed and how much it buys. A fourth method,
+\code{plda}, keeps the strongest embedding and replaces the cosine
+similarity by a learned score (\cref{sec:plda}).
 
 \begin{figure}[htbp]
   \centering
@@ -1400,9 +1414,10 @@ whether pretraining is needed and how much it buys.
     \draw[flow] (l3.east) -| (unit.south);
     \draw[flow] (unit) -- (e);
   \end{tikzpicture}
-  \caption{The three embedding methods. The orange LDA projections and the
+  \caption{The three embeddings. The orange LDA projections and the
     UBM are fitted on background speakers; the centre is the mean of all
-    background training windows.}
+    background training windows. The \code{plda} method uses the \code{ubm}
+    embedding and changes only how two embeddings are compared.}
   \label{fig:embeddings}
 \end{figure}
 
@@ -1961,10 +1976,66 @@ def ubm_supervector(window, ubm, relevance):
     return (scale * (adapted - ubm_means)).ravel()   # (896,)
 \end{lstlisting}
 
+\subsection{\code{plda}: scoring with probabilistic LDA}
+\label{sec:plda}
+
+The cosine similarity treats every direction of the LDA space alike and
+says nothing about how likely two windows are to share a speaker: the
+threshold that separates ``same'' from ``different'' has to be found by
+tuning and may not carry over to other data. Probabilistic LDA
+(PLDA~\cite{prince2007plda}) models the embedding $\vect{x}$ of a window as
+\[
+  \vect{x} = \vect{\mu} + \mat{F}\vect{h} + \vect{\varepsilon},
+  \qquad \vect{h} \sim \mathcal{N}(\vect{0}, \mat{I}),
+  \quad \vect{\varepsilon} \sim \mathcal{N}(\vect{0}, \mat{\Sigma}),
+\]
+where the latent $\vect{h}$ is the same for all windows of one speaker
+(\emph{between}-speaker variation, spanned by the columns of $\mat{F}$) and
+the residual $\vect{\varepsilon}$ differs from window to window
+(\emph{within}-speaker variation: words, and in LibriSpeech also the
+recording session). $\vect{\mu}$, $\mat{F}$ and $\mat{\Sigma}$ are fitted by
+EM on the background windows, with their speaker labels. Two windows are
+then compared by the log-likelihood ratio of ``one shared $\vect{h}$''
+against ``two independent ones'',
+\[
+  \operatorname{LLR}(\vect{x}, \vect{y})
+  = \tfrac12 \vect{x}^\top \mat{\Phi} \vect{x}
+  + \tfrac12 \vect{y}^\top \mat{\Phi} \vect{y}
+  + \vect{x}^\top \mat{\Psi} \vect{y} + c ,
+\]
+with $\vect{x}, \vect{y}$ centred by $\vect{\mu}$ and $\mat{\Phi}$,
+$\mat{\Psi}$, $c$ closed-form functions of $\mat{F}$ and $\mat{\Sigma}$. A
+positive LLR favours the same speaker, so 0 is a natural threshold.
+
+The input to PLDA is the \code{ubm} embedding: centred, projected by LDA
+and divided by its length. Length normalisation makes the embeddings much
+closer to Gaussian, which PLDA assumes~\cite{garciaromero2011lengthnorm}.
+\code{fit\_plda} fits the model with speechbrain's EM
+implementation~\cite{ravanelli2021speechbrain}
+(\code{speechbrain.processing.PLDA\_LDA.PLDA}, speaker subspace of rank
+$\min(100, d)$) and then precomputes $\mat{\Phi}$, $\mat{\Psi}$ and $c$
+exactly as speechbrain's \code{fast\_PLDA\_scoring} does. The result is a
+small \code{PldaScorer} of numpy arrays, so scoring a step costs two matrix
+products, and neither the live demo nor loading \code{model.joblib}
+imports speechbrain (and with it torch). Clusters are compared through
+their mean embedding, brought back to unit length, an approximation of the
+exact PLDA score for several windows.
+
+On the eval speakers' single-speaker \SI{1.5}{s} windows, with the 84 VCTK
+background speakers, PLDA separated same-speaker from different-speaker
+pairs slightly better than the cosine of the \code{ubm} embedding (equal
+error rate 0.110 against 0.120), and the threshold at which both errors
+are equal was close to 0 (0.34). With only 10 background files per speaker
+it was no better than cosine (0.138 against 0.131), and that threshold moved to
+about $-22$: PLDA needs more background data than LDA, which is one reason
+to add LibriSpeech (\cref{sec:data}). Its LLRs span about $\pm 30$, so the
+thresholds tried for \code{plda} are a separate grid, $-40, -37, \dots, 20$.
+
 \subsection{The model object}
 
 \code{EmbeddingModel} holds the fitted scaler, the centre $\bar{\vect{s}}$,
-the optional LDA and the optional UBM; \code{fit\_embedder} creates and
+the optional LDA, the optional UBM and, for \code{plda}, the
+\code{PldaScorer}; \code{fit\_embedder} creates and
 fits one. Its \code{embed} applies the method's raw vector (statistics or
 supervector), subtracts the centre, applies the LDA if present and divides
 by the length:
@@ -1977,8 +2048,11 @@ def embed(self, window):
     return vector / max(float(np.linalg.norm(vector)), 1e-12)
 \end{lstlisting}
 
+\code{similarity} brings both sets of vectors to unit length and returns
+their dot products, or for \code{plda} their LLRs.
+
 The UBM is fitted once per experiment and shared by all window lengths;
-the scaler, centre and LDA are refitted for each window length, because the
+the scaler, centre, LDA and PLDA are refitted for each window length, because the
 training windows change with it.
 
 \paragraph{Does pretraining help?} A quick check during development
@@ -2172,12 +2246,15 @@ tunes $W$ (\cref{sec:experiment}).
 \begin{incontext}
   \textbf{Module} \code{diarization.py}. \textbf{Reads}
   \code{ClusteringConfig}: the online similarity threshold $\theta$, the
-  offline threshold $\theta_\text{off}$ (both tuned on dev conversations) and
+  offline threshold $\theta_\text{off}$, the spectral p-percentile
+  $p$ (all tuned on dev conversations) and
   \code{confirm\_steps} $= 2$. \textbf{Receives} a sequence of \code{Step}s,
-  one every $\Delta = \SI{0.25}{s}$. Each step says whether it is speech
+  one every $\Delta = \SI{0.25}{s}$, and the embedder's \code{similarity}
+  function. Each step says whether it is speech
   and, for most speech steps, carries a unit-length embedding of the voiced
-  frames of the last $W$ seconds; embeddings of the same voice have a high
-  dot product (cosine similarity), embeddings of different voices a low one.
+  frames of the last $W$ seconds; embeddings of the same voice score high
+  (cosine similarity, or the PLDA LLR of \cref{sec:plda}), embeddings of
+  different voices low.
   Some speech steps have no embedding (too few voiced frames).
   \textbf{Produces} one label per step: a speaker index $0, 1, \dots$ (shown
   as Speaker~1, 2, \dots) or \code{None} for silence; then spans and
@@ -2186,26 +2263,29 @@ tunes $W$ (\cref{sec:experiment}).
 
 \begin{lstlisting}
 class OnlineClusterer:
-    def __init__(self, config: ClusteringConfig) -> None
+    def __init__(self, config: ClusteringConfig, similarity: Similarity) -> None
     def update(self, step: Step) -> int | None
-def cluster_online(steps, config) -> list[int | None]
-def cluster_offline(steps, config, *, centre_shift: int) -> list[int | None]
+def cluster_online(steps, config, *, similarity) -> list[int | None]
+def cluster_offline(steps, config, *, similarity, centre_shift: int) -> list[int | None]
+def cluster_spectral(steps, config, *, similarity, centre_shift: int) -> list[int | None]
 def to_spans(steps, labels, names=None) -> list[Span]
 def speaker_stats(spans) -> pd.DataFrame          # speaker, seconds, turns, share
 \end{lstlisting}
 
 The number of speakers is not known in advance, so a method like $k$-means
-with fixed $k$ does not fit. Both clusterers instead use a similarity
+with fixed $k$ does not fit. The online and offline clusterers instead use a similarity
 threshold: two embeddings belong to the same speaker if they are similar
-enough. The online one runs while the audio arrives; the offline one runs
-once at the end of a session and may use the whole recording.
+enough. The spectral clusterer estimates the number of speakers from the
+structure of all similarities. The online one runs while the audio arrives;
+the other two run once at the end of a session and may use the whole
+recording. All three compare embeddings only through
+\code{similarity}, so they work unchanged with cosine and PLDA scores.
 
 \subsection{Online: leader-follower clustering}
 
 \code{OnlineClusterer} keeps, for every speaker $k$ found so far, the sum
-$\vect{S}_k$ of the embeddings assigned to it (its direction is the
-speaker's centroid, and keeping the sum makes the update a single
-addition). It also remembers the current speaker and a list of
+$\vect{S}_k$ of the $n_k$ embeddings assigned to it and their number, so
+the centroid $\vect{S}_k / n_k$ is updated by a single addition. It also remembers the current speaker and a list of
 \emph{pending} embeddings that resembled nobody. For each step:
 
 \begin{enumerate}
@@ -2213,8 +2293,9 @@ addition). It also remembers the current speaker and a list of
   \item \textbf{Speech without an embedding} returns the current speaker
         (or \code{None} if there is none yet).
   \item \textbf{The first embedding} of the session opens Speaker~1.
-  \item Otherwise, compute the cosine similarity of the embedding $\vect{e}$
-        with every centroid, $\vect{e}\cdot\vect{S}_k/\lVert\vect{S}_k\rVert$, and
+  \item Otherwise, score the embedding $\vect{e}$ against every centroid
+        with \code{similarity} (for cosine:
+        $\vect{e}\cdot\vect{S}_k/\lVert\vect{S}_k\rVert$), and
         take the best speaker $k^*$. If the similarity is at least $\theta$,
         the step belongs to $k^*$: add $\vect{e}$ to $\vect{S}_{k^*}$, make $k^*$
         current and clear the pending list.
@@ -2231,13 +2312,13 @@ def update(self, step):
         return self._current                    # keep the speaker
     if not self._sums:
         return self._open([step.embedding])
-    centroids = np.array(self._sums)
-    centroids /= np.linalg.norm(centroids, axis=1, keepdims=True)
-    similarity = centroids @ step.embedding
+    centroids = np.array(self._sums) / np.array(self._counts)[:, np.newaxis]
+    similarity = self._similarity(step.embedding[np.newaxis], centroids)[0]
     best = int(np.argmax(similarity))
     if similarity[best] >= self.config.online_threshold:
         self._pending.clear()
         self._sums[best] = self._sums[best] + step.embedding
+        self._counts[best] += 1
         self._current = best
         return best
     self._pending.append(step.embedding)
@@ -2281,17 +2362,22 @@ is confirmed, the pending step before it keeps the old label.
 existing speaker, so new speakers are missed and two people merge; a high
 $\theta$ splits one person into several. The best value depends on the
 embedding method and window length and is therefore tuned on dev
-conversations (\cref{sec:experiment}); the tuned online thresholds are low
-(0 to 0.25), because a single short window is noisy.
+conversations (\cref{sec:experiment}); the tuned online cosine thresholds are low
+(0 to 0.25), because a single short window is noisy. PLDA thresholds are
+log-likelihood ratios and searched on their own grid (\cref{sec:plda}).
 
 \subsection{Offline: agglomerative re-clustering}
 
 After a session, \code{cluster\_offline} clusters all step embeddings at
 once with scikit-learn's \code{AgglomerativeClustering}: start with every
 embedding as its own cluster and repeatedly merge the two clusters with the
-smallest average pairwise cosine distance (average linkage), as long as that
-distance is below $1 - \theta_\text{off}$. The number of clusters follows
-from the threshold.
+highest average pairwise similarity (average linkage), as long as it
+is at least $\theta_\text{off}$. The number of clusters follows
+from the threshold. scikit-learn expects non-negative distances, so the
+similarity matrix is passed as $c - \text{similarity}$ with a constant $c$
+above every score, and the threshold as $c - \theta_\text{off}$; average
+linkage is unaffected by the shift. For cosine this is the familiar cosine
+distance $1 - \cos$ with threshold $1 - \theta_\text{off}$.
 
 It also uses look-ahead. The embedding of step $i$ describes the window
 \emph{ending} at that step, which lags behind. Offline, step $i$ instead
@@ -2306,8 +2392,26 @@ halves to even). The caller computes $s$ and passes it as
 falls back to its own, and then to the previous step's label. Finally, the
 arbitrary cluster numbers are renumbered in order of first appearance, so
 the first speaker heard is again Speaker~1. The live demo applies this with
-\code{--recluster}; the evaluation reports both modes, which shows what real
+\code{--recluster}; the evaluation reports all three modes, which shows what real
 time costs.
+
+\subsection{Spectral clustering}
+
+Agglomerative clustering with one global threshold tends to overcount
+speakers: a threshold strict enough to keep two similar voices apart also
+splits a voice whose windows vary. \code{cluster\_spectral} uses
+Google's \code{spectralcluster} package~\cite{wang2018spectral} instead,
+with the refinement of that paper. It turns the similarity matrix into an
+affinity matrix in $[0, 1]$ (min-max scaling, which works for cosine and
+PLDA scores alike), refines it (blur along the time diagonal, keep in each
+row only the affinities above its $p$-th percentile, symmetrise, diffuse,
+normalise), computes the eigenvectors of the refined matrix and chooses
+the number of speakers, between 1 and \code{SPECTRAL\_MAX\_SPEAKERS} $= 8$,
+at the largest gap between consecutive eigenvalues. $k$-means on the
+leading eigenvectors gives the clusters. The only tuned parameter is the
+p-percentile $p$ (\code{spectral\_threshold}), searched over the same grid
+as the cosine thresholds. Look-ahead, fallback for missing embeddings and
+renumbering are those of the offline mode.
 
 \subsection{Spans and statistics}
 
@@ -2557,11 +2661,12 @@ computed per conversation, since summed counts would let errors cancel.
   \textbf{Module} \code{experiment.py}. \textbf{Reads} the whole
   \code{ExperimentConfig}, including \code{TuningConfig}: the embedding
   methods to compare (\code{stats}: window statistics; \code{lda}: the same
-  projected by LDA; \code{ubm}: adapted GMM supervectors projected by LDA),
-  the window lengths (0.75, 1.5, \SI{3}{s}) and the threshold grid (0,
-  0.05, \dots, 0.95). \textbf{Uses} every other stage: speaker groups
+  projected by LDA; \code{ubm}: adapted GMM supervectors projected by LDA;
+  \code{plda}: the \code{ubm} embedding scored by PLDA),
+  the window lengths (0.75, 1.5, \SI{3}{s}) and the threshold grids (0,
+  0.05, \dots, 0.95; for PLDA scores $-40, -37, \dots, 20$). \textbf{Uses} every other stage: speaker groups
   (background for learning; dev and eval only in conversations), features,
-  embedders, the streaming step embedder, the online and offline
+  embedders, the streaming step embedder, the online, offline and spectral
   clusterers, and the DER. \textbf{Produces} a \code{DiarizationResult} (dev
   and eval tables, the groups, the best model) and the files of the run
   directory.
@@ -2586,15 +2691,17 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
   \item \textbf{Conversations.} For dev and for eval: build the
         conversations from that group's utterances, compute their streamed
         features and their frame truth.
-  \item \textbf{UBM.} If \code{ubm} is among the methods, fit the UBM once.
+  \item \textbf{UBM.} If \code{ubm} or \code{plda} is among the methods, fit the UBM once.
   \item \textbf{Grid.} For every method and every window length:
         \begin{enumerate}
           \item fit the embedder on the background frames;
           \item compute the steps of every dev and eval conversation with
                 \code{embed\_steps} (in parallel); the steps do not depend on the
                 clustering, so they are computed once and clustered many times;
-          \item for each mode (online, offline): cluster the dev steps with
-                every threshold of the grid, keep the threshold with the lowest
+          \item for each mode (online, offline, spectral): cluster the dev steps with
+                every threshold of the grid (the PLDA grid for \code{plda}
+                online and offline; spectral always searches the 0--0.95 grid,
+                as its threshold is a percentile), keep the threshold with the lowest
                 pooled dev DER (ties keep the lower threshold), and score both dev
                 and eval with it. Each result becomes a row of the dev and eval
                 tables.
@@ -2602,7 +2709,7 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
   \item \textbf{Model selection.} The setting (method and window) with the
         lowest \emph{online} dev DER becomes the model for the live demo: a
         \code{DiarizerModel} with the feature and VAD configurations, the
-        fitted embedder and the clustering configuration with both tuned
+        fitted embedder and the clustering configuration with the three tuned
         thresholds.
   \item \textbf{Inputs saved.} \code{speakers.csv}, \code{conversations.csv}
         and the first eval conversation as \code{demo\_conversation.wav} and
@@ -2638,7 +2745,8 @@ Python's \code{pickle} with efficient storage of large numpy arrays.
                                 & \code{ubm}         & the UBM: 64 weights, $64 \times 14$ means and $64 \times 14$ diagonal variances                                                           \\
                                 & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 896 numbers ($64 \times 14$)                                                   \\
                                 & \code{lda}         & scikit-learn's fitted LDA: an $896 \times 896$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
-    \code{clustering}           &                    & \code{ClusteringConfig}: tuned thresholds $\theta_\text{online} = 0.1$, $\theta_\text{offline} = 0.15$; 2 confirmation steps             \\
+                                & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
+    \code{clustering}           &                    & \code{ClusteringConfig}: tuned thresholds $\theta_\text{online} = 0.1$, $\theta_\text{offline} = 0.15$ (and the spectral $p$ in newer runs); 2 confirmation steps \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -2670,7 +2778,8 @@ speakers appear only indirectly, through the statistics computed from them.
 \paragraph{Caveats.} A pickle stores each fitted object with the name of
 its class (such as \code{EmbeddingModel} or scikit-learn's
 \code{GaussianMixture}) but not the class's code. Loading therefore needs the
-\code{speakerid} package and a compatible scikit-learn. After a change to
+\code{speakerid} package and a compatible scikit-learn, but not speechbrain:
+the PLDA is stored as plain numpy arrays. After a change to
 these classes or to a config dataclass, run \code{evaluate} again rather
 than reuse an old file. Unpickling can run arbitrary code, so load only
 model files you made yourself. To look inside:
@@ -2913,7 +3022,9 @@ and update this guide and the README.
         normalisation.
   \item Online confusion is high right after speaker changes, because the
         window lags behind. Shorter windows react faster but embed worse.
-  \item Offline re-clustering overcounts speakers.
+  \item Offline agglomerative re-clustering overcounts speakers; spectral
+        clustering, which estimates the number of speakers, is the remedy
+        under test.
   \item Only 3 speakers per conversation have been tested; the
         \code{--speakers-per-conversation} option makes 2--5 speakers a single
         command each.
@@ -2956,7 +3067,7 @@ the default shown.
                               & \code{history\_s}                      & 20                           & history of the floor                                                 \\
                               & \code{max\_zcr}                        & 0.2                          & voiced: zero crossings per sample                                    \\
     \midrule
-    \code{EmbeddingConfig}    & \code{method}                          & \code{"lda"}                 & \code{stats}, \code{lda} or \code{ubm} (the experiment overrides it) \\
+    \code{EmbeddingConfig}    & \code{method}                          & \code{"lda"}                 & \code{stats}, \code{lda}, \code{ubm} or \code{plda} (the experiment overrides it) \\
                               & \code{window\_s}                       & 1.5                          & window $W$ (likewise)                                                \\
                               & \code{step\_s}                         & 0.25                         & step $\Delta$                                                        \\
                               & \code{cmn\_prior\_s}                   & \code{None}                  & prior of the session mean in seconds; \code{None} = off              \\
@@ -2966,6 +3077,7 @@ the default shown.
     \midrule
     \code{ClusteringConfig}   & \code{online\_threshold}               & 0.5                          & $\theta$ (tuned)                                                     \\
                               & \code{offline\_threshold}              & 0.5                          & $\theta_\text{off}$ (tuned)                                          \\
+                              & \code{spectral\_threshold}             & 0.95                         & spectral p-percentile $p$ (tuned)                                    \\
                               & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker                                \\
     \midrule
     \code{ConversationConfig} & \code{n\_conversations}                & 10                           & per group (dev, eval)                                                \\
@@ -2975,9 +3087,10 @@ the default shown.
                               & \code{pause\_s}                        & (0.1, 0.8)                   & uniform pause range in seconds                                       \\
                               & \code{seed}                            & 0                            &                                                                      \\
     \midrule
-    \code{TuningConfig}       & \code{methods}                         & (stats, lda, ubm)            & compared                                                             \\
+    \code{TuningConfig}       & \code{methods}                         & (stats, lda, ubm, plda)      & compared                                                             \\
                               & \code{window\_s}                       & (0.75, 1.5, 3)               & window candidates                                                    \\
-                              & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$ and $\theta_\text{off}$                      \\
+                              & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$, $\theta_\text{off}$ and $p$                 \\
+                              & \code{plda\_thresholds}                & ($-40, -37, \dots, 20$)      & candidates for $\theta$ and $\theta_\text{off}$ with PLDA            \\
     \midrule
     \code{ExperimentConfig}   & \code{output\_dir}                     & \code{data/runs/default}     & results and model                                                    \\
                               & \code{cache\_dir}                      & \code{data/cache}            & feature cache; \code{None} disables it                               \\
@@ -2990,7 +3103,8 @@ the default shown.
 \code{PITCH\_FMAX\_HZ} $= 400$, \code{CHUNK\_FRAMES} $= 10$,
 \code{LEFT\_CONTEXT\_S} $= 0.25$. \code{vad}: \code{SILENCE\_DB} $= -120$.
 \code{embedding}: \code{MIN\_WINDOW\_FRAMES} $= 20$, \code{UBM\_MAX\_FRAMES}
-$= \num{200000}$. \code{streaming}: \code{MIN\_STEP\_SPEECH} $= 0.5$.
+$= \num{200000}$, \code{PLDA\_RANK} $= 100$.
+\code{diarization}: \code{SPECTRAL\_MAX\_SPEAKERS} $= 8$. \code{streaming}: \code{MIN\_STEP\_SPEECH} $= 0.5$.
 \code{live}: \code{BLOCK\_S} $= 0.1$, \code{REFRESH\_MS} $= 200$,
 \code{MIN\_TIMELINE\_S} $= 30$.
 
@@ -3016,8 +3130,11 @@ $= \num{200000}$. \code{streaming}: \code{MIN\_STEP\_SPEECH} $= 0.5$.
     $\vect{E}_k$, $\alpha_k$, $\hat{\vect{\mu}}_k$ & data mean, adaptation weight and adapted mean of component $k$ \\
     $C$, $\Sigma_W$, $\Sigma_B$                     & number of background speakers, within- and between-speaker covariance \\
     $A$, $\lambda_j$                                & LDA projection matrix and its eigenvalues (Fisher ratios)  \\
-    $\vect{e}$, $\vect{S}_k$                        & step embedding and sum of speaker $k$'s embeddings         \\
+    $\vect{e}$, $\vect{S}_k$, $n_k$                 & step embedding, sum and number of speaker $k$'s embeddings  \\
     $\theta$, $\theta_\text{off}$                   & online and offline similarity thresholds                   \\
+    $p$                                             & spectral clustering's row-wise p-percentile                \\
+    $\vect{\mu}$, $\mat{F}$, $\mat{\Sigma}$, $\vect{h}$ & PLDA mean, speaker subspace, residual covariance, latent speaker variable \\
+    $\mat{\Phi}$, $\mat{\Psi}$, $c$                  & PLDA scoring matrices and constant                         \\
     $s$                                             & offline centre shift in steps                              \\
     $P$                                             & prior of the channel normalisation in seconds              \\
     \bottomrule

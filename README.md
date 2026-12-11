@@ -6,18 +6,20 @@ It uses only classical DSP and machine learning. The frame features (13 MFCCs + 
 
 ## How it works
 
-1. **Pretraining on background speakers.** About 84 VCTK speakers are used only to learn how voices differ. Whoever appears in the dev and eval conversations is never among them. There are three ways to turn a window of speech into a vector (an "embedding"), compared head to head:
+1. **Pretraining on background speakers.** About 84 VCTK speakers (`--background vctk`, the default), the 251 speakers of LibriSpeech `train-clean-100` (`librispeech`) or both (`both`) are used only to learn how voices differ. Whoever appears in the dev and eval conversations is never among them; those are always VCTK. LibriSpeech speakers read several book chapters, often in different sessions, so they also show how one voice varies with the recording. There are four ways to turn a window of speech into a vector (an "embedding"), compared head to head:
    - `stats`: the mean and standard deviation of the frame features. No speaker-discriminative training, so this answers "do we need pretraining at all?"
    - `lda`: the same statistics, projected by linear discriminant analysis (LDA), which is fitted on the background speakers to separate voices.
    - `ubm`: a 64-component universal background model (UBM), a Gaussian mixture of all background frames. It is MAP-adapted to each window, and the adapted means form a supervector (Reynolds et al. 2000), which is then projected by LDA.
+   - `plda`: the `ubm` embedding, length-normalised and scored by probabilistic LDA (PLDA, fitted with [speechbrain](https://speechbrain.github.io/)): the log-likelihood ratio that two windows share a speaker, instead of their cosine similarity.
 2. **Streaming.** Audio arrives in blocks of 100 ms.
    - Features come in causal chunks with about 40 ms of look-ahead. The background files go through the same chunks.
    - Every 0.25 s, a step is labelled speech or silence by its energy, measured against a running noise floor so that it works at any microphone gain.
    - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
    - Optionally (`cmn_prior_s`), the session's running mean is subtracted from every frame to remove the channel. It is off by default because it costs accuracy on VCTK; try it on real recordings.
 3. **Clustering unknown speakers** (`diarization`):
-   - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity). It opens a new speaker once two consecutive steps resemble no known one.
+   - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once two consecutive steps resemble no known one.
    - **Offline:** agglomerative re-clustering after the session ends. Each label comes from the window centred on its step, i.e. with look-ahead.
+   - **Spectral:** like offline, but spectral clustering ([spectralcluster](https://github.com/wq2012/SpectralCluster), Wang et al. 2018), which picks the number of speakers from the eigengap of the affinity matrix.
 4. **Evaluation on synthetic conversations.** Utterances of unseen speakers are concatenated into turns with pauses. The diarization error rate (DER) is computed on 10 ms frames, without a collar: missed speech + false alarm + speaker confusion, divided by speech time. Clusters are mapped to true speakers one to one. Thresholds and window lengths are tuned on **dev** speakers' conversations, and the results are reported on **eval** speakers' conversations.
 
 The evaluation feeds the rendered conversations through the same streaming code as the live demo, so the reported online numbers are what the demo does.
@@ -70,7 +72,7 @@ The run does the following:
 3. Builds 10 dev and 10 eval conversations, each with 3 speakers and 16 turns.
 4. For every method (`--methods`) and window length:
    - fits the embedding
-   - tunes the online and offline thresholds on dev
+   - tunes the online, offline and spectral thresholds on dev
    - scores eval
 
 It writes these files:
@@ -119,9 +121,9 @@ result.eval
 | `data` | Downloads VCTK and LibriSpeech, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
 | `features` | MFCC, pYIN pitch, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
 | `vad` | Streaming voiced-frame selection with an adaptive noise floor |
-| `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA |
+| `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA, PLDA |
 | `streaming` | `StepEmbedder` (frames to one embedding per step, with channel normalisation) and `Diarizer` (audio to timeline) |
-| `diarization` | Online leader-follower and offline agglomerative clustering, spans and talk-time statistics |
+| `diarization` | Online leader-follower, offline agglomerative and spectral clustering, spans and talk-time statistics |
 | `conversations` | Synthetic conversations: building, rendering, streamed features, frame ground truth |
 | `evaluation` | DER with the optimal speaker mapping |
 | `experiment` | Composes the stages, tunes on dev, scores eval, saves results and the model |
