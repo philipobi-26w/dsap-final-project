@@ -104,7 +104,13 @@ class FeatureConfig:
     sample_rate: int = 16_000
     frame_length_s: float = 0.030
     hop_s: float = 0.010
-    n_mfcc: int = 13
+    # 20 MFCCs from 40 mel bands, the usual speaker-recognition setup, instead
+    # of MathWorks' 13 (an ASR setup): the higher coefficients describe the
+    # vocal tract's fine spectral detail.
+    n_mfcc: int = 20
+    n_mels: int = 40
+    # 0: MFCCs only, 1: + delta, 2: + delta and delta-delta.
+    delta_order: int = 2
 
     @property
     def frame_length(self) -> int:
@@ -114,11 +120,17 @@ class FeatureConfig:
     def hop_length(self) -> int:
         return round(self.hop_s * self.sample_rate)
 
+    @property
+    def n_cepstra(self) -> int:
+        return self.n_mfcc * (self.delta_order + 1)
+
 
 @dataclass(frozen=True)
 class FrameFeatures:
-    mfcc: NDArray[np.float64]  # (n_frames, n_mfcc)
-    pitch: NDArray[np.float64]  # (n_frames,), NaN on unvoiced frames
+    mfcc: NDArray[np.float64]  # (n_frames, n_cepstra): MFCCs, then their deltas
+    pitch: NDArray[np.float64]  # (n_frames,), Hz, NaN on unvoiced frames
+    pitch_delta: NDArray[np.float64]  # (n_frames,), semitones per frame
+    voicing: NDArray[np.float64]  # (n_frames,), pYIN's voicing probability
     zcr: NDArray[np.float64]  # (n_frames,), crossings per sample
     energy: NDArray[np.float64]  # (n_frames,), sum of squared windowed samples
 
@@ -150,10 +162,12 @@ class VadMasks(NamedTuple):
 
 @dataclass(frozen=True)
 class VoicedFrames:
-    """The voiced frames of one background file, as MFCC + pitch rows."""
+    """The voiced frames of one background file, as rows of
+    ``vad.stack_features``: MFCCs and deltas, pitch in semitones, its delta and
+    the voicing probability."""
 
     speaker: str
-    features: NDArray[np.float64]  # (n_voiced, n_mfcc + 1)
+    features: NDArray[np.float64]  # (n_voiced, n_cepstra + 3)
     index: NDArray[np.intp]  # (n_voiced,), frame index within the file
 
 
@@ -189,7 +203,7 @@ class Embedder(Protocol):
     config: EmbeddingConfig
 
     def normalise(self, features: NDArray[np.float64]) -> NDArray[np.float64]:
-        """Background z-score of (n_frames, n_features) MFCC + pitch rows."""
+        """Background z-score of (n_frames, n_features) stacked frame rows."""
         ...
 
     def embed(self, window: NDArray[np.float64]) -> NDArray[np.float64]:

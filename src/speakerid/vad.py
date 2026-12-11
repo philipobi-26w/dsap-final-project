@@ -3,6 +3,7 @@
 
 from collections import deque
 
+import librosa
 import numpy as np
 from numpy.typing import NDArray
 
@@ -58,5 +59,14 @@ def voiced(frames: FrameFeatures, config: VadConfig) -> NDArray[np.bool_]:
 def stack_features(
     frames: FrameFeatures, mask: NDArray[np.bool_]
 ) -> NDArray[np.float64]:
-    """MFCC + pitch of the masked frames as an (n, n_mfcc + 1) matrix."""
-    return np.column_stack([frames.mfcc[mask], frames.pitch[mask]])
+    """The masked frames as an (n, n_cepstra + 3) matrix: MFCCs and deltas,
+    pitch in semitones (voice differences are roughly ratios, so semitones
+    instead of MathWorks' Hz), its delta and the voicing probability."""
+    return np.column_stack(
+        [
+            frames.mfcc[mask],
+            librosa.hz_to_midi(frames.pitch[mask]),
+            frames.pitch_delta[mask],
+            frames.voicing[mask],
+        ]
+    )

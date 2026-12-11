@@ -11,7 +11,12 @@ import soundfile as sf
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
-from speakerid.features import load_frames, save_frames, stream_features
+from speakerid.features import (
+    FEATURE_VERSION,
+    load_frames,
+    save_frames,
+    stream_features,
+)
 from speakerid.protocol import (
     Conversation,
     ConversationConfig,
@@ -112,7 +117,9 @@ def frame_truth(
 def _cache_path(
     cache_dir: Path, conversation: Conversation, config: FeatureConfig
 ) -> Path:
-    key = hashlib.sha1((repr(conversation) + repr(config)).encode()).hexdigest()
+    key = hashlib.sha1(
+        f"v{FEATURE_VERSION} {conversation!r} {config!r}".encode()
+    ).hexdigest()
     return cache_dir / "conversations" / f"{key[:16]}.npz"
 
 

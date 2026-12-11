@@ -163,7 +163,7 @@ class EmbeddingModel:
         # eigen solver does not centre in transform(), so centre beforehand.
         self.centre = np.mean(windows, axis=0)
         if self.config.method != "stats":
-            # Shrinkage keeps the within-speaker covariance of the 896-dimensional
+            # Shrinkage keeps the within-speaker covariance of the 4032-dimensional
             # supervectors well conditioned. "stats" uses no speaker labels.
             self.lda = LinearDiscriminantAnalysis(solver="eigen", shrinkage="auto").fit(
                 np.array(windows) - self.centre, speakers
