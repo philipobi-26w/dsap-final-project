@@ -77,6 +77,8 @@ def _file_rows(
 ) -> NDArray[np.float64]:
     """A background file's rows as the stream sees them: z-scored and, with
     warping, warped with a fresh warper (each file is its own session)."""
+    if len(file.features) == 0:  # a file without voiced frames
+        return file.features
     rows = scaler.transform(file.features)
     file_warper = warper(config, hop_s)
     return rows if file_warper is None else file_warper.warp(rows)
