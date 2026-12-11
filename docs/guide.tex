@@ -132,20 +132,20 @@ After the session, the user types a name for each speaker, and the timeline
 and statistics are saved with those names.
 
 In the speech literature this task is called \emph{speaker
-diarization}~\cite{anguera2012diarization}: answering ``who spoke when''
+  diarization}~\cite{anguera2012diarization}: answering ``who spoke when''
 without knowing the speakers in advance. Two properties make our version
 harder than the textbook one:
 \begin{itemize}
   \item \textbf{Open set.} The speakers are unknown, so there is no
-    classifier with one output per person. The system can only compare voices
-    with each other.
+        classifier with one output per person. The system can only compare voices
+        with each other.
   \item \textbf{Real time.} A decision about the last quarter second may use
-    only the audio heard so far (plus a few tens of milliseconds of
-    look-ahead), not the rest of the recording.
+        only the audio heard so far (plus a few tens of milliseconds of
+        look-ahead), not the rest of the recording.
 \end{itemize}
 
 The project started as a Python port of the MathWorks example \emph{Speaker
-Identification Using Pitch and MFCC}~\cite{mathworks2026speakerid}, which
+  Identification Using Pitch and MFCC}~\cite{mathworks2026speakerid}, which
 identifies the single, enrolled speaker of a file. The frame features of that
 example (13 MFCCs and the pitch of voiced frames) are still the foundation,
 but everything after them was redesigned for the open-set, streaming task.
@@ -156,16 +156,16 @@ networks.
 
 \begin{enumerate}
   \item Every \SI{0.25}{s}, the last $W$ seconds of speech ($W = 1.5$\,s by
-    default) are summarised as a short vector, an \emph{embedding}, such that
-    two windows of the same voice point in similar directions and two windows
-    of different voices do not.
+        default) are summarised as a short vector, an \emph{embedding}, such that
+        two windows of the same voice point in similar directions and two windows
+        of different voices do not.
   \item The function that makes these embeddings is learned beforehand from
-    recordings of many \emph{other} people, the \emph{background speakers},
-    so that it separates voices in general rather than particular voices.
+        recordings of many \emph{other} people, the \emph{background speakers},
+        so that it separates voices in general rather than particular voices.
   \item A simple online clustering algorithm compares each new embedding with
-    the speakers found so far: if it is similar enough to one of them, the
-    step is attributed to that speaker; if it resembles nobody for two steps
-    in a row, a new speaker is created.
+        the speakers found so far: if it is similar enough to one of them, the
+        step is attributed to that speaker; if it resembles nobody for two steps
+        in a row, a new speaker is created.
 \end{enumerate}
 
 \subsection{The three phases}
@@ -175,29 +175,29 @@ code, one numbered node of \cref{fig:overview} at a time.
 
 \begin{description}[font=\normalfont\bfseries]
   \item[Pretraining.] From the VCTK corpus of read English
-    speech~\cite{yamagishi2019vctk}, about 84 speakers are set aside as
-    background speakers. Their single-speaker recordings are turned into
-    frame features, and from those the embedding function is fitted: a
-    normaliser, and depending on the method a Gaussian mixture model and a
-    linear discriminant analysis. No conversation is needed for this, and no
-    test speaker is ever involved.
+        speech~\cite{yamagishi2019vctk}, about 84 speakers are set aside as
+        background speakers. Their single-speaker recordings are turned into
+        frame features, and from those the embedding function is fitted: a
+        normaliser, and depending on the method a Gaussian mixture model and a
+        linear discriminant analysis. No conversation is needed for this, and no
+        test speaker is ever involved.
   \item[Streaming.] Audio arrives in blocks (\SI{100}{ms} from a
-    microphone). It is turned into frame features with a causal extractor,
-    each frame is marked as speech or silence and as voiced or not, and every
-    \SI{0.25}{s} one \emph{step} is produced: a speech/silence decision plus,
-    in speech, the embedding of the recent voiced frames. The online
-    clusterer assigns each step to a speaker. Consecutive steps of one
-    speaker become \emph{spans} on the timeline.
+        microphone). It is turned into frame features with a causal extractor,
+        each frame is marked as speech or silence and as voiced or not, and every
+        \SI{0.25}{s} one \emph{step} is produced: a speech/silence decision plus,
+        in speech, the embedding of the recent voiced frames. The online
+        clusterer assigns each step to a speaker. Consecutive steps of one
+        speaker become \emph{spans} on the timeline.
   \item[Evaluation.] VCTK contains no conversations, so they are simulated:
-    utterances of 3 speakers who were \emph{not} among the background
-    speakers are concatenated into turns with short pauses. Because the
-    layout is known, the true speaker of every frame (one every \SI{10}{ms})
-    is known.
-    The simulated audio is pushed through exactly the same streaming code as
-    the live demo, and the result is scored with the \emph{diarization error
-    rate} (DER), the fraction of speech time that is attributed wrongly.
-    Thresholds are tuned on one set of speakers (dev) and reported on
-    another (eval).
+        utterances of 3 speakers who were \emph{not} among the background
+        speakers are concatenated into turns with short pauses. Because the
+        layout is known, the true speaker of every frame (one every \SI{10}{ms})
+        is known.
+        The simulated audio is pushed through exactly the same streaming code as
+        the live demo, and the result is scored with the \emph{diarization error
+          rate} (DER), the fraction of speech time that is attributed wrongly.
+        Thresholds are tuned on one set of speakers (dev) and reported on
+        another (eval).
 \end{description}
 
 \subsection{The key numbers}
@@ -213,16 +213,16 @@ fields is in \cref{app:config}).
   \label{tab:numbers}
   \begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
     \toprule
-    Quantity & Default & Meaning \\
+    Quantity                & Default                           & Meaning                                                                                                           \\
     \midrule
-    sample rate & \SI{16}{kHz} & all audio is resampled to this (VCTK is \SI{48}{kHz}) \\
-    frame, hop & \SI{30}{ms}, \SI{10}{ms} & one feature vector every \SI{10}{ms} from a \SI{30}{ms} Hamming window \\
-    features per frame & $D = 14$ & 13 MFCCs and the pitch; zero-crossing rate and energy only select frames \\
-    step $\Delta$ & \SI{0.25}{s} & one speaker decision every 25 frames \\
-    window $W$ & \SI{1.5}{s} (tuned: 0.75, 1.5, 3) & how much past speech each embedding summarises; also sets how late a change of speaker shows (\cref{sec:latency}) \\
-    feature look-ahead & \SI{32}{ms} & half of the pitch tracker's \SI{64}{ms} window \\
-    background / dev / eval & 84 / 12 / 12 speakers & disjoint groups; dev and eval half female, half male \\
-    conversations & 10 dev + 10 eval & 3 speakers, 16 turns each, about \SI{110}{s} long \\
+    sample rate             & \SI{16}{kHz}                      & all audio is resampled to this (VCTK is \SI{48}{kHz})                                                             \\
+    frame, hop              & \SI{30}{ms}, \SI{10}{ms}          & one feature vector every \SI{10}{ms} from a \SI{30}{ms} Hamming window                                            \\
+    features per frame      & $D = 14$                          & 13 MFCCs and the pitch; zero-crossing rate and energy only select frames                                          \\
+    step $\Delta$           & \SI{0.25}{s}                      & one speaker decision every 25 frames                                                                              \\
+    window $W$              & \SI{1.5}{s} (tuned: 0.75, 1.5, 3) & how much past speech each embedding summarises; also sets how late a change of speaker shows (\cref{sec:latency}) \\
+    feature look-ahead      & \SI{32}{ms}                       & half of the pitch tracker's \SI{64}{ms} window                                                                    \\
+    background / dev / eval & 84 / 12 / 12 speakers             & disjoint groups; dev and eval half female, half male                                                              \\
+    conversations           & 10 dev + 10 eval                  & 3 speakers, 16 turns each, about \SI{110}{s} long                                                                 \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -244,11 +244,11 @@ speaker labels in pretraining; \code{lda} and \code{ubm} do.
   \label{tab:headline}
   \begin{tabular}{@{}l c c c c@{}}
     \toprule
-    Method & Online DER & window & Offline DER & window \\
+    Method                                          & Online DER    & window      & Offline DER   & window    \\
     \midrule
-    \code{stats}: window statistics, no pretraining & 0.43 & \SI{3}{s} & 0.34 & \SI{3}{s} \\
-    \code{lda}: statistics projected by LDA & 0.35 & \SI{3}{s} & 0.18 & \SI{3}{s} \\
-    \code{ubm}: adapted GMM supervectors + LDA & \textbf{0.26} & \SI{1.5}{s} & \textbf{0.14} & \SI{3}{s} \\
+    \code{stats}: window statistics, no pretraining & 0.43          & \SI{3}{s}   & 0.34          & \SI{3}{s} \\
+    \code{lda}: statistics projected by LDA         & 0.35          & \SI{3}{s}   & 0.18          & \SI{3}{s} \\
+    \code{ubm}: adapted GMM supervectors + LDA      & \textbf{0.26} & \SI{1.5}{s} & \textbf{0.14} & \SI{3}{s} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -305,25 +305,25 @@ options:
   \footnotesize
   \begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
     \toprule
-    Option & Default & Effect \\
+    Option                                & Default                      & Effect                                                              \\
     \midrule
-    \code{--root} & \code{data/VCTK-Corpus-0.92} & corpus folder \\
-    \code{--download} & off & fetch and unpack VCTK if it is missing \\
-    \code{--mic} & \code{mic2} & which of VCTK's two microphones to use \\
-    \code{--seed} & 0 & seed of the speaker draw, the file subsample and the conversations \\
-    \code{--methods} & \code{stats lda ubm} & embedding methods to compare \\
-    \code{--window-s} & \code{0.75 1.5 3.0} & window lengths $W$ to compare \\
-    \code{--background-files-per-speaker} & 100 & utterances per background speaker for pretraining (fewer is faster) \\
-    \code{--n-conversations} & 10 & conversations per group (dev and eval) \\
-    \code{--speakers-per-conversation} & 3 & speakers in each conversation \\
-    \code{--cmn-prior-s} & off & enable channel normalisation with this prior (seconds) \\
-    \code{--output-dir} & \code{data/runs/default} & where results and the model go \\
-    \code{--cache-dir} & \code{data/cache} & feature cache \\
+    \code{--root}                         & \code{data/VCTK-Corpus-0.92} & corpus folder                                                       \\
+    \code{--download}                     & off                          & fetch and unpack VCTK if it is missing                              \\
+    \code{--mic}                          & \code{mic2}                  & which of VCTK's two microphones to use                              \\
+    \code{--seed}                         & 0                            & seed of the speaker draw, the file subsample and the conversations  \\
+    \code{--methods}                      & \code{stats lda ubm}         & embedding methods to compare                                        \\
+    \code{--window-s}                     & \code{0.75 1.5 3.0}          & window lengths $W$ to compare                                       \\
+    \code{--background-files-per-speaker} & 100                          & utterances per background speaker for pretraining (fewer is faster) \\
+    \code{--n-conversations}              & 10                           & conversations per group (dev and eval)                              \\
+    \code{--speakers-per-conversation}    & 3                            & speakers in each conversation                                       \\
+    \code{--cmn-prior-s}                  & off                          & enable channel normalisation with this prior (seconds)              \\
+    \code{--output-dir}                   & \code{data/runs/default}     & where results and the model go                                      \\
+    \code{--cache-dir}                    & \code{data/cache}            & feature cache                                                       \\
     \bottomrule
   \end{tabularx}
 \end{center}
 
-\paragraph{\code{live}} loads \code{model.joblib} from the run directory and
+\paragraph{\code{live}} loads \code{model.joblib} (\cref{sec:model-file}) from the run directory and
 opens a window with the timeline. By default it listens to the default
 microphone; \code{--device} picks another input (an index or part of a name,
 as listed by \code{python -m sounddevice}); \code{--replay FILE} plays a WAV
@@ -340,23 +340,23 @@ is exported.
   \footnotesize
   \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X@{}}
     \toprule
-    File & Content \\
+    File                                       & Content                                                                                                                                                         \\
     \midrule
-    \multicolumn{2}{@{}l}{\emph{in the run directory (\code{data/runs/default/})}} \\
-    \code{speakers.csv} & \code{group,speaker}: which speaker is background, dev or eval \\
-    \code{conversations.csv} & every utterance of every conversation: conversation, turn, speaker, utterance, start, end, group \\
-    \code{dev.csv}, \code{eval.csv} & one row per method, window length and mode: tuned threshold, DER, missed, false alarm, confusion (as fractions of speech time) and the mean speaker-count error \\
-    \code{model.joblib} & the fitted \code{DiarizerModel} with the lowest online dev DER \\
-    \code{demo\_conversation.wav}, \code{.csv} & the first eval conversation and its true turns \\
+    \multicolumn{2}{@{}l}{\emph{in the run directory (\code{data/runs/default/})}}                                                                                                                               \\
+    \code{speakers.csv}                        & \code{group,speaker}: which speaker is background, dev or eval                                                                                                  \\
+    \code{conversations.csv}                   & every utterance of every conversation: conversation, turn, speaker, utterance, start, end, group                                                                \\
+    \code{dev.csv}, \code{eval.csv}            & one row per method, window length and mode: tuned threshold, DER, missed, false alarm, confusion (as fractions of speech time) and the mean speaker-count error \\
+    \code{model.joblib}                        & the fitted \code{DiarizerModel} with the lowest online dev DER (\cref{sec:model-file})                                                                              \\
+    \code{demo\_conversation.wav}, \code{.csv} & the first eval conversation and its true turns                                                                                                                  \\
     \midrule
-    \multicolumn{2}{@{}l}{\emph{per live session, in \code{<run-dir>/sessions/YYYYmmdd-HHMMSS/}}} \\
-    \code{segments.csv} & \code{start\_s,end\_s,speaker}: the spans with the given names \\
-    \code{stats.csv} & \code{speaker,seconds,turns,share} \\
-    \code{timeline.png} & the final timeline and talk-time bars \\
+    \multicolumn{2}{@{}l}{\emph{per live session, in \code{<run-dir>/sessions/YYYYmmdd-HHMMSS/}}}                                                                                                                \\
+    \code{segments.csv}                        & \code{start\_s,end\_s,speaker}: the spans with the given names                                                                                                  \\
+    \code{stats.csv}                           & \code{speaker,seconds,turns,share}                                                                                                                              \\
+    \code{timeline.png}                        & the final timeline and talk-time bars                                                                                                                           \\
     \midrule
-    \multicolumn{2}{@{}l}{\emph{in the cache directory (\code{data/cache/})}} \\
-    \code{<hash>/<speaker>/<file>-<hash>.npz} & features of one background file; the first hash is of the feature configuration, the second of the file's path \\
-    \code{conversations/<hash>.npz} & features of one rendered conversation, keyed by its layout and the feature configuration \\
+    \multicolumn{2}{@{}l}{\emph{in the cache directory (\code{data/cache/})}}                                                                                                                                    \\
+    \code{<hash>/<speaker>/<file>-<hash>.npz}  & features of one background file; the first hash is of the feature configuration, the second of the file's path                                                  \\
+    \code{conversations/<hash>.npz}            & features of one rendered conversation, keyed by its layout and the feature configuration                                                                        \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -424,20 +424,20 @@ module; \code{experiment} and \code{live} compose the stages, and
   \footnotesize
   \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X l@{}}
     \toprule
-    Module & Responsibility & Main names \\
+    Module               & Responsibility                                                                        & Main names                                 \\
     \midrule
-    \code{protocol} & every configuration and every structure passed between stages & dataclasses, \code{Embedder} \\
-    \code{data} & download VCTK, read speaker metadata, draw speaker groups, list and load audio & \code{split\_speakers}, \code{load\_audio} \\
-    \code{features} & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures} \\
-    \code{vad} & speech frames (adaptive energy threshold) and voiced frames & \code{Vad} \\
-    \code{embedding} & normaliser, UBM, window statistics, supervectors, LDA & \code{EmbeddingModel} \\
-    \code{streaming} & steps from frames; the complete audio-to-timeline chain & \code{StepEmbedder}, \code{Diarizer} \\
-    \code{diarization} & online and offline clustering, spans, talk-time statistics & \code{OnlineClusterer} \\
-    \code{conversations} & synthetic conversations: layout, audio, ground truth & \code{build\_conversations} \\
-    \code{evaluation} & diarization error rate & \code{score\_diarization} \\
-    \code{experiment} & pretrain, tune on dev, score eval, save the model & \code{run\_diarization} \\
-    \code{live} & microphone or replay input, live plot, naming, export & \code{run\_live} \\
-    \code{\_\_main\_\_} & the command-line interface & \code{main} \\
+    \code{protocol}      & every configuration and every structure passed between stages                         & dataclasses, \code{Embedder}               \\
+    \code{data}          & download VCTK, read speaker metadata, draw speaker groups, list and load audio        & \code{split\_speakers}, \code{load\_audio} \\
+    \code{features}      & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures}                   \\
+    \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
+    \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA                                 & \code{EmbeddingModel}                      \\
+    \code{streaming}     & steps from frames; the complete audio-to-timeline chain                               & \code{StepEmbedder}, \code{Diarizer}       \\
+    \code{diarization}   & online and offline clustering, spans, talk-time statistics                            & \code{OnlineClusterer}                     \\
+    \code{conversations} & synthetic conversations: layout, audio, ground truth                                  & \code{build\_conversations}                \\
+    \code{evaluation}    & diarization error rate                                                                & \code{score\_diarization}                  \\
+    \code{experiment}    & pretrain, tune on dev, score eval, save the model                                     & \code{run\_diarization}                    \\
+    \code{live}          & microphone or replay input, live plot, naming, export                                 & \code{run\_live}                           \\
+    \code{\_\_main\_\_}  & the command-line interface                                                            & \code{main}                                \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -452,24 +452,24 @@ types come in three kinds:
 
 \begin{itemize}
   \item \textbf{Configurations}, one frozen dataclass per stage with
-    defaults: \code{DataConfig}, \code{FeatureConfig}, \code{VadConfig},
-    \code{EmbeddingConfig}, \code{ClusteringConfig},
-    \code{ConversationConfig}, \code{TuningConfig}, and
-    \code{ExperimentConfig}, which composes all of them. \emph{Frozen} means
-    the fields cannot be assigned after creation; a variant is a new object
-    made with \code{dataclasses.replace}. This makes configurations safe to
-    share between threads and processes and usable as cache keys (their
-    \code{repr} is hashed).
+        defaults: \code{DataConfig}, \code{FeatureConfig}, \code{VadConfig},
+        \code{EmbeddingConfig}, \code{ClusteringConfig},
+        \code{ConversationConfig}, \code{TuningConfig}, and
+        \code{ExperimentConfig}, which composes all of them. \emph{Frozen} means
+        the fields cannot be assigned after creation; a variant is a new object
+        made with \code{dataclasses.replace}. This makes configurations safe to
+        share between threads and processes and usable as cache keys (their
+        \code{repr} is hashed).
   \item \textbf{Data structures}, also frozen dataclasses (or a
-    \code{NamedTuple} for the pair of masks): \code{Utterance},
-    \code{SpeakerGroups}, \code{FrameFeatures}, \code{VoicedFrames},
-    \code{Step}, \code{Span}, \code{Conversation}, \code{DiarizationScores},
-    \code{DiarizerModel}, \code{DiarizationResult}. Array fields carry their
-    shape in a comment.
+        \code{NamedTuple} for the pair of masks): \code{Utterance},
+        \code{SpeakerGroups}, \code{FrameFeatures}, \code{VoicedFrames},
+        \code{Step}, \code{Span}, \code{Conversation}, \code{DiarizationScores},
+        \code{DiarizerModel}, \code{DiarizationResult}. Array fields carry their
+        shape in a comment.
   \item \textbf{One structural interface}, \code{Embedder}, a
-    \code{typing.Protocol}. The streaming stage needs from an embedding model
-    only a configuration and two methods; any class with these members
-    qualifies, without inheriting from anything:
+        \code{typing.Protocol}. The streaming stage needs from an embedding model
+        only a configuration and two methods; any class with these members
+        qualifies, without inheriting from anything:
 \end{itemize}
 
 \begin{lstlisting}
@@ -491,30 +491,30 @@ but no such function exists: pretraining happens inside
   \label{tab:flow}
   \begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
     \toprule
-    Stage & Input & Output \\
+    Stage                                      & Input                                            & Output                                     \\
     \midrule
-    \multicolumn{3}{@{}l}{\emph{Pretraining}} \\
-    \code{data.split\_speakers} & \code{DataConfig} & \code{SpeakerGroups} \\
-    \code{data.list\_utterances} & background speaker IDs & \code{tuple[Utterance]} \\
-    \code{features.extract\_files} & utterances, \code{FeatureConfig} & one \code{FrameFeatures} per file \\
-    \code{embedding.voiced\_frames} & \code{FrameFeatures}, speaker, \code{VadConfig} & \code{VoicedFrames} \\
-    \code{embedding.fit\_ubm} & \code{VoicedFrames}, \code{EmbeddingConfig} & \code{GaussianMixture} (method \code{ubm}) \\
-    \code{embedding.fit\_embedder} & \code{VoicedFrames}, \code{EmbeddingConfig}, UBM & \code{EmbeddingModel} (an \code{Embedder}) \\
+    \multicolumn{3}{@{}l}{\emph{Pretraining}}                                                                                                  \\
+    \code{data.split\_speakers}                & \code{DataConfig}                                & \code{SpeakerGroups}                       \\
+    \code{data.list\_utterances}               & background speaker IDs                           & \code{tuple[Utterance]}                    \\
+    \code{features.extract\_files}             & utterances, \code{FeatureConfig}                 & one \code{FrameFeatures} per file          \\
+    \code{embedding.voiced\_frames}            & \code{FrameFeatures}, speaker, \code{VadConfig}  & \code{VoicedFrames}                        \\
+    \code{embedding.fit\_ubm}                  & \code{VoicedFrames}, \code{EmbeddingConfig}      & \code{GaussianMixture} (method \code{ubm}) \\
+    \code{embedding.fit\_embedder}             & \code{VoicedFrames}, \code{EmbeddingConfig}, UBM & \code{EmbeddingModel} (an \code{Embedder}) \\
     \midrule
-    \multicolumn{3}{@{}l}{\emph{Streaming} (\code{streaming.Diarizer})} \\
-    \code{features.StreamingFeatures} & audio blocks & \code{FrameFeatures} in chunks \\
-    \code{vad.Vad} & \code{FrameFeatures} & \code{VadMasks(speech, voiced)} \\
-    \code{streaming.StepEmbedder} & \code{FrameFeatures}, \code{Embedder} & \code{list[Step]} \\
-    \code{diarization.OnlineClusterer} & \code{Step} & speaker index or \code{None} \\
-    \code{diarization.to\_spans} & steps, labels, names & \code{list[Span]} \\
+    \multicolumn{3}{@{}l}{\emph{Streaming} (\code{streaming.Diarizer})}                                                                        \\
+    \code{features.StreamingFeatures}          & audio blocks                                     & \code{FrameFeatures} in chunks             \\
+    \code{vad.Vad}                             & \code{FrameFeatures}                             & \code{VadMasks(speech, voiced)}            \\
+    \code{streaming.StepEmbedder}              & \code{FrameFeatures}, \code{Embedder}            & \code{list[Step]}                          \\
+    \code{diarization.OnlineClusterer}         & \code{Step}                                      & speaker index or \code{None}               \\
+    \code{diarization.to\_spans}               & steps, labels, names                             & \code{list[Span]}                          \\
     \midrule
-    \multicolumn{3}{@{}l}{\emph{Evaluation} (\code{experiment.run\_diarization})} \\
-    \code{conversations.build\_conversations} & dev/eval utterances, \code{ConversationConfig} & \code{tuple[Conversation]} \\
-    \code{conversations.stream\_conversations} & conversations, \code{FeatureConfig} & one \code{FrameFeatures} each \\
-    \code{streaming.embed\_steps} & \code{FrameFeatures}, embedder & \code{list[Step]} \\
-    \code{conversations.frame\_truth} & \code{Conversation} & true speaker per frame \\
-    \code{diarization.cluster\_online/offline} & steps, \code{ClusteringConfig} & labels \\
-    \code{evaluation.score\_diarization} & true and predicted frame labels & \code{DiarizationScores} \\
+    \multicolumn{3}{@{}l}{\emph{Evaluation} (\code{experiment.run\_diarization})}                                                              \\
+    \code{conversations.build\_conversations}  & dev/eval utterances, \code{ConversationConfig}   & \code{tuple[Conversation]}                 \\
+    \code{conversations.stream\_conversations} & conversations, \code{FeatureConfig}              & one \code{FrameFeatures} each              \\
+    \code{streaming.embed\_steps}              & \code{FrameFeatures}, embedder                   & \code{list[Step]}                          \\
+    \code{conversations.frame\_truth}          & \code{Conversation}                              & true speaker per frame                     \\
+    \code{diarization.cluster\_online/offline} & steps, \code{ClusteringConfig}                   & labels                                     \\
+    \code{evaluation.score\_diarization}       & true and predicted frame labels                  & \code{DiarizationScores}                   \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -545,7 +545,7 @@ lengths and thresholds.
     \node[stage] (vf) at (0.5, -5.0) {\textbf{embedding}\\\code{voiced\_frames}};
     \node[data] (bg) at (0.5, -6.2) {tuple[VoicedFrames]};
     \node[fitted, text width=2.9cm] (fit) at (0.5, -7.7)
-      {\textbf{embedding}\\\code{fit\_ubm}, \code{fit\_embedder}\\
+    {\textbf{embedding}\\\code{fit\_ubm}, \code{fit\_embedder}\\
       scaler, UBM, LDA};
     \node[fitted, font=\footnotesize\ttfamily] (model) at (0.5, -9.2) {Embedder};
     \draw[flow] (corpus) -- (split);
@@ -561,11 +561,11 @@ lengths and thresholds.
     \node[stage] (sf) at (6.0, -1.2) {\textbf{features}\\\code{StreamingFeatures}};
     \node[data] (frames) at (6.0, -2.4) {FrameFeatures (chunks)};
     \node[stage, text width=3.6cm] (step) at (6.0, -4.1)
-      {\textbf{streaming}\\\code{StepEmbedder}\\
+    {\textbf{streaming}\\\code{StepEmbedder}\\
       \code{vad.Vad} $\to$ normalise\\$\to$ window $\to$ \code{embed}};
     \node[data] (steps) at (6.0, -5.8) {list[Step]};
     \node[stage, text width=3.6cm] (clu) at (6.0, -7.3)
-      {\textbf{diarization}\\\code{OnlineClusterer}\\
+    {\textbf{diarization}\\\code{OnlineClusterer}\\
       (offline: \code{cluster\_offline})};
     \node[data] (labels) at (6.0, -8.7) {labels: list[int | None]};
     \node[stage] (spans) at (6.0, -9.9) {\textbf{diarization}\\\code{to\_spans}, \code{speaker\_stats}};
@@ -582,11 +582,11 @@ lengths and thresholds.
 
     % evaluation column
     \node[stage, text width=3.3cm] (conv) at (11.3, 0)
-      {\textbf{conversations}\\\code{build\_conversations}\\\code{render}};
+    {\textbf{conversations}\\\code{build\_conversations}\\\code{render}};
     \node[data] (convs) at (11.3, -1.5) {Conversation};
     \node[stage] (truth) at (11.3, -2.8) {\textbf{conversations}\\\code{frame\_truth}};
     \node[fitted, text width=3.3cm] (tune) at (11.3, -7.3)
-      {\textbf{experiment}\\thresholds, window\\tuned on dev};
+    {\textbf{experiment}\\thresholds, window\\tuned on dev};
     \node[stage] (der) at (11.3, -9.9) {\textbf{evaluation}\\\code{score\_diarization}};
     \node[data] (scores) at (11.3, -11.1) {DiarizationScores};
     \draw[flow] (split.east) -- ++(0.6, 0) |- (2.0, 1.15) -| node[lbl, pos=0.25, above] {dev, eval speakers} (conv.north);
@@ -604,13 +604,13 @@ lengths and thresholds.
         bg/6, fit/7, model/8, audio/9, sf/10, frames/11, step/12, steps/13,
         clu/14, labels/15, spans/16, out/17, conv/18, convs/19, truth/20,
         tune/21, der/22, scores/23}
-      \node[num] at ([shift={(-1.3mm, 1.3mm)}]\name.north west) {\k};
+    \node[num] at ([shift={(-1.3mm, 1.3mm)}]\name.north west) {\k};
 
     % legend
     \node[stage, minimum height=5mm, font=\scriptsize, anchor=west] (l1) at (-0.8, -12.4) {stage};
     \node[data, minimum height=5mm, font=\scriptsize\ttfamily, right=2mm of l1] (l2) {data};
     \node[fitted, minimum height=5mm, font=\scriptsize, right=2mm of l2] (l3)
-      {fitted on background speakers / tuned on dev};
+    {fitted on background speakers / tuned on dev};
   \end{tikzpicture}
   \caption{The three parts of the pipeline. Stages are labelled with
     \textbf{module} and \code{function}; the blue boxes are the data
@@ -626,42 +626,42 @@ fits the embedding function on the background speakers.
 
 \begin{itemize}[leftmargin=2.2em, labelsep=0.5em, itemsep=2pt]
   \item[\nodenum{1}] \textbf{VCTK 0.92} is the corpus: 110 speakers reading
-    about 400 sentences each, recorded in a studio at \SI{48}{kHz}. Only one
-    of its two microphones is used (\code{mic2} by default).
-    \code{data.fetch\_vctk} downloads it once (\code{--download}).
+        about 400 sentences each, recorded in a studio at \SI{48}{kHz}. Only one
+        of its two microphones is used (\code{mic2} by default).
+        \code{data.fetch\_vctk} downloads it once (\code{--download}).
   \item[\nodenum{2}] \textbf{\code{data.split\_speakers}} reads
-    \code{speaker-info.txt} and, from a seeded generator, draws 12 dev and
-    12 eval speakers, half female and half male. Every other usable speaker
-    becomes a background speaker.
+        \code{speaker-info.txt} and, from a seeded generator, draws 12 dev and
+        12 eval speakers, half female and half male. Every other usable speaker
+        becomes a background speaker.
   \item[\nodenum{3}] \textbf{\code{SpeakerGroups}} holds the three
-    disjoint tuples of speaker IDs (saved as \code{speakers.csv}). The
-    background group feeds pretraining; dev and eval feed the conversations
-    of node~\nodenum{18}.
+        disjoint tuples of speaker IDs (saved as \code{speakers.csv}). The
+        background group feeds pretraining; dev and eval feed the conversations
+        of node~\nodenum{18}.
   \item[\nodenum{4}] \textbf{\code{features.extract\_files}} takes up to
-    100 utterances per background speaker (\code{data.list\_utterances}) and
-    computes, every \SI{10}{ms}, 13 MFCCs, the pitch, the zero-crossing rate
-    and the energy. It runs the same causal extractor as node~\nodenum{10},
-    in parallel, and caches each file as an \code{.npz}. The result is one
-    \code{FrameFeatures} per file.
+        100 utterances per background speaker (\code{data.list\_utterances}) and
+        computes, every \SI{10}{ms}, 13 MFCCs, the pitch, the zero-crossing rate
+        and the energy. It runs the same causal extractor as node~\nodenum{10},
+        in parallel, and caches each file as an \code{.npz}. The result is one
+        \code{FrameFeatures} per file.
   \item[\nodenum{5}] \textbf{\code{embedding.voiced\_frames}} keeps the
-    voiced frames of a file (pitch found and zero-crossing rate below 0.2)
-    and stacks their 13 MFCCs and pitch into rows of $D = 14$ features.
+        voiced frames of a file (pitch found and zero-crossing rate below 0.2)
+        and stacks their 13 MFCCs and pitch into rows of $D = 14$ features.
   \item[\nodenum{6}] \textbf{\code{tuple[VoicedFrames]}}: one entry per
-    background file, with the speaker ID, the $n \times 14$ feature matrix
-    and the frame index of every row. The speaker ID is what LDA learns from.
+        background file, with the speaker ID, the $n \times 14$ feature matrix
+        and the frame index of every row. The speaker ID is what LDA learns from.
   \item[\nodenum{7}] \textbf{\code{embedding.fit\_ubm},
-    \code{fit\_embedder}} fit the embedding function. A z-score normaliser
-    is fitted on all background frames. For method \code{ubm}, a 64-component
-    Gaussian mixture (the universal background model, UBM) is fitted on up to
-    200\,000 of them. Each file is then cut into half-overlapping windows of
-    length $W$, each window is summarised (mean and standard deviation, or a
-    UBM supervector), and for \code{lda} and \code{ubm} a linear discriminant
-    analysis is fitted on these summaries with the speaker IDs as classes.
+          \code{fit\_embedder}} fit the embedding function. A z-score normaliser
+        is fitted on all background frames. For method \code{ubm}, a 64-component
+        Gaussian mixture (the universal background model, UBM) is fitted on up to
+        200\,000 of them. Each file is then cut into half-overlapping windows of
+        length $W$, each window is summarised (mean and standard deviation, or a
+        UBM supervector), and for \code{lda} and \code{ubm} a linear discriminant
+        analysis is fitted on these summaries with the speaker IDs as classes.
   \item[\nodenum{8}] \textbf{\code{Embedder}} is the fitted
-    \code{EmbeddingModel}. It offers \code{normalise} (z-score with the
-    background statistics) and \code{embed} (a window of normalised frames
-    to a unit-length vector). It is fitted once per method and window length
-    and then only read.
+        \code{EmbeddingModel}. It offers \code{normalise} (z-score with the
+        background statistics) and \code{embed} (a window of normalised frames
+        to a unit-length vector). It is fitted once per method and window length
+        and then only read.
 \end{itemize}
 
 \paragraph{Streaming} (\cref{sec:features,sec:vad,sec:streaming,sec:diarization})
@@ -670,44 +670,44 @@ turns audio into a speaker timeline, step by step. The live demo
 
 \begin{itemize}[leftmargin=2.2em, labelsep=0.5em, itemsep=2pt]
   \item[\nodenum{9}] \textbf{Audio blocks}: mono samples at
-    \SI{16}{kHz}, in blocks of \SI{100}{ms} from the microphone or a replayed
-    file. The evaluation pushes a rendered conversation (node~\nodenum{18})
-    in one piece; the output does not depend on the block size.
+        \SI{16}{kHz}, in blocks of \SI{100}{ms} from the microphone or a replayed
+        file. The evaluation pushes a rendered conversation (node~\nodenum{18})
+        in one piece; the output does not depend on the block size.
   \item[\nodenum{10}] \textbf{\code{features.StreamingFeatures}} buffers
-    the audio and emits the frames whose \SI{32}{ms} look-ahead has arrived,
-    in chunks of 10 frames. The features are the same four as in
-    node~\nodenum{4}.
+        the audio and emits the frames whose \SI{32}{ms} look-ahead has arrived,
+        in chunks of 10 frames. The features are the same four as in
+        node~\nodenum{4}.
   \item[\nodenum{11}] \textbf{\code{FrameFeatures}}: per frame, the MFCC
-    vector ($n \times 13$), the pitch (NaN where unvoiced), the zero-crossing
-    rate and the energy.
+        vector ($n \times 13$), the pitch (NaN where unvoiced), the zero-crossing
+        rate and the energy.
   \item[\nodenum{12}] \textbf{\code{streaming.StepEmbedder}} does three
-    things. Its \code{vad.Vad} marks each frame as speech (energy at least
-    \SI{12}{dB} above a running noise floor) and as voiced. The voiced frames
-    are normalised with the \code{Embedder} of node~\nodenum{8}. Every 25
-    frames (\SI{0.25}{s}) it emits a step: speech if at least half of its
-    frames are speech, and in speech the embedding of the voiced frames of
-    the last $W$ seconds, provided there are at least 20 of them.
+        things. Its \code{vad.Vad} marks each frame as speech (energy at least
+        \SI{12}{dB} above a running noise floor) and as voiced. The voiced frames
+        are normalised with the \code{Embedder} of node~\nodenum{8}. Every 25
+        frames (\SI{0.25}{s}) it emits a step: speech if at least half of its
+        frames are speech, and in speech the embedding of the voiced frames of
+        the last $W$ seconds, provided there are at least 20 of them.
   \item[\nodenum{13}] \textbf{\code{list[Step]}}: each step has a start,
-    an end, a speech flag and an embedding, which is \code{None} in silence
-    or when the window holds too few voiced frames.
+        an end, a speech flag and an embedding, which is \code{None} in silence
+        or when the window holds too few voiced frames.
   \item[\nodenum{14}] \textbf{\code{diarization.OnlineClusterer}} compares
-    each embedding with the centroid of every speaker found so far (cosine
-    similarity). At or above the threshold~$\theta$, the step goes to the
-    most similar speaker, whose centroid absorbs it. Below it, the step keeps
-    the current speaker, and after two such steps in a row a new speaker is
-    opened. Silence gets no speaker. The offline variant,
-    \code{cluster\_offline}, re-clusters all embeddings of a session at its
-    end (agglomerative, average linkage) and may look ahead.
+        each embedding with the centroid of every speaker found so far (cosine
+        similarity). At or above the threshold~$\theta$, the step goes to the
+        most similar speaker, whose centroid absorbs it. Below it, the step keeps
+        the current speaker, and after two such steps in a row a new speaker is
+        opened. Silence gets no speaker. The offline variant,
+        \code{cluster\_offline}, re-clusters all embeddings of a session at its
+        end (agglomerative, average linkage) and may look ahead.
   \item[\nodenum{15}] \textbf{Labels}: one per step, the speaker index in
-    order of first appearance, or \code{None} in silence.
+        order of first appearance, or \code{None} in silence.
   \item[\nodenum{16}] \textbf{\code{diarization.to\_spans},
-    \code{speaker\_stats}} merge consecutive steps of one speaker into a
-    \code{Span} named ``Speaker~$k$'' (or the name typed after the session).
-    They then sum each speaker's talk time, share and turns; a turn ends when
-    someone else speaks, not at a pause.
+          \code{speaker\_stats}} merge consecutive steps of one speaker into a
+        \code{Span} named ``Speaker~$k$'' (or the name typed after the session).
+        They then sum each speaker's talk time, share and turns; a turn ends when
+        someone else speaks, not at a pause.
   \item[\nodenum{17}] \textbf{Spans and talk time} are what the live window
-    draws and what a session exports (\code{segments.csv},
-    \code{stats.csv}).
+        draws and what a session exports (\code{segments.csv},
+        \code{stats.csv}).
 \end{itemize}
 
 \paragraph{Evaluation} (\cref{sec:conversations,sec:evaluation,sec:experiment})
@@ -716,35 +716,35 @@ and picks the settings.
 
 \begin{itemize}[leftmargin=2.2em, labelsep=0.5em, itemsep=2pt]
   \item[\nodenum{18}] \textbf{\code{conversations.build\_conversations},
-    \code{render}} build 10 conversations each for the dev and the eval
-    speakers: 3 speakers, 16 turns of 1--3 utterances, a different speaker in
-    each new turn, and pauses of 0.1--\SI{0.8}{s}. No utterance is used
-    twice. \code{render} places the utterances on a silent track, which
-    enters the streaming path at node~\nodenum{9} (through
-    \code{stream\_conversations}, cached).
+          \code{render}} build 10 conversations each for the dev and the eval
+        speakers: 3 speakers, 16 turns of 1--3 utterances, a different speaker in
+        each new turn, and pauses of 0.1--\SI{0.8}{s}. No utterance is used
+        twice. \code{render} places the utterances on a silent track, which
+        enters the streaming path at node~\nodenum{9} (through
+        \code{stream\_conversations}, cached).
   \item[\nodenum{19}] \textbf{\code{Conversation}}: an ID, the duration and
-    the segments (utterance, start, end, turn). This layout is the ground
-    truth.
+        the segments (utterance, start, end, turn). This layout is the ground
+        truth.
   \item[\nodenum{20}] \textbf{\code{conversations.frame\_truth}} gives the
-    true speaker of every frame (one every \SI{10}{ms}, by the frame's centre), or an
-    empty string in a pause.
+        true speaker of every frame (one every \SI{10}{ms}, by the frame's centre), or an
+        empty string in a pause.
   \item[\nodenum{21}] \textbf{Thresholds tuned on dev.} For each method and
-    window length, the threshold of node~\nodenum{14} is tried at $\theta =
-    0, 0.05, \dots, 0.95$, and the value with the lowest DER on the dev
-    conversations is kept, separately for online and offline
-    (\code{experiment.run\_diarization}). The
-    setting with the lowest online dev DER is saved as \code{model.joblib}:
-    the feature and VAD configurations, the \code{Embedder} and the tuned
-    clustering configuration.
+        window length, the threshold of node~\nodenum{14} is tried at $\theta =
+          0, 0.05, \dots, 0.95$, and the value with the lowest DER on the dev
+        conversations is kept, separately for online and offline
+        (\code{experiment.run\_diarization}). The
+        setting with the lowest online dev DER is saved as \code{model.joblib}:
+        the feature and VAD configurations, the \code{Embedder} and the tuned
+        clustering configuration.
   \item[\nodenum{22}] \textbf{\code{evaluation.score\_diarization}}
-    spreads the step labels over their frames, maps each predicted speaker
-    one to one to the true speaker it overlaps most (Hungarian algorithm),
-    and counts missed, false-alarm and confused frames.
+        spreads the step labels over their frames, maps each predicted speaker
+        one to one to the true speaker it overlaps most (Hungarian algorithm),
+        and counts missed, false-alarm and confused frames.
   \item[\nodenum{23}] \textbf{\code{DiarizationScores}}: these frame
-    counts plus the true and predicted numbers of speakers. Summed over
-    conversations, they give the DER, $(\text{missed} + \text{false alarm} +
-    \text{confusion}) / \text{speech}$, reported per setting in
-    \code{dev.csv} and \code{eval.csv}.
+        counts plus the true and predicted numbers of speakers. Summed over
+        conversations, they give the DER, $(\text{missed} + \text{false alarm} +
+          \text{confusion}) / \text{speech}$, reported per setting in
+        \code{dev.csv} and \code{eval.csv}.
 \end{itemize}
 
 \subsection{Who owns what at run time}
@@ -760,22 +760,22 @@ fitted embedder and the tuned clustering configuration. It is what
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
     \node[data, text width=2.3cm, anchor=north west, align=left] (model) at (0, 0.9)
-      {DiarizerModel\\[2pt]\scriptsize features\\vad\\embedder\\clustering};
+    {DiarizerModel\\[2pt]\scriptsize features\\vad\\embedder\\clustering};
     \draw[stageline, rounded corners=2pt] (3.0, 1.2) rectangle (16.1, -2.9);
     \node[font=\footnotesize, anchor=north west] at (3.1, 1.15)
-      {\textbf{Diarizer}: \code{push(samples)}, \code{finish()}, \code{spans()};
-       keeps \code{steps}, \code{labels}};
+    {\textbf{Diarizer}: \code{push(samples)}, \code{finish()}, \code{spans()};
+      keeps \code{steps}, \code{labels}};
     \node[stage, text width=3.0cm, anchor=north west] (sf) at (3.2, 0.4)
-      {\textbf{StreamingFeatures}\\\scriptsize audio buffer,\\next frame index};
+    {\textbf{StreamingFeatures}\\\scriptsize audio buffer,\\next frame index};
     \draw[stageline, rounded corners=2pt, fill=white] (7.6, 0.4) rectangle (11.3, -2.6);
     \node[font=\footnotesize, anchor=north, align=center] (setitle) at (9.45, 0.38)
-      {\textbf{StepEmbedder}\\\scriptsize window rows, speech flags};
+    {\textbf{StepEmbedder}\\\scriptsize window rows, speech flags};
     \node[stage, text width=3.0cm, font=\scriptsize] (vad) at (9.45, -1.0)
-      {\textbf{Vad}: noise floor};
+    {\textbf{Vad}: noise floor};
     \node[fitted, text width=3.0cm, font=\scriptsize] (emb) at (9.45, -1.95)
-      {\textbf{Embedder} (shared)};
+    {\textbf{Embedder} (shared)};
     \node[stage, text width=3.4cm, anchor=north west] (oc) at (12.3, 0.4)
-      {\textbf{OnlineClusterer}\\\scriptsize centroid sums,\\pending embeddings};
+    {\textbf{OnlineClusterer}\\\scriptsize centroid sums,\\pending embeddings};
     \draw[flow] (sf.east |- 0, -0.15) -- node[lbl, above=1pt, fill=none] {frames} (7.6, -0.15);
     \draw[flow] (11.3, -0.15) -- node[lbl, above=1pt, fill=none] {steps} (oc.west |- 0, -0.15);
     \draw[flow, dashed] (model.south) |- (emb.west);
@@ -791,30 +791,30 @@ fitted embedder and the tuned clustering configuration. It is what
 
 \begin{description}[font=\normalfont\bfseries]
   \item[One streaming path.] The evaluation renders each conversation to
-    audio and pushes it through the same \code{StreamingFeatures} and
-    \code{StepEmbedder} classes the live demo uses. The reported online
-    numbers are therefore what the demo does. Even the background files used
-    for pretraining are processed by the streaming extractor, because the
-    pitch tracker behaves slightly differently on short chunks than on whole
-    files, and training and use should see the same features.
+        audio and pushes it through the same \code{StreamingFeatures} and
+        \code{StepEmbedder} classes the live demo uses. The reported online
+        numbers are therefore what the demo does. Even the background files used
+        for pretraining are processed by the streaming extractor, because the
+        pitch tracker behaves slightly differently on short chunks than on whole
+        files, and training and use should see the same features.
   \item[Independent of the block size.] All streaming stages work on a fixed
-    global grid (frames every \SI{10}{ms}, feature chunks of 10 frames, steps
-    of 25 frames). A file pushed in one piece and the same file pushed in
-    \SI{100}{ms} blocks give identical output. This is why the evaluation may
-    process whole files at once and still speak for the live demo.
+        global grid (frames every \SI{10}{ms}, feature chunks of 10 frames, steps
+        of 25 frames). A file pushed in one piece and the same file pushed in
+        \SI{100}{ms} blocks give identical output. This is why the evaluation may
+        process whole files at once and still speak for the live demo.
   \item[Open-set hygiene.] Background, dev and eval speakers are disjoint.
-    Everything that learns from data (normaliser, UBM, LDA) sees only
-    background speakers. Thresholds and window lengths are chosen on dev
-    conversations; eval conversations are scored once with the chosen
-    values.
+        Everything that learns from data (normaliser, UBM, LDA) sees only
+        background speakers. Thresholds and window lengths are chosen on dev
+        conversations; eval conversations are scored once with the chosen
+        values.
   \item[Reproducibility.] Every random choice draws from a NumPy generator
-    seeded from a configuration field.
+        seeded from a configuration field.
   \item[Parallelism and caching.] The expensive part is the pitch tracker.
-    Per-file work runs in parallel with joblib, and features are cached as
-    \code{.npz} files whose names hash the configuration.
+        Per-file work runs in parallel with joblib, and features are cached as
+        \code{.npz} files whose names hash the configuration.
   \item[Configuration fields only for what is worth exploring.] Everything
-    else is a library default or a named module constant
-    (\code{CHUNK\_FRAMES}, \code{MIN\_WINDOW\_FRAMES}, \dots).
+        else is a library default or a named module constant
+        (\code{CHUNK\_FRAMES}, \code{MIN\_WINDOW\_FRAMES}, \dots).
 \end{description}
 
 % ===========================================================================
@@ -873,11 +873,11 @@ records.
 
 \begin{description}[font=\normalfont\bfseries]
   \item[dev] (12 speakers) appear only in the synthetic conversations used
-    to tune thresholds and window lengths;
+        to tune thresholds and window lengths;
   \item[eval] (12 speakers) appear only in the synthetic conversations whose
-    scores are reported;
+        scores are reported;
   \item[background] (all remaining, 84) are used only to fit the parts of
-    the system that learn from data.
+        the system that learn from data.
 \end{description}
 
 Dev is drawn first, then eval from the speakers that are left, so the groups
@@ -968,7 +968,7 @@ $w[m]$, and frames start every $H = 160$ samples (\SI{10}{ms}). The framing
 is \emph{centred}, as librosa does it: the signal is padded with $N/2$ zeros
 on both sides, so frame $t$ is centred at sample $tH$, i.e.\ at time
 $t \cdot \SI{10}{ms}$, and a signal of $L$ samples has $1 + \lfloor L/H
-\rfloor$ frames (\cref{fig:framing}). The MathWorks example uses
+  \rfloor$ frames (\cref{fig:framing}). The MathWorks example uses
 \SI{48}{kHz} and a \SI{5}{ms} hop; speech carries little speaker information
 above \SI{8}{kHz}, and fewer frames make streaming cheaper.
 
@@ -977,30 +977,30 @@ above \SI{8}{kHz}, and fewer frames make streaming cheaper.
   \begin{tikzpicture}[x=0.13cm, y=1cm]
     % Two panels, one time axis: pitch windows (top), Hamming windows (bottom).
     \foreach \base/\labels in {0/1, 1.45/0} {
-      \draw[stageline] (-6, \base) -- (86, \base);
-      \foreach \x in {0, 10, ..., 80} {
-        \draw[black!12] (\x, \base) -- (\x, \base + 1.05);
-        \draw (\x, \base + 0.05) -- (\x, \base - 0.05);
+        \draw[stageline] (-6, \base) -- (86, \base);
+        \foreach \x in {0, 10, ..., 80} {
+            \draw[black!12] (\x, \base) -- (\x, \base + 1.05);
+            \draw (\x, \base + 0.05) -- (\x, \base - 0.05);
+          }
       }
-    }
     \foreach \x in {0, 10, ..., 80}
-      \node[below, font=\tiny] at (\x, -0.05) {\x};
+    \node[below, font=\tiny] at (\x, -0.05) {\x};
     \node[font=\scriptsize] at (40, -0.5) {time (ms)};
     \node[left, align=right, font=\scriptsize] at (-6, 0.45)
-      {MFCC, ZCR, energy\\Hamming, \SI{30}{ms}\\480 samples};
+    {MFCC, ZCR, energy\\Hamming, \SI{30}{ms}\\480 samples};
     \node[left, align=right, font=\scriptsize] at (-6, 1.9)
-      {pitch (pYIN)\\rectangular, \SI{64}{ms}\\1024 samples};
+    {pitch (pYIN)\\rectangular, \SI{64}{ms}\\1024 samples};
     \foreach \c/\col [count=\i] in {30/spkA, 40/spkB, 50/spkC} {
-      \draw[\col, thick, domain=\c-15:\c+15, samples=60]
+        \draw[\col, thick, domain=\c-15:\c+15, samples=60]
         plot (\x, {0.9*(0.54 - 0.46*cos(360*(\x-\c+15)/30))});
-      \draw[\col, thick, fill=\col, fill opacity=0.08]
+        \draw[\col, thick, fill=\col, fill opacity=0.08]
         (\c-32, 1.45) -- (\c-32, 2.41 - 0.06*\i) -- (\c+32, 2.41 - 0.06*\i)
         -- (\c+32, 1.45);
-      \draw[\col, dashed] (\c, 0) -- (\c, 2.55);
-      \node[font=\tiny, \col] at (\c, 2.7) {frame \i};
-    }
+        \draw[\col, dashed] (\c, 0) -- (\c, 2.55);
+        \node[font=\tiny, \col] at (\c, 2.7) {frame \i};
+      }
     \draw[<->, thin] (30, -0.95) -- (40, -0.95) node[right, font=\scriptsize]
-      {hop \SI{10}{ms} = 160 samples, the same for both};
+    {hop \SI{10}{ms} = 160 samples, the same for both};
   \end{tikzpicture}
   \caption{The frame grid at \SI{16}{kHz}, with frame $t$ centred at
     $t \cdot \SI{10}{ms}$. Bottom: consecutive \SI{30}{ms} Hamming windows
@@ -1054,7 +1054,7 @@ coefficients describe ever finer ripples of the envelope.
 
 \code{librosa.feature.mfcc} is called with \code{top\_db=None}. By default
 librosa clips the decibel values to \SI{80}{dB} below the \emph{loudest
-frame of the input}; in a stream the input is a short chunk, so the clipping
+  frame of the input}; in a stream the input is a short chunk, so the clipping
 level would change from chunk to chunk. Without clipping, each frame's
 coefficients depend only on that frame, as in MATLAB's \code{mfcc}. The
 values still differ numerically from MATLAB's (different filterbank
@@ -1095,18 +1095,18 @@ with three rules (\cref{fig:chunks}):
 
 \begin{enumerate}
   \item \textbf{Fixed chunks on a global grid.} Frames are emitted in chunks
-    of \code{CHUNK\_FRAMES} $= 10$ frames: frames 0--9, then 10--19, and so
-    on, regardless of block boundaries.
+        of \code{CHUNK\_FRAMES} $= 10$ frames: frames 0--9, then 10--19, and so
+        on, regardless of block boundaries.
   \item \textbf{Look-ahead.} A chunk $[f, f+10)$ is emitted once the audio
-    its last frame's longest window needs has arrived, i.e.\ when more than
-    $(f+9)H + 512$ samples have been received. 512 samples (\SI{32}{ms}) is
-    half the pitch window; it is the only look-ahead in the online system.
+        its last frame's longest window needs has arrived, i.e.\ when more than
+        $(f+9)H + 512$ samples have been received. 512 samples (\SI{32}{ms}) is
+        half the pitch window; it is the only look-ahead in the online system.
   \item \textbf{Left context.} The chunk's features are computed by calling
-    \code{extract\_features} on the audio from \code{LEFT\_CONTEXT\_S} $=
-    \SI{0.25}{s}$ before the chunk up to the end of the look-ahead. The
-    context frames are computed and thrown away; they give pYIN's Viterbi
-    pass some history and make sure every window of the chunk's frames lies
-    inside real audio.
+        \code{extract\_features} on the audio from \code{LEFT\_CONTEXT\_S} $=
+          \SI{0.25}{s}$ before the chunk up to the end of the look-ahead. The
+        context frames are computed and thrown away; they give pYIN's Viterbi
+        pass some history and make sure every window of the chunk's frames lies
+        inside real audio.
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -1223,11 +1223,11 @@ its zero-crossing rate is below 0.2, and uses only those frames. That one
 rule answers two different questions, which this code separates:
 
 \begin{align*}
-  \text{speech}_t &= \bigl[\,10 \log_{10} E_t > F_t + \text{margin}\,\bigr]
-    && \text{is anyone speaking? (decides the timeline)}\\
-  \text{voiced}_t &= \bigl[\,Z_t < 0.2\,\bigr] \wedge
-    \bigl[\,f_{0,t} \text{ is not NaN}\,\bigr]
-    && \text{which frames describe the voice? (embedded)}
+  \text{speech}_t & = \bigl[\,10 \log_{10} E_t > F_t + \text{margin}\,\bigr]
+                  &                                                          & \text{is anyone speaking? (decides the timeline)}  \\
+  \text{voiced}_t & = \bigl[\,Z_t < 0.2\,\bigr] \wedge
+  \bigl[\,f_{0,t} \text{ is not NaN}\,\bigr]
+                  &                                                          & \text{which frames describe the voice? (embedded)}
 \end{align*}
 
 The split was a lesson from the first version, which treated only voiced
@@ -1245,12 +1245,12 @@ therefore relative to a running estimate of the background noise:
 
 \begin{enumerate}
   \item The frame level in decibels is $10\log_{10}(E_t + 10^{-30})$,
-    clamped at \code{SILENCE\_DB} $= \SI{-120}{dB}$ so that the digital
-    silence of the synthetic conversations does not produce $-\infty$.
+        clamped at \code{SILENCE\_DB} $= \SI{-120}{dB}$ so that the digital
+        silence of the synthetic conversations does not produce $-\infty$.
   \item The noise floor $F_t$ is the 5\,\% quantile of the levels of the last
-    \SI{20}{s} (2000 frames, a \code{deque} with a maximum length). In any
-    stretch of conversation, at least 5\,\% of the frames are pauses, so a
-    low quantile tracks the pause level.
+        \SI{20}{s} (2000 frames, a \code{deque} with a maximum length). In any
+        stretch of conversation, at least 5\,\% of the frames are pauses, so a
+        low quantile tracks the pause level.
   \item A frame is speech if its level exceeds $F_t + \SI{12}{dB}$.
 \end{enumerate}
 
@@ -1339,14 +1339,14 @@ whether pretraining is needed and how much it buys.
   \begin{tikzpicture}[x=1cm, y=1cm]
     \node[data] (win) at (0, 0) {window\\$(n, 14)$};
     \foreach \y/\m in {1.3/stats, 0/lda, -1.3/ubm}
-      \node[font=\scriptsize\ttfamily, anchor=south] at (1.6, \y) {\m};
+    \node[font=\scriptsize\ttfamily, anchor=south] at (1.6, \y) {\m};
     \node[stage, text width=2.1cm] (s1) at (3.3, 1.3) {mean, std (28)};
     \node[stage, text width=2.1cm] (s2) at (3.3, 0) {mean, std (28)};
     \node[stage, text width=2.1cm] (s3) at (3.3, -1.3) {UBM supervector (896)};
     \foreach \i in {1, 2, 3} {
-      \node[stage] (c\i) at (6.0, {1.3 - 1.3*(\i-1)}) {$-\,\bar{\vect{s}}$};
-      \draw[flow] (s\i) -- (c\i);
-    }
+        \node[stage] (c\i) at (6.0, {1.3 - 1.3*(\i-1)}) {$-\,\bar{\vect{s}}$};
+        \draw[flow] (s\i) -- (c\i);
+      }
     \node[fitted] (l2) at (7.7, 0) {LDA};
     \node[fitted] (l3) at (7.7, -1.3) {LDA};
     \node[stage] (unit) at (9.9, 0) {$\vect{v}/\lVert\vect{v}\rVert$};
@@ -1369,14 +1369,82 @@ whether pretraining is needed and how much it buys.
 
 \subsection{Normalisation and training windows}
 
-The 14 features have very different scales (MFCCs of order 10, pitch of
-order 100\,Hz). A \code{StandardScaler} fitted on all voiced background
-frames z-scores every feature: $\tilde{\vect{x}} = (\vect{x} -
-\vect{\mu})/\vect{\sigma}$, with mean and standard deviation per feature.
-The same transformation, with the background statistics, is applied to
-every frame at run time (\code{normalise}).
+\paragraph{Why normalise.} The 14 features come in very different units
+and ranges. On the voiced background frames of the default run, the zeroth
+MFCC (overall log energy) has mean $-247$ and standard deviation 96, the
+higher MFCCs have standard deviations between 5 and 26, and pitch has mean
+\SI{168}{Hz} and standard deviation \SI{89}{Hz}. Everything downstream
+compares vectors: window statistics are compared by angle, the UBM measures
+how far a frame lies from each Gaussian, LDA looks for directions in which
+speakers differ. Without rescaling, the features with the largest numbers
+(energy and pitch) would dominate these comparisons only because of their
+units, and a difference of one unit in the twelfth MFCC would count as much
+as a difference of \SI{1}{Hz} in pitch.
 
-For training, every background file is cut into windows the way the stream
+\paragraph{What z-scoring is.} Z-scoring (also called standardising)
+rescales each feature on its own so that, over a reference set of frames,
+it has mean 0 and standard deviation 1. With $\mu_d$ and $\sigma_d$ the
+mean and standard deviation of feature $d$ over the reference set, a value
+$x_d$ becomes
+\[
+  \tilde{x}_d = \frac{x_d - \mu_d}{\sigma_d},
+  \qquad\text{or for the whole row}\qquad
+  \tilde{\vect{x}} = (\vect{x} - \vect{\mu}) / \vect{\sigma}
+  \quad\text{(element-wise)}.
+\]
+The result counts how many standard deviations the value lies above
+(positive) or below (negative) the reference average. After z-scoring, one unit means ``one
+typical spread'' for every feature, so all 14 start on an equal footing.
+Z-scoring is linear and shifts and scales each feature separately, so it
+does not change what is in the data, only its units.
+
+\paragraph{Where $\vect{\mu}$ and $\vect{\sigma}$ come from.} The reference
+set is all voiced frames of all background files (about 1.3 million frames
+from 84 speakers in the default run). \code{EmbeddingModel.fit} calls
+scikit-learn's \code{StandardScaler().fit} on them, which computes the 14
+means and 14 standard deviations and stores them as \code{scaler.mean\_} and
+\code{scaler.scale\_}. These 28 numbers are learned parameters of the model,
+like the LDA projection: they are computed once, during pretraining, saved
+in \code{model.joblib}, and never change afterwards. (\code{fit\_ubm} fits
+its own \code{StandardScaler} on the same frames, so it gets the same
+values.)
+
+\paragraph{The same values at run time.} Every frame that is later embedded
+is normalised with these stored values, by \code{normalise}, which is
+\code{scaler.transform}: the frames of the background training windows
+below, and the frames of every dev and eval conversation and of the
+microphone or replayed stream in \code{live} (\code{StepEmbedder} calls it
+on each block, \cref{sec:streaming}). The scaler is \emph{not} refitted on
+the audio being diarised: no mean or standard deviation is computed from the
+incoming conversation. There are three reasons:
+\begin{itemize}
+  \item \emph{The later stages expect it.} The UBM, the centre
+        $\bar{\vect{s}}$ and the LDA projection were all fitted on frames
+        normalised with the background statistics. They only make sense on
+        input in the same units: an LDA direction that learned ``pitch one
+        standard deviation above the background average'' must receive
+        exactly that.
+  \item \emph{Causality.} In a stream, the statistics of the session are
+        unknown until it ends. The background statistics are known before the
+        first frame arrives.
+  \item \emph{The same voice looks the same everywhere.} Statistics of the
+        session would depend on who happens to be in it and, early on, on a few
+        seconds of speech. In a conversation of three women, the session's mean
+        pitch would be high, and z-scoring with it would put an average female
+        pitch near zero, where an average male pitch lands in an all-male
+        session. With fixed background statistics, a given voice gets the same
+        normalised features in every session, from the first frame on.
+\end{itemize}
+Using the training set's statistics on test data is the usual practice in
+machine learning (fit on training data, only transform the rest), and it
+also keeps dev and eval speakers out of everything the model learns. As a
+consequence, the conversation frames have mean 0 and standard deviation 1
+only approximately, to the extent that their speakers and channel resemble
+the background. The only adaptation to a session is the optional channel
+normalisation of \cref{sec:cmn}, which shifts frames by the session's
+running mean on top of the z-score; it is off by default.
+
+\paragraph{Training windows.} For training, every background file is cut into windows the way the stream
 will see them: windows of $W$ seconds of \emph{time} ($W/\text{hop}$ frames),
 starting every half window, each holding the voiced frames that fall into
 it. A window with fewer than \code{MIN\_WINDOW\_FRAMES} $= 20$ voiced frames
@@ -1401,76 +1469,454 @@ average voice), so all pairs look similar. No speaker label is used, so
 this method shows what is possible without speaker-discriminative
 pretraining.
 
+Its weakness is that all 28 numbers count equally in the cosine, although
+they are not equally useful. Some of them change a lot from one window of
+the same speaker to the next, depending on which sounds the window happens
+to contain, and these drown out the ones that identify the voice. The two
+other methods learn from the background speakers which directions to trust.
+
 \subsection{\code{lda}: statistics projected by linear discriminant analysis}
+\label{sec:lda}
 
-Linear discriminant analysis (LDA) finds the linear projection that
-maximises the ratio of the variance \emph{between} class means to the
-variance \emph{within} classes. With the speaker as the class, it keeps the
-directions in which different voices differ and discards those in which one
-voice varies from window to window. It is fitted with scikit-learn's
+\paragraph{The idea.} Each background training window gives a vector
+$\vect{s} \in \mathbb{R}^M$ ($M = 28$ for statistics), labelled with its
+speaker. The windows of one speaker do not all give the same vector, because
+each window contains different words; they form a \emph{cloud} of points.
+\Cref{fig:lda} sketches three such clouds in two dimensions. Along the
+horizontal direction the vectors vary a lot, but mostly \emph{within} each
+speaker, so knowing only that coordinate, the three speakers overlap. Along
+the vertical direction the vectors vary less, but almost only
+\emph{between} speakers, so that coordinate alone tells them apart. Linear
+discriminant analysis (LDA), due to Fisher~\cite{fisher1936lda}, finds such
+directions automatically from labelled data. It looks for directions in
+which the speaker means lie far apart \emph{compared with} the spread of each
+speaker's own windows, and keeps only those coordinates.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm]
+    \foreach \c/\x/\y/\n in {spkA/0/0/A, spkB/0.5/1.0/B, spkC/-0.4/2.0/C} {
+        \fill[\c!20] (\x, \y) ellipse [x radius=1.7, y radius=0.3];
+        \draw[\c, thick] (\x, \y) ellipse [x radius=1.7, y radius=0.3];
+        \fill[\c] (\x, \y) circle (1.6pt);
+        \node[font=\scriptsize, text=\c, anchor=west] at (\x + 1.72, \y)
+        {speaker \n};
+      }
+    % projection onto the horizontal direction
+    \draw[->, stageline] (-2.5, -0.75) -- (3.1, -0.75)
+    node[right, font=\scriptsize, text=black] {direction 1};
+    \draw[spkA, line width=2.4pt] (-1.7, -0.92) -- (1.7, -0.92);
+    \draw[spkB, line width=2.4pt] (-1.2, -1.07) -- (2.2, -1.07);
+    \draw[spkC, line width=2.4pt] (-2.1, -1.22) -- (1.3, -1.22);
+    \node[font=\scriptsize, align=center] at (0.05, -1.6)
+    {projected on direction 1: the speakers overlap};
+    % projection onto the vertical direction
+    \draw[->, stageline] (4.2, -0.5) -- (4.2, 2.7)
+    node[above, font=\scriptsize, text=black] {direction 2};
+    \draw[spkA, line width=2.4pt] (4.38, -0.3) -- (4.38, 0.3);
+    \draw[spkB, line width=2.4pt] (4.38, 0.7) -- (4.38, 1.3);
+    \draw[spkC, line width=2.4pt] (4.38, 1.7) -- (4.38, 2.3);
+    \node[font=\scriptsize, align=left, anchor=west] at (4.6, 1.0)
+    {projected on direction 2:\\the speakers are\\separated};
+  \end{tikzpicture}
+  \caption{The idea of LDA, sketched in two dimensions. Each ellipse holds
+    the training windows of one speaker, and the dot is their mean. The
+    coloured bars show where each speaker's windows land when projected on a
+    direction. Direction~1 has the most variance overall, but the variance
+    lies within the speakers (what is said), so the bars overlap. On
+    direction~2 the within-speaker spread is small compared with the
+    distances between the means, so Fisher's ratio $J$ is large and the bars
+    are separated. In real data these directions are not aligned with the
+    feature axes, and LDA finds them by solving an eigenvalue problem.}
+  \label{fig:lda}
+\end{figure}
+
+\paragraph{Two covariance matrices.} Say speaker $c$ (one of $C = 84$) has
+$N_c$ of the $N$ training windows, with mean $\vect{m}_c$ and covariance
+matrix $\Sigma_c$, and $\vect{m}$ is the mean of all windows. Two matrices
+summarise the picture of \cref{fig:lda}:
+\[
+  \Sigma_W = \sum_{c=1}^{C} \frac{N_c}{N}\, \Sigma_c,
+  \qquad
+  \Sigma_B = \sum_{c=1}^{C} \frac{N_c}{N}\,
+  (\vect{m}_c - \vect{m})(\vect{m}_c - \vect{m})^\top .
+\]
+The \emph{within-speaker} covariance $\Sigma_W$ is the average shape of one
+speaker's cloud. The \emph{between-speaker} covariance $\Sigma_B$ is the
+covariance of the speaker means, that is, how the clouds lie relative to
+each other. Together they add up to the covariance of all windows. To read a
+covariance matrix in one direction, use a unit vector $\vect{a}$: the number
+$\vect{a}^\top \Sigma\, \vect{a}$ is the variance of the projected values
+$\vect{a}^\top \vect{s}$. So $\vect{a}^\top \Sigma_W \vect{a}$ says how much
+one speaker's windows scatter along $\vect{a}$, and
+$\vect{a}^\top \Sigma_B \vect{a}$ how far apart the speakers lie along it.
+
+\paragraph{The best direction.} Fisher's criterion is the ratio of the two,
+\[
+  J(\vect{a})
+  = \frac{\vect{a}^\top \Sigma_B\, \vect{a}}{\vect{a}^\top \Sigma_W\, \vect{a}}
+  = \frac{\text{spread of the speaker means along } \vect{a}}
+  {\text{spread of one speaker's windows along } \vect{a}} .
+\]
+It is a signal-to-noise ratio, where the speaker is the signal and the words
+are the noise. Scaling $\vect{a}$ does not change $J$, only its direction
+matters. At a maximum the gradient of $J$ vanishes. With the quotient rule,
+$\nabla J = 2\bigl(\Sigma_B \vect{a} \cdot
+  \vect{a}^\top\Sigma_W\vect{a} - \Sigma_W\vect{a} \cdot
+  \vect{a}^\top\Sigma_B\vect{a}\bigr) / (\vect{a}^\top\Sigma_W\vect{a})^2 =
+\vect{0}$, which rearranges to
+\[
+  \Sigma_B\, \vect{a} = \lambda\, \Sigma_W\, \vect{a},
+  \qquad \lambda = J(\vect{a}).
+\]
+This is a \emph{generalised eigenvalue problem}. When $\Sigma_W$ is
+invertible, it is the ordinary eigenvalue problem of
+$\Sigma_W^{-1}\Sigma_B$. Each eigenvector $\vect{a}$ is a direction in which
+$J$ is stationary, and its eigenvalue $\lambda$ is the ratio $J$ reached
+along it. The best direction is the eigenvector with the largest
+eigenvalue.
+
+\paragraph{More than one direction.} One number per window is not enough to
+tell 84 speakers apart. Sorting the eigenvectors by decreasing eigenvalue,
+$\lambda_1 \ge \lambda_2 \ge \dots$, gives a whole set of directions. The
+second is the best direction among those whose coordinate is uncorrelated
+with the first within speakers ($\vect{a}_1^\top \Sigma_W \vect{a}_2 = 0$),
+and so on. Stacked as the columns of a matrix $A$, the directions define the
+LDA projection $\vect{y} = A^\top \vect{s}$. How many of them are useful?
+$\Sigma_B$ is built from the $C$ offsets $\vect{m}_c - \vect{m}$, and their
+weighted sum is zero, so they span at most $C - 1$ dimensions. (Two
+speaker means define a line, three a plane.) In every other direction the
+speaker means do not differ at all, and $\lambda = 0$. The output therefore
+has at most $\min(C - 1, M)$ dimensions: $\min(83, 28) = 28$ for statistics
+and $\min(83, 896) = 83$ for supervectors. For supervectors, LDA also
+compresses, from 896 numbers to 83.
+
+\paragraph{What the projected space looks like.} scikit-learn scales the
+eigenvectors so that $A^\top \Sigma_W A = I$. After the projection, the
+within-speaker scatter is therefore the same in every direction (variance 1)
+and uncorrelated between directions. Whatever its original shape, the
+variation caused by the words has become a round cloud of about unit radius
+(this is called \emph{whitening}). The speaker means, meanwhile, have
+variance $\lambda_j$ along direction $j$ ($A^\top \Sigma_B A =
+  \operatorname{diag}(\lambda_j)$). All directions are kept and none is
+weighted: the strong ones dominate the cosine similarity by themselves,
+because along them the speakers lie far apart while the noise is no larger
+than anywhere else. As with i-vectors~\cite{dehak2011ivector}, the
+projected vectors are compared by cosine similarity.
+
+\paragraph{Shrinkage.} $\Sigma_W$ is estimated from the training windows,
+and the estimate gets unreliable when the vectors are long. Each background
+speaker has only a few hundred training windows, fewer than the 896
+dimensions of a supervector, so that speaker's sample covariance is singular:
+in some directions it shows no variation at all, only because there are too
+few windows to reveal it. Since $\Sigma_W$ sits in the denominator of $J$,
+LDA would favour exactly these directions, where a speaker's windows only
+\emph{seem} not to vary. The option \code{shrinkage="auto"} of
 \code{LinearDiscriminantAnalysis(solver="eigen",
-shrinkage="auto")}~\cite{pedregosa2011sklearn} on the centred statistics of
-all background training windows, labelled with their speakers. The
-\code{"auto"} shrinkage (Ledoit--Wolf~\cite{ledoit2004shrinkage}) blends the
-within-class covariance estimate with a scaled identity, which keeps it well
-conditioned when the vectors are long relative to the data (as for the
-supervectors below). The output has at most $\min(\#\text{speakers} - 1,
-\text{input dimension})$ dimensions: 28 for statistics, 83 for supervectors.
-As with i-vectors~\cite{dehak2011ivector}, the projected vectors are
-compared by cosine similarity.
+  shrinkage="auto")}~\cite{pedregosa2011sklearn} therefore replaces each
+speaker's sample covariance $S$ by
+\[
+  \hat{\Sigma} = (1 - \rho)\, S + \rho\, \operatorname{diag}(S),
+  \qquad 0 \le \rho \le 1 .
+\]
+This keeps every variance (the diagonal) and shrinks the correlations (the
+off-diagonal entries) towards zero. The blend has no zero eigenvalues any
+more, so it is invertible and well conditioned. The weight $\rho$ comes from
+the data, by the Ledoit--Wolf formula~\cite{ledoit2004shrinkage}, which
+estimates the $\rho$ that makes $\hat{\Sigma}$ closest to the true
+covariance on average. $\rho$ comes out large when there are few windows per
+dimension and small otherwise. (scikit-learn computes the shrunk matrix on
+standardised features and then scales it back, which is why the target is
+$\operatorname{diag}(S)$ rather than a multiple of the identity.)
 
-One implementation detail: scikit-learn's eigen solver does not subtract the
-data mean in \code{transform} (only the SVD solver does). That is why the
-code centres the vectors by $\bar{\vect{s}}$ itself, before fitting and
-before every transform; without it, every pair of windows had a cosine of
-about 0.7.
+\paragraph{Centring.} One implementation detail: scikit-learn's eigen solver
+does not subtract the data mean in \code{transform} (only the SVD solver
+does). That is why the code centres the vectors by $\bar{\vect{s}}$ itself,
+before fitting and before every transform. Without it, every pair of
+windows had a cosine of about 0.7.
 
 \subsection{\code{ubm}: MAP-adapted GMM supervectors}
+\label{sec:ubm}
 
-The mean and standard deviation describe a window's frames by a single
-Gaussian. A richer description is how the window's frames populate the
-different sounds of speech. This is the classic GMM--UBM approach of speaker
-verification~\cite{reynolds2000adapted}.
+The \code{stats} vector describes a window by one mean and one standard
+deviation per feature. A window, however, holds a mix of very different
+sounds (vowels, nasals, voiced consonants), and one average blurs them: two
+voices with the same average spectrum may still pronounce each sound
+differently. The \code{ubm} method instead describes \emph{how the voice
+  realises each class of sounds}. It needs four ideas, each building on the
+one before. A Gaussian mixture model (GMM) describes the sounds of speech,
+the EM algorithm fits it, a universal background model (UBM) is a GMM of
+everyone's speech, and MAP adaptation shifts the UBM towards the few frames
+of one window. Together they form the classic GMM--UBM approach of speaker
+verification~\cite{reynolds2000adapted}, illustrated in \cref{fig:gmm}.
+Bishop's textbook~\cite{bishop2006prml} covers all of this background (Fisher's
+discriminant in Section~4.1, MAP estimation of a Gaussian mean in
+Section~2.3.6, GMMs and EM in Chapter~9).
 
-\paragraph{Universal background model.} \code{fit\_ubm} fits a Gaussian
-mixture model with $K = 64$ diagonal-covariance components (weights $w_k$,
-means $\vect{\mu}_k$, variances $\vect{\sigma}_k^2$) to the normalised voiced
-frames of all background speakers, a random subset of at most
-\code{UBM\_MAX\_FRAMES} $= \num{200000}$ frames
-(\code{sklearn.mixture.GaussianMixture}). The components roughly correspond
-to classes of speech sounds, pooled over all speakers.
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[x=0.72cm, y=1cm]
+    \draw[->, stageline] (-3.6, 0) -- (4.3, 0)
+    node[below left, font=\scriptsize, text=black] {feature};
+    \draw[black!70, very thick, domain=-3.5:4.1, samples=200, smooth, variable=\t]
+    plot (\t, {1.4362*exp(-(\t+1.8)*(\t+1.8)/0.5)
+        + 1.7098*exp(-(\t-0.3)*(\t-0.3)/0.98)
+        + 1.0639*exp(-(\t-2.3)*(\t-2.3)/0.405)});
+    \foreach \lo/\hi/\w/\m/\s/\c in {
+        -3.3/-0.3/0.3/-1.8/0.5/spkA,
+        -1.8/2.4/0.5/0.3/0.7/spkB,
+        0.95/3.65/0.2/2.3/0.45/spkC} {
+        \draw[\c, thick, dashed, domain=\lo:\hi, samples=60, smooth, variable=\t]
+        plot (\t, {6*\w/(\s*2.5066)*exp(-(\t-(\m))*(\t-(\m))/(2*\s*\s))});
+      }
+    \foreach \m/\k in {-1.8/1, 0.3/2, 2.3/3}
+    \draw[stageline] (\m, 0.06) -- (\m, -0.06)
+    node[below, font=\scriptsize, text=black] {$\mu_\k$};
+    \node[font=\scriptsize, anchor=west] at (1.3, 1.65) {$p(x)$};
+    \node[font=\small] at (0.3, -0.95) {(a) a GMM in one dimension};
+  \end{tikzpicture}%
+  \hspace{1.2cm}%
+  \begin{tikzpicture}[x=1.05cm, y=1.05cm]
+    % UBM components: diagonal covariances give axis-aligned ellipses
+    \foreach \x/\y/\rx/\ry in {0/0/0.7/0.45, 2.2/0.4/0.5/0.7,
+        0.8/1.9/0.8/0.4, 2.6/2.1/0.45/0.45} {
+        \fill[black!6] (\x, \y) ellipse [x radius=\rx, y radius=\ry];
+        \draw[black!45] (\x, \y) ellipse [x radius=\rx, y radius=\ry];
+        \fill[black] (\x, \y) circle (1.4pt);
+      }
+    % the window's frames
+    \foreach \x/\y in {0.55/0.15, 0.95/0.25, 0.7/0.55, 0.85/0.5, 0.6/0.4,
+        1.0/0.45, 0.75/0.15, 0.5/0.35, 0.9/0.3, 0.7/0.35, 2.45/0.85,
+        2.65/0.95}
+    \fill[spkD!75] (\x, \y) circle (1.1pt);
+    % adapted means
+    \draw[->, very thick, spkD] (0, 0) -- (0.45, 0.21);
+    \draw[->, very thick, spkD] (2.2, 0.4) -- (2.26, 0.48);
+    \node[font=\scriptsize, align=center] at (0, -0.72)
+    {$n_1 \approx 24$, $\alpha_1 = 0.6$};
+    \node[font=\scriptsize, align=left, anchor=west] at (2.75, 0.3)
+    {$n_2 \approx 3$\\$\alpha_2 = 0.16$};
+    \node[font=\scriptsize] at (0.8, 2.52) {$n_3 \approx 0$};
+    \node[font=\scriptsize] at (2.6, 2.77) {$n_4 \approx 0$};
+    \node[font=\small] at (1.2, -1.25) {(b) MAP adaptation in two dimensions};
+  \end{tikzpicture}
+  \caption{(a)~A GMM with three components in one feature. Each dashed curve
+    is one weighted Gaussian $w_k\,\mathcal{N}(x \mid \mu_k, \sigma_k^2)$, and
+    the solid curve, their sum, is the density $p(x)$. The UBM does the same
+    with 64 components in 14 dimensions. (b)~MAP adaptation, sketched with four
+    UBM components (grey ellipses at one standard deviation, axis-aligned
+    because the covariances are diagonal) in two dimensions. A window's frames
+    (orange dots, not all drawn) fall mostly to component~1, whose mean moves
+    60\,\% of the way to the frames' mean. Component~2 gets about three frames
+    and moves only a little, and components 3 and 4 see no frames and stay at
+    the UBM. The arrows, scaled and stacked, form the supervector.}
+  \label{fig:gmm}
+\end{figure}
 
-\paragraph{MAP adaptation.} For a window with frames $\tilde{\vect{x}}_t$,
-the UBM means are moved towards the window's data in proportion to how much
-data each component received:
+\paragraph{Frames as random draws.} The \code{ubm} method treats speech
+probabilistically: a frame is not a fixed vector but a random draw, and a
+voice is the probability model that produced its frames. A GMM is such a
+model, best read as a recipe with a hidden step. First a sound class $k$ is
+picked at random, class $k$ with probability $w_k$; then the frame is drawn
+from a Gaussian around that class's typical feature vector $\vect{\mu}_k$,
+with spread $\vect{\sigma}_k$ along each feature. The density of a frame is
+therefore a weighted sum of bells,
 \[
-  \gamma_{tk} = P(k \mid \tilde{\vect{x}}_t),\quad
-  n_k = \sum_t \gamma_{tk},\quad
-  \alpha_k = \frac{n_k}{n_k + r},\quad
-  \hat{\vect{\mu}}_k = \alpha_k \frac{\sum_t \gamma_{tk}
-    \tilde{\vect{x}}_t}{n_k} + (1 - \alpha_k)\,\vect{\mu}_k .
+  p(\tilde{\vect{x}}) = \sum_{k=1}^{K} w_k\,
+  \mathcal{N}(\tilde{\vect{x}} \mid \vect{\mu}_k, \vect{\sigma}_k^2),
 \]
-$\gamma_{tk}$ is the responsibility of component $k$ for frame $t$ and
-$n_k$ the soft count of frames assigned to it. The relevance factor $r = 16$
-sets how much data is needed before a component moves: a component that saw
-a lot of frames ($n_k \gg r$) moves to the window's mean for it; one that
-saw hardly any stays at the UBM mean. This is what makes the approach work
-on windows of only 1--3 seconds.
+one bell per peak of the many-peaked distribution of speech frames
+(\cref{fig:gmm}a). The covariances are diagonal: within one class the
+features are treated as independent, so the bells are ellipses aligned with
+the feature axes. (The \code{stats} vector, for comparison, is a model with a
+single such bell.)
 
-\paragraph{Supervector.} The offsets of the adapted means from the UBM are
-stacked into one vector of $64 \times 14 = 896$ numbers, each component
-scaled by $\sqrt{w_k}/\vect{\sigma}_k$. With this scaling, the Euclidean
-distance between two supervectors approximates the KL divergence between
-the two adapted models~\cite{campbell2006supervector}. The supervector is
-then centred and projected by LDA exactly as in the \code{lda} method.
+\paragraph{Which class produced a frame?} The class is hidden: the frame
+does not say which bell it came from. Bayes' rule turns the prior guess $w_k$
+into a posterior one after the frame is seen. A class becomes more probable
+the better its bell explains the frame. This posterior probability
+$\gamma_{tk} = P(k \mid \tilde{\vect{x}}_t)$ is the \emph{responsibility} of
+class $k$ for frame $t$, a soft assignment that is usually close to 1 for one
+class and close to 0 for the rest. Summed over a window it gives the
+\emph{soft count} $n_k$, how many of the window's frames class $k$ accounts
+for. In the code, \code{ubm.predict\_proba(window)} returns all
+$\gamma_{tk}$. Keep this use of Bayes' rule in mind: MAP adaptation below
+applies the same rule one level up, to the parameters instead of the hidden
+class.
+
+\paragraph{The universal background model.} \code{fit\_ubm} fits a GMM with
+$K = 64$ components to the normalised voiced frames of all 84 background
+speakers, using a random subset of at most \code{UBM\_MAX\_FRAMES} $=
+  \num{200000}$ frames (\code{GaussianMixture(n\_components=64,
+  covariance\_type="diag")}). It is fitted by maximum likelihood: the
+parameters are those under which the training frames are most probable,
+found by the expectation--maximisation (EM) algorithm~\cite{dempster1977em}.
+EM alternates between guessing the hidden classes (the responsibilities) and
+refitting the bells to those guesses. It finds a local optimum that depends
+on the starting point, which is why the seed is fixed. Because the frames
+come from many speakers, the model describes speech in general rather than
+one voice. It is \emph{universal}, and it is the \emph{background} against
+which a particular voice is compared. Its components roughly correspond to
+classes of speech sounds, pooled over all speakers. Nobody labels them as
+such: the grouping comes out of EM. With $64 \times (1 + 14 + 14) =
+  \num{1856}$ parameters and \num{200000} frames there is plenty of data. The
+UBM is fitted once and then fixed.
+
+\paragraph{Why not fit a GMM to each window?} The embedding of a window
+should describe the voice in it. If a voice is the probability model that
+produced its frames, the most direct embedding is that model itself: run EM
+on the window's frames alone, just as for the UBM, and describe the window
+by the fitted parameters, for instance its 64 means. Two windows of the same
+speaker would then give similar GMMs and two windows of different speakers
+different ones, so the distance between two windows' GMMs would say whether
+the same person is speaking. This fails for two reasons.
+\begin{itemize}
+  \item \emph{Too little data.} A \SI{1.5}{s} window has only about 75
+        voiced frames, about one per component, to estimate \num{1856}
+        parameters. With so few frames, maximum likelihood wraps a component
+        tightly around the one or two frames it gets, with a variance close to
+        zero, and a component that gets no frames has no estimate at all. The
+        fitted GMM would describe these particular frames, not the voice.
+  \item \emph{Nothing to line up.} EM numbers its components arbitrarily:
+        component 5 may model an \emph{a} in one window's GMM and an
+        \emph{s} in another's. Comparing two such GMMs component by component
+        would compare unrelated sounds.
+\end{itemize}
+MAP adaptation solves both problems by deriving each window's GMM from the
+UBM instead of fitting it from scratch. A component without data keeps the
+UBM's values, and component $k$ stands for the same sound class in every
+window.
+
+\paragraph{MAP adaptation: start from the average voice.} Maximum a
+posteriori (MAP) adaptation~\cite{gauvain1994map} starts from the UBM, the
+model of an average voice, and moves each component only as far as the
+window gives evidence for. Only the
+means move; weights and variances stay those of the UBM,
+as in~\cite{reynolds2000adapted}, where adapting them as well brought little.
+Because the covariances are diagonal, every component and every feature can
+be handled on its own, so the question is always about one number: given
+the window's frames $X$, where does this voice put $\theta$, the mean of
+sound class $k$ along one feature? The answer is the second use of Bayes'
+rule announced above. There it updated the belief about which class produced
+a frame; here it updates the belief about a parameter.
+
+\paragraph{Belief as a probability distribution.} Maximum likelihood treats
+$\theta$ as a fixed unknown and asks only which value makes the frames most
+probable. The Bayesian view treats $\theta$ as uncertain and describes what
+is believed about it with a probability distribution. Bayes' rule updates
+that belief once the window has been heard:
+\[
+  \underbrace{p(\theta \mid X)}_{\text{posterior}}
+  \;=\;
+  \frac{\overbrace{p(X \mid \theta)}^{\text{likelihood}}\;
+    \overbrace{p(\theta)}^{\text{prior}}}
+  {\underbrace{p(X)}_{\text{evidence}}}
+  \;\propto\; p(X \mid \theta)\; p(\theta) .
+\]
+The evidence $p(X)$ does not depend on $\theta$; it only scales the
+posterior so that it integrates to 1. MAP keeps only the posterior's peak,
+the single most probable value
+$\hat{\theta} = \arg\max_{\theta}\, p(X \mid \theta)\, p(\theta)$. Maximum
+likelihood is the same without the factor $p(\theta)$. Here both factors are
+bells over $\theta$, and one fact sets both of their widths: the average of
+$m$ frames, each with spread $\sigma_k$, is uncertain by
+$\sigma_k / \sqrt{m}$. The more frames, the surer the average.
+\begin{itemize}
+  \item \emph{Prior} $p(\theta)$, the belief before the window. The best
+        guess for an unknown voice is that it puts sound class $k$ where
+        everyone does. So the prior is a bell centred on the UBM mean
+        $\mu_k$, with width $\sigma_k / \sqrt{r}$. By the fact above, this is
+        as sure as if $r$ frames of class $k$ had already been seen, all
+        lying exactly at $\mu_k$. The number $r$ is the \emph{relevance
+        factor}, here $r = 16$.
+  \item \emph{Likelihood} $p(X \mid \theta)$, what the window says. Each
+        frame counts towards class $k$ with its responsibility
+        $\gamma_{tk}$ under the UBM, so class $k$ receives $n_k$ frames
+        (the soft count), whose weighted average is
+        $E_k = \sum_t \gamma_{tk}\, x_t / n_k$. As a function of $\theta$,
+        the likelihood is a bell centred on $E_k$ with width
+        $\sigma_k / \sqrt{n_k}$: the more frames class $k$ received, the
+        narrower it is.
+\end{itemize}
+
+\paragraph{The adapted mean.} The posterior is the product of the two
+bells, and its peak lies between their centres, closer to the narrower
+bell. To see exactly where, take logarithms. A bell with centre $c$ and
+width $w$ becomes the parabola $-(\theta - c)^2 / (2 w^2)$, so the log
+posterior is a sum of two parabolas. Setting its derivative to zero gives
+the average of the two centres, each weighted by $1 / w^2$. These weights
+are $r / \sigma_k^2$ for the prior and $n_k / \sigma_k^2$ for the data; the
+$\sigma_k^2$ cancels, and each centre is weighted by the number of frames it
+stands for. Written for all features of component $k$ at once,
+\[
+  \hat{\vect{\mu}}_k
+  = \frac{n_k\, \vect{E}_k + r\, \vect{\mu}_k}{n_k + r}
+  = \alpha_k\, \vect{E}_k + (1 - \alpha_k)\, \vect{\mu}_k ,
+  \qquad
+  \alpha_k = \frac{n_k}{n_k + r} .
+\]
+The adapted mean is thus the plain average of the $n_k$ real frames pooled
+with $r$ imaginary frames at the UBM mean. The weight $\alpha_k \in [0, 1)$
+is the fraction of the way the mean moves from the UBM towards the window's
+frames. Take one feature where the UBM mean is 0 and class $k$'s frames in
+the window average 1:
+\begin{itemize}
+  \item \emph{No frames} ($n_k = 0$). Then $\alpha_k = 0$ and the mean
+        stays at 0, the UBM. Maximum likelihood would have to divide by zero
+        here; MAP still gives an answer, namely ``like everyone else''.
+  \item \emph{Few frames} ($n_k$ small next to $r$). The mean moves only a
+        little: with 2 frames, $\alpha_k = 2/18 = 0.11$ and the adapted mean
+        is 0.11. Two frames could be a fluke, so the estimate stays close to
+        the average voice.
+  \item \emph{Many frames} ($n_k$ large next to $r$). The real frames
+        outnumber the imaginary ones and $\alpha_k$ approaches 1: with 16
+        frames the mean is 0.5, with 48 frames 0.75. In the limit it is the
+        frames' own average, the maximum-likelihood estimate.
+\end{itemize}
+
+\paragraph{Why this suits short windows.} The relevance factor $r$ is the
+number of real frames a component needs before the window counts as much as
+the prior. A larger $r$ trusts the average voice more, a smaller one the
+window. In a \SI{1.5}{s} window, the few components that its sounds fall
+into get enough frames to move a good way, and the rest stay put
+(\cref{fig:gmm}b). Nothing is estimated from one or two frames, and no
+component is left without an estimate, which is what makes the method work
+on windows of only 1--3 seconds. This pull towards a sensible default is the
+same idea as the shrinkage in LDA (\cref{sec:lda}): too little data is made
+up for by leaning on what is known in general.
+
+\paragraph{The supervector.} The adapted GMM is the window's model of the
+voice. What sets it apart from other windows is how far the evidence moved
+its means away from the average voice. The offsets
+$\hat{\vect{\mu}}_k - \vect{\mu}_k$ of all 64 components are stacked into one
+vector of $64 \times 14 = 896$ numbers, the \emph{supervector}. MAP gives
+this vector a useful property: where the window holds no evidence, the
+offset is zero rather than noise, so a sound the speaker did not happen to
+say adds nothing. Each offset is scaled element-wise by
+$\sqrt{w_k} / \vect{\sigma}_k$. Dividing by $\vect{\sigma}_k$ measures a
+shift in units of that component's own spread, so the same shift counts for
+more in a narrow component than in a wide one, and $\sqrt{w_k}$ gives
+frequent sound classes more say. With this scaling, the distance between two
+supervectors bounds the Kullback--Leibler divergence between the two
+windows' adapted GMMs, a standard measure of how different two probability
+models are~\cite{campbell2006supervector}. Comparing supervectors is thus
+comparing the voices' probability models.
+
+The supervector still depends on the words: a window with many \emph{a}
+sounds moves other components than one with many \emph{i} sounds. Like
+the statistics in the \code{lda} method, it is therefore centred by
+$\bar{\vect{s}}$ and projected by LDA (\cref{sec:lda}), which keeps the 83
+directions in which the background speakers' supervectors differ most,
+relative to how much each speaker's own supervectors vary. Shrinkage is
+essential here, because of the 896 dimensions.
 
 \begin{lstlisting}
 def ubm_supervector(window, ubm, relevance):
-    posteriors = ubm.predict_proba(window)           # (n_frames, n_components)
+    posteriors = ubm.predict_proba(window)           # gamma_tk: (n_frames, n_components)
     counts = posteriors.sum(axis=0)                  # n_k
     first_order = posteriors.T @ window              # sum_t gamma_tk x_t
     alpha = (counts / (counts + relevance))[:, np.newaxis]
-    means = first_order / np.maximum(counts, 1e-10)[:, np.newaxis]
+    means = first_order / np.maximum(counts, 1e-10)[:, np.newaxis]   # E_k
     adapted = alpha * means + (1 - alpha) * ubm_means
     scale = np.sqrt(weights)[:, np.newaxis] / np.sqrt(variances)
     return (scale * (adapted - ubm_means)).ravel()   # (896,)
@@ -1556,15 +2002,15 @@ for $W = \SI{1.5}{s}$), so consecutive windows overlap by $W - \Delta$
   \begin{tikzpicture}[x=1.6cm, y=1cm]
     \draw[->, stageline] (0, 0) -- (7.4, 0) node[right, font=\scriptsize] {time (s)};
     \foreach \x in {0, 1, ..., 7}
-      \draw (\x, 0.05) -- (\x, -0.05) node[below, font=\tiny] {\pgfmathparse{\x*0.25}\pgfmathprintnumber[fixed, precision=2]{\pgfmathresult}};
+    \draw (\x, 0.05) -- (\x, -0.05) node[below, font=\tiny] {\pgfmathparse{\x*0.25}\pgfmathprintnumber[fixed, precision=2]{\pgfmathresult}};
     \foreach \a/\b/\c in {0.2/3.6/spkA, 4.1/7.3/spkB}
-      \fill[\c!25] (\a, 0.1) rectangle (\b, 0.4);
+    \fill[\c!25] (\a, 0.1) rectangle (\b, 0.4);
     \node[font=\scriptsize] at (1.9, 0.25) {speaker A};
     \node[font=\scriptsize] at (5.7, 0.25) {speaker B};
     \draw[spkD, thick] (6, 0.55) rectangle (7, 0.8);
     \node[font=\scriptsize, text=spkD, anchor=west] at (7.05, 0.68) {step $k$};
     \draw[spkA!80!black, thick, decorate, decoration={brace, amplitude=3pt}]
-      (1, 0.95) -- node[above=3pt, font=\scriptsize] {window $W = \SI{1.5}{s}$ embedded for step $k$} (7, 0.95);
+    (1, 0.95) -- node[above=3pt, font=\scriptsize] {window $W = \SI{1.5}{s}$ embedded for step $k$} (7, 0.95);
     \draw[stageline, dashed] (7, -0.3) -- (7, 1.5) node[above, font=\scriptsize] {now};
   \end{tikzpicture}
   \caption{Steps and windows. Every \SI{0.25}{s}, the window that ends at the
@@ -1579,13 +2025,13 @@ for $W = \SI{1.5}{s}$), so consecutive windows overlap by $W - \Delta$
 On each \code{push(frames)}:
 \begin{enumerate}
   \item It runs its own \code{Vad} (one per session, since the noise floor
-    is per-session state) and appends the speech flags to a buffer.
+        is per-session state) and appends the speech flags to a buffer.
   \item It stacks the voiced frames into MFCC + pitch rows, normalises them
-    with the embedder's background z-score (and, if enabled, the channel
-    normalisation below), and appends \code{(global frame index, row)} pairs
-    to a \code{deque}.
+        with the embedder's background z-score (and, if enabled, the channel
+        normalisation below), and appends \code{(global frame index, row)} pairs
+        to a \code{deque}.
   \item For every step whose end has now been reached, it calls
-    \code{\_emit(end)}.
+        \code{\_emit(end)}.
 \end{enumerate}
 
 \begin{lstlisting}
@@ -1612,6 +2058,7 @@ step. \code{flush} emits a final partial step at the end of a recording; its
 previous step slightly.
 
 \subsection{Optional channel normalisation}
+\label{sec:cmn}
 
 A different microphone or room adds a roughly constant offset to the
 cepstrum (a convolution in time is a multiplication in frequency, an
@@ -1725,16 +2172,16 @@ addition). It also remembers the current speaker and a list of
 \begin{enumerate}
   \item \textbf{Silence} returns \code{None} and changes nothing.
   \item \textbf{Speech without an embedding} returns the current speaker
-    (or \code{None} if there is none yet).
+        (or \code{None} if there is none yet).
   \item \textbf{The first embedding} of the session opens Speaker~1.
   \item Otherwise, compute the cosine similarity of the embedding $\vect{e}$
-    with every centroid, $\vect{e}\cdot\vect{S}_k/\lVert\vect{S}_k\rVert$, and
-    take the best speaker $k^*$. If the similarity is at least $\theta$,
-    the step belongs to $k^*$: add $\vect{e}$ to $\vect{S}_{k^*}$, make $k^*$
-    current and clear the pending list.
+        with every centroid, $\vect{e}\cdot\vect{S}_k/\lVert\vect{S}_k\rVert$, and
+        take the best speaker $k^*$. If the similarity is at least $\theta$,
+        the step belongs to $k^*$: add $\vect{e}$ to $\vect{S}_{k^*}$, make $k^*$
+        current and clear the pending list.
   \item If not, append $\vect{e}$ to the pending list. When it holds
-    \code{confirm\_steps} embeddings, open a new speaker from their sum and
-    return it. Until then, return the current speaker.
+        \code{confirm\_steps} embeddings, open a new speaker from their sum and
+        return it. Until then, return the current speaker.
 \end{enumerate}
 
 \begin{lstlisting}
@@ -1776,17 +2223,17 @@ is confirmed, the pending step before it keeps the old label.
   \label{tab:online-example}
   \begin{tabular}{@{}c l c l c@{}}
     \toprule
-    Step & True & Best similarity & Action & Label \\
+    Step & True  & Best similarity & Action                                     & Label       \\
     \midrule
-    1 & A & --- & first embedding: open speaker 0 & 0 \\
-    2 & A & 0.80 (to 0) & $\ge \theta$: assign, update centroid & 0 \\
-    3 & pause & --- & silence & \code{None} \\
-    4 & A & 0.75 (to 0) & assign & 0 \\
-    5 & B & 0.45 (to 0) & window still mostly A: assign & 0 \\
-    6 & B & 0.10 (to 0) & $< \theta$: pending (1 of 2), keep current & 0 \\
-    7 & B & 0.05 (to 0) & pending (2 of 2): open speaker 1 & 1 \\
-    8 & B & 0.70 (to 1) & assign & 1 \\
-    9 & B & --- & speech, no embedding: keep current & 1 \\
+    1    & A     & ---             & first embedding: open speaker 0            & 0           \\
+    2    & A     & 0.80 (to 0)     & $\ge \theta$: assign, update centroid      & 0           \\
+    3    & pause & ---             & silence                                    & \code{None} \\
+    4    & A     & 0.75 (to 0)     & assign                                     & 0           \\
+    5    & B     & 0.45 (to 0)     & window still mostly A: assign              & 0           \\
+    6    & B     & 0.10 (to 0)     & $< \theta$: pending (1 of 2), keep current & 0           \\
+    7    & B     & 0.05 (to 0)     & pending (2 of 2): open speaker 1           & 1           \\
+    8    & B     & 0.70 (to 1)     & assign                                     & 1           \\
+    9    & B     & ---             & speech, no embedding: keep current         & 1           \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1881,9 +2328,9 @@ pool (seeded). For each conversation it then:
   \item picks 3 speakers among those with utterances left;
   \item starts the time cursor after a random pause;
   \item for each of 16 turns, picks a speaker other than the previous
-    turn's, takes 1 to 3 (uniformly) of that speaker's next utterances, and
-    places them one after another, each followed by a pause drawn uniformly
-    from 0.1--\SI{0.8}{s}.
+        turn's, takes 1 to 3 (uniformly) of that speaker's next utterances, and
+        places them one after another, each followed by a pause drawn uniformly
+        from 0.1--\SI{0.8}{s}.
 \end{enumerate}
 Utterances are taken from the pools, so each is used at most once across all
 conversations of a group, and consecutive turns always change speaker
@@ -1906,8 +2353,8 @@ these defaults a conversation lasts about two minutes.
     \seg{16.0}{18.5}{spkB}{p226\_150}
     \seg{18.8}{21.2}{spkB}{p226\_033}
     \foreach \a/\b/\t in {0.4/3.0/0, 3.5/6.4/1, 6.9/12.3/2, 12.9/15.6/3, 16.0/21.2/4}
-      \draw[decorate, decoration={brace, amplitude=3pt}] (\a, 0.7) --
-        node[above=2pt, font=\scriptsize] {turn \t} (\b, 0.7);
+    \draw[decorate, decoration={brace, amplitude=3pt}] (\a, 0.7) --
+    node[above=2pt, font=\scriptsize] {turn \t} (\b, 0.7);
     \node[font=\scriptsize, anchor=north] at (3.25, -0.15) {pause};
     \node[font=\scriptsize, anchor=north] at (9.35, -0.15) {pause, same turn};
   \end{tikzpicture}
@@ -1996,11 +2443,11 @@ surplus predicted speakers remain unmatched. For example:
   \small
   \begin{tabular}{@{}l r r r r@{}}
     \toprule
-    & pred.\ 0 & pred.\ 1 & pred.\ 2 & pred.\ 3 \\
+           & pred.\ 0     & pred.\ 1     & pred.\ 2     & pred.\ 3 \\
     \midrule
-    true A & \textbf{300} & 20 & 0 & 10 \\
-    true B & 15 & \textbf{250} & 40 & 0 \\
-    true C & 5 & 10 & \textbf{200} & 5 \\
+    true A & \textbf{300} & 20           & 0            & 10       \\
+    true B & 15           & \textbf{250} & 40           & 0        \\
+    true C & 5            & 10           & \textbf{200} & 5        \\
     \bottomrule
   \end{tabular}
 \end{center}
@@ -2092,40 +2539,110 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
 
 \begin{enumerate}
   \item \textbf{Groups.} \code{split\_speakers} draws the background, dev
-    and eval speakers.
+        and eval speakers.
   \item \textbf{Background.} \code{load\_background} lists up to 100 files
-    per background speaker, extracts their features (cached, in parallel)
-    and keeps the voiced frames of each file.
+        per background speaker, extracts their features (cached, in parallel)
+        and keeps the voiced frames of each file.
   \item \textbf{Conversations.} For dev and for eval: build the
-    conversations from that group's utterances, compute their streamed
-    features and their frame truth.
+        conversations from that group's utterances, compute their streamed
+        features and their frame truth.
   \item \textbf{UBM.} If \code{ubm} is among the methods, fit the UBM once.
   \item \textbf{Grid.} For every method and every window length:
-    \begin{enumerate}
-      \item fit the embedder on the background frames;
-      \item compute the steps of every dev and eval conversation with
-        \code{embed\_steps} (in parallel); the steps do not depend on the
-        clustering, so they are computed once and clustered many times;
-      \item for each mode (online, offline): cluster the dev steps with
-        every threshold of the grid, keep the threshold with the lowest
-        pooled dev DER (ties keep the lower threshold), and score both dev
-        and eval with it. Each result becomes a row of the dev and eval
-        tables.
-    \end{enumerate}
+        \begin{enumerate}
+          \item fit the embedder on the background frames;
+          \item compute the steps of every dev and eval conversation with
+                \code{embed\_steps} (in parallel); the steps do not depend on the
+                clustering, so they are computed once and clustered many times;
+          \item for each mode (online, offline): cluster the dev steps with
+                every threshold of the grid, keep the threshold with the lowest
+                pooled dev DER (ties keep the lower threshold), and score both dev
+                and eval with it. Each result becomes a row of the dev and eval
+                tables.
+        \end{enumerate}
   \item \textbf{Model selection.} The setting (method and window) with the
-    lowest \emph{online} dev DER becomes the model for the live demo: a
-    \code{DiarizerModel} with the feature and VAD configurations, the
-    fitted embedder and the clustering configuration with both tuned
-    thresholds.
+        lowest \emph{online} dev DER becomes the model for the live demo: a
+        \code{DiarizerModel} with the feature and VAD configurations, the
+        fitted embedder and the clustering configuration with both tuned
+        thresholds.
   \item \textbf{Inputs saved.} \code{speakers.csv}, \code{conversations.csv}
-    and the first eval conversation as \code{demo\_conversation.wav} and
-    \code{.csv}.
+        and the first eval conversation as \code{demo\_conversation.wav} and
+        \code{.csv}.
 \end{enumerate}
 
 \code{save\_result} then writes \code{dev.csv}, \code{eval.csv} and
 \code{model.joblib} (the \code{DiarizerModel}, pickled with joblib);
 \code{load\_model} reads it back. Eval conversations influence nothing: no
 threshold, window or method is chosen by looking at them.
+
+\subsection{What is in \code{model.joblib}}
+\label{sec:model-file}
+
+\code{model.joblib} is the trained system: everything that was learned or
+chosen during \code{evaluate}, so that \code{live} can label speakers
+without the corpus and without retraining. It is not a neural network and
+holds no code. It is one Python object, the frozen \code{DiarizerModel} of
+\code{protocol.py}, written to disk with \code{joblib.dump}. joblib is
+Python's \code{pickle} with efficient storage of large numpy arrays.
+\code{DiarizerModel} has four fields. For the default run they hold:
+
+\begin{center}
+  \footnotesize
+  \begin{tabularx}{\linewidth}{@{}l l >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    Field                       & Part               & Content (default run)                                                                                                                     \\
+    \midrule
+    \code{features}             &                    & \code{FeatureConfig}: \SI{16}{kHz}, \SI{30}{ms} frames, \SI{10}{ms} hop, 13 MFCCs                                                          \\
+    \code{vad}                  &                    & \code{VadConfig}: \SI{12}{dB} margin, 5\,\% floor quantile, \SI{20}{s} history, ZCR below 0.2                                               \\
+    \code{embedder}             & \code{config}      & \code{EmbeddingConfig}: method \code{ubm}, window $W = \SI{1.5}{s}$, step \SI{0.25}{s}, 64 UBM components, relevance 16, no CMN           \\
+                                & \code{scaler}      & 14 means and 14 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
+                                & \code{ubm}         & the UBM: 64 weights, $64 \times 14$ means and $64 \times 14$ diagonal variances                                                           \\
+                                & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 896 numbers ($64 \times 14$)                                                   \\
+                                & \code{lda}         & scikit-learn's fitted LDA: an $896 \times 896$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
+    \code{clustering}           &                    & \code{ClusteringConfig}: tuned thresholds $\theta_\text{online} = 0.1$, $\theta_\text{offline} = 0.15$; 2 confirmation steps             \\
+    \bottomrule
+  \end{tabularx}
+\end{center}
+
+The file is about \SI{14}{MB}, almost all of it from the LDA: besides the
+projection, scikit-learn keeps the $896 \times 896$ within-speaker
+covariance and the mean vector of each background speaker. Only the
+projection is used at run time. With method \code{stats} there is neither
+UBM nor LDA, and the file is tiny.
+
+\paragraph{What it does.} \code{live} calls \code{load\_model} and passes
+the object to \code{streaming.Diarizer}, which builds the whole streaming
+chain from its four fields: the feature extractor from \code{features}, the
+step embedder from \code{embedder}, \code{features} and \code{vad}, and the
+online clusterer from \code{clustering}. The configurations make the live
+demo frame, filter and window the audio exactly as in the evaluation. The
+fitted numbers turn each \SI{1.5}{s} window into an embedding, and the
+thresholds decide when a window opens a new speaker.
+
+\paragraph{What it does not contain.} No audio and no list of known
+speakers. The task is open-set, so every session starts with zero speakers
+and discovers them as ``Speaker~1..$n$''. The names typed in after a
+session go into that session's CSV files, not into the model, so the next
+session does not recognise anyone. State that adapts per session is not
+stored either: the VAD noise floor, the CMN means and the cluster centroids
+start fresh each time (\cref{sec:streaming,sec:diarization}). The background
+speakers appear only indirectly, through the statistics computed from them.
+
+\paragraph{Caveats.} A pickle stores each fitted object with the name of
+its class (such as \code{EmbeddingModel} or scikit-learn's
+\code{GaussianMixture}) but not the class's code. Loading therefore needs the
+\code{speakerid} package and a compatible scikit-learn. After a change to
+these classes or to a config dataclass, run \code{evaluate} again rather
+than reuse an old file. Unpickling can run arbitrary code, so load only
+model files you made yourself. To look inside:
+
+\begin{lstlisting}
+from pathlib import Path
+from speakerid.experiment import load_model
+
+model = load_model(Path("data/runs/default"))
+print(model.embedder.config, model.clustering)
+print(model.embedder.ubm.means_.shape)    # (64, 14)
+\end{lstlisting}
 
 \subsection{Reading the results}
 
@@ -2146,28 +2663,28 @@ shows the settings chosen on dev.
   \label{tab:eval}
   \begin{tabular}{@{}l c l c c c c c c@{}}
     \toprule
-    Method & $W$ (s) & Mode & $\theta$ & DER & Missed & False al. & Confusion & Count err. \\
+    Method         & $W$ (s)      & Mode             & $\theta$ & DER            & Missed & False al. & Confusion & Count err. \\
     \midrule
-    stats & 0.75 & online & 0.05 & 0.463 & 0.020 & 0.024 & 0.419 & 0.2 \\
-    stats & 0.75 & offline & 0.00 & 0.519 & 0.018 & 0.024 & 0.476 & 0.9 \\
-    stats & 1.5 & online & 0.00 & 0.511 & 0.020 & 0.024 & 0.467 & 0.9 \\
-    stats & 1.5 & offline & 0.10 & 0.443 & 0.016 & 0.024 & 0.402 & 0.7 \\
-    \textbf{stats} & \textbf{3} & \textbf{online} & 0.15 & \textbf{0.433} & 0.020 & 0.024 & 0.389 & 0.8 \\
-    \textbf{stats} & \textbf{3} & \textbf{offline} & 0.30 & \textbf{0.342} & 0.014 & 0.024 & 0.304 & 2.1 \\
+    stats          & 0.75         & online           & 0.05     & 0.463          & 0.020  & 0.024     & 0.419     & 0.2        \\
+    stats          & 0.75         & offline          & 0.00     & 0.519          & 0.018  & 0.024     & 0.476     & 0.9        \\
+    stats          & 1.5          & online           & 0.00     & 0.511          & 0.020  & 0.024     & 0.467     & 0.9        \\
+    stats          & 1.5          & offline          & 0.10     & 0.443          & 0.016  & 0.024     & 0.402     & 0.7        \\
+    \textbf{stats} & \textbf{3}   & \textbf{online}  & 0.15     & \textbf{0.433} & 0.020  & 0.024     & 0.389     & 0.8        \\
+    \textbf{stats} & \textbf{3}   & \textbf{offline} & 0.30     & \textbf{0.342} & 0.014  & 0.024     & 0.304     & 2.1        \\
     \midrule
-    lda & 0.75 & online & 0.15 & 0.373 & 0.020 & 0.024 & 0.329 & 1.9 \\
-    lda & 0.75 & offline & 0.10 & 0.400 & 0.018 & 0.024 & 0.358 & 1.7 \\
-    lda & 1.5 & online & 0.10 & 0.400 & 0.020 & 0.024 & 0.356 & 0.6 \\
-    lda & 1.5 & offline & 0.20 & 0.257 & 0.016 & 0.024 & 0.217 & 2.3 \\
-    \textbf{lda} & \textbf{3} & \textbf{online} & 0.25 & \textbf{0.349} & 0.020 & 0.024 & 0.305 & 0.8 \\
-    \textbf{lda} & \textbf{3} & \textbf{offline} & 0.30 & \textbf{0.184} & 0.014 & 0.024 & 0.145 & 2.9 \\
+    lda            & 0.75         & online           & 0.15     & 0.373          & 0.020  & 0.024     & 0.329     & 1.9        \\
+    lda            & 0.75         & offline          & 0.10     & 0.400          & 0.018  & 0.024     & 0.358     & 1.7        \\
+    lda            & 1.5          & online           & 0.10     & 0.400          & 0.020  & 0.024     & 0.356     & 0.6        \\
+    lda            & 1.5          & offline          & 0.20     & 0.257          & 0.016  & 0.024     & 0.217     & 2.3        \\
+    \textbf{lda}   & \textbf{3}   & \textbf{online}  & 0.25     & \textbf{0.349} & 0.020  & 0.024     & 0.305     & 0.8        \\
+    \textbf{lda}   & \textbf{3}   & \textbf{offline} & 0.30     & \textbf{0.184} & 0.014  & 0.024     & 0.145     & 2.9        \\
     \midrule
-    ubm & 0.75 & online & 0.10 & 0.313 & 0.020 & 0.024 & 0.269 & 2.5 \\
-    ubm & 0.75 & offline & 0.05 & 0.266 & 0.018 & 0.024 & 0.224 & 2.0 \\
-    \textbf{ubm} & \textbf{1.5} & \textbf{online} & 0.10 & \textbf{0.256} & 0.020 & 0.024 & 0.212 & 1.3 \\
-    ubm & 1.5 & offline & 0.15 & 0.227 & 0.016 & 0.024 & 0.186 & 4.9 \\
-    ubm & 3 & online & 0.25 & 0.320 & 0.020 & 0.024 & 0.276 & 1.7 \\
-    \textbf{ubm} & \textbf{3} & \textbf{offline} & 0.20 & \textbf{0.138} & 0.014 & 0.024 & 0.100 & 1.5 \\
+    ubm            & 0.75         & online           & 0.10     & 0.313          & 0.020  & 0.024     & 0.269     & 2.5        \\
+    ubm            & 0.75         & offline          & 0.05     & 0.266          & 0.018  & 0.024     & 0.224     & 2.0        \\
+    \textbf{ubm}   & \textbf{1.5} & \textbf{online}  & 0.10     & \textbf{0.256} & 0.020  & 0.024     & 0.212     & 1.3        \\
+    ubm            & 1.5          & offline          & 0.15     & 0.227          & 0.016  & 0.024     & 0.186     & 4.9        \\
+    ubm            & 3            & online           & 0.25     & 0.320          & 0.020  & 0.024     & 0.276     & 1.7        \\
+    \textbf{ubm}   & \textbf{3}   & \textbf{offline} & 0.20     & \textbf{0.138} & 0.014  & 0.024     & 0.100     & 1.5        \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -2183,18 +2700,18 @@ shows the settings chosen on dev.
 Observations:
 \begin{itemize}
   \item Missed speech and false alarm are small and the same for all
-    methods, since they depend only on the VAD; almost all of the error is
-    confusion between speakers.
+        methods, since they depend only on the VAD; almost all of the error is
+        confusion between speakers.
   \item Speaker-discriminative pretraining helps: \code{lda} beats
-    \code{stats}, and \code{ubm} beats both.
+        \code{stats}, and \code{ubm} beats both.
   \item Offline is better than online, mostly with long windows, which it
-    can centre on each step. It often finds too many speakers (speaker-count errors
-    of up to 5): small extra clusters of a few windows each, which cost little
-    DER but would clutter the live timeline.
+        can centre on each step. It often finds too many speakers (speaker-count errors
+        of up to 5): small extra clusters of a few windows each, which cost little
+        DER but would clutter the live timeline.
   \item Online, longer windows are not always better: they embed more
-    reliably but react later to speaker changes.
+        reliably but react later to speaker changes.
   \item With 10 conversations per group the numbers carry noticeable
-    noise; differences of a few points should not be over-interpreted.
+        noise; differences of a few points should not be over-interpreted.
 \end{itemize}
 
 % ---------------------------------------------------------------------------
@@ -2204,7 +2721,7 @@ Observations:
 
 \begin{incontext}
   \textbf{Module} \code{live.py}, started by \code{python -m speakerid
-  live}. \textbf{Receives} a fitted \code{DiarizerModel} (feature and VAD
+    live}. \textbf{Receives} a fitted \code{DiarizerModel} (feature and VAD
   configurations, embedder, tuned clustering thresholds) loaded from
   \code{model.joblib}. Its \code{Diarizer} accepts audio blocks of any size
   (\code{push}), keeps the list of steps (one every \SI{0.25}{s}) with their
@@ -2229,17 +2746,17 @@ the window redraws. They run in separate threads connected by a queue
 
 \begin{description}[font=\normalfont\bfseries]
   \item[Audio source.] With a microphone, \code{sounddevice.InputStream}
-    (PortAudio) calls a callback with every block of \SI{100}{ms}
-    (\code{BLOCK\_S}), mono \code{float32} at \SI{16}{kHz}; the callback only
-    copies the block into the queue, because callbacks must return quickly.
-    With \code{--replay}, a thread loads the file and puts \SI{100}{ms}
-    blocks into the queue, sleeping so that block $i$ is released at
-    $i \times \SI{100}{ms}$ after the start, i.e.\ at real-time speed.
+        (PortAudio) calls a callback with every block of \SI{100}{ms}
+        (\code{BLOCK\_S}), mono \code{float32} at \SI{16}{kHz}; the callback only
+        copies the block into the queue, because callbacks must return quickly.
+        With \code{--replay}, a thread loads the file and puts \SI{100}{ms}
+        blocks into the queue, sleeping so that block $i$ is released at
+        $i \times \SI{100}{ms}$ after the start, i.e.\ at real-time speed.
   \item[Worker.] A thread takes blocks from the queue and calls
-    \code{Diarizer.push} under a lock, until it receives \code{None}.
+        \code{Diarizer.push} under a lock, until it receives \code{None}.
   \item[Display.] The main thread runs matplotlib. A \code{FuncAnimation}
-    calls \code{update} every \SI{200}{ms} (\code{REFRESH\_MS}), which takes
-    a snapshot of the diarizer under the same lock and redraws.
+        calls \code{update} every \SI{200}{ms} (\code{REFRESH\_MS}), which takes
+        a snapshot of the diarizer under the same lock and redraws.
 \end{description}
 
 \begin{figure}[htbp]
@@ -2301,19 +2818,19 @@ evaluation runs on machines without audio hardware or a display.
 
 \begin{itemize}
   \item One module per stage; a stage is a function, or a small class if it
-    keeps fitted or streaming state. Stages do not reach into each other's
-    internals.
+        keeps fitted or streaming state. Stages do not reach into each other's
+        internals.
   \item Every configuration and every structure that crosses a stage
-    boundary is a frozen dataclass (or \code{NamedTuple}) in
-    \code{protocol.py}, placed in data-flow order. Keep its docstring's
-    data-flow list current.
+        boundary is a frozen dataclass (or \code{NamedTuple}) in
+        \code{protocol.py}, placed in data-flow order. Keep its docstring's
+        data-flow list current.
   \item A configuration field exists only for a parameter worth exploring;
-    everything else is a library default or a named constant.
+        everything else is a library default or a named constant.
   \item Every signature and field is type-annotated, arrays as
-    \code{NDArray}. Several arguments are passed by keyword.
+        \code{NDArray}. Several arguments are passed by keyword.
   \item Streaming code must stay causal and independent of the block size.
-    A quick test: push a file in one piece and in \SI{100}{ms} blocks and
-    compare the steps.
+        A quick test: push a file in one piece and in \SI{100}{ms} blocks and
+        compare the steps.
 \end{itemize}
 
 Tooling: \code{uv run ruff format} and \code{uv run ruff check --fix} (format
@@ -2351,17 +2868,17 @@ and update this guide and the README.
 
 \begin{itemize}
   \item Only simulated conversations have been evaluated. Real recordings
-    of group conversations, labelled by hand, are needed to measure the
-    effect of a real room and microphone, and to try the channel
-    normalisation.
+        of group conversations, labelled by hand, are needed to measure the
+        effect of a real room and microphone, and to try the channel
+        normalisation.
   \item Online confusion is high right after speaker changes, because the
-    window lags behind. Shorter windows react faster but embed worse.
+        window lags behind. Shorter windows react faster but embed worse.
   \item Offline re-clustering overcounts speakers.
   \item Only 3 speakers per conversation have been tested; the
-    \code{--speakers-per-conversation} option makes 2--5 speakers a single
-    command each.
+        \code{--speakers-per-conversation} option makes 2--5 speakers a single
+        command each.
   \item Overlapping speech cannot be represented: each step has exactly one
-    label.
+        label.
 \end{itemize}
 
 % ===========================================================================
@@ -2377,51 +2894,51 @@ the default shown.
   \footnotesize
   \begin{tabularx}{\linewidth}{@{}l l l >{\raggedright\arraybackslash}X@{}}
     \toprule
-    Config & Field & Default & Meaning \\
+    Config                    & Field                                  & Default                      & Meaning                                                              \\
     \midrule
-    \code{DataConfig} & \code{root} & \code{data/VCTK-Corpus-0.92} & corpus folder \\
-      & \code{mic} & \code{"mic2"} & microphone, never mixed \\
-      & \code{n\_dev\_speakers} & 12 & gender-balanced, for tuning \\
-      & \code{n\_eval\_speakers} & 12 & gender-balanced, for results \\
-      & \code{background\_files\_per\_speaker} & 100 & pretraining subsample \\
-      & \code{seed} & 0 & speaker draw and subsample \\
+    \code{DataConfig}         & \code{root}                            & \code{data/VCTK-Corpus-0.92} & corpus folder                                                        \\
+                              & \code{mic}                             & \code{"mic2"}                & microphone, never mixed                                              \\
+                              & \code{n\_dev\_speakers}                & 12                           & gender-balanced, for tuning                                          \\
+                              & \code{n\_eval\_speakers}               & 12                           & gender-balanced, for results                                         \\
+                              & \code{background\_files\_per\_speaker} & 100                          & pretraining subsample                                                \\
+                              & \code{seed}                            & 0                            & speaker draw and subsample                                           \\
     \midrule
-    \code{FeatureConfig} & \code{sample\_rate} & \num{16000} & Hz, after resampling \\
-      & \code{frame\_length\_s} & 0.030 & periodic Hamming window \\
-      & \code{hop\_s} & 0.010 & frame hop \\
-      & \code{n\_mfcc} & 13 & MFCC coefficients \\
+    \code{FeatureConfig}      & \code{sample\_rate}                    & \num{16000}                  & Hz, after resampling                                                 \\
+                              & \code{frame\_length\_s}                & 0.030                        & periodic Hamming window                                              \\
+                              & \code{hop\_s}                          & 0.010                        & frame hop                                                            \\
+                              & \code{n\_mfcc}                         & 13                           & MFCC coefficients                                                    \\
     \midrule
-    \code{VadConfig} & \code{margin\_db} & 12 & speech: energy above the noise floor \\
-      & \code{floor\_quantile} & 0.05 & noise floor quantile \\
-      & \code{history\_s} & 20 & history of the floor \\
-      & \code{max\_zcr} & 0.2 & voiced: zero crossings per sample \\
+    \code{VadConfig}          & \code{margin\_db}                      & 12                           & speech: energy above the noise floor                                 \\
+                              & \code{floor\_quantile}                 & 0.05                         & noise floor quantile                                                 \\
+                              & \code{history\_s}                      & 20                           & history of the floor                                                 \\
+                              & \code{max\_zcr}                        & 0.2                          & voiced: zero crossings per sample                                    \\
     \midrule
-    \code{EmbeddingConfig} & \code{method} & \code{"lda"} & \code{stats}, \code{lda} or \code{ubm} (the experiment overrides it) \\
-      & \code{window\_s} & 1.5 & window $W$ (likewise) \\
-      & \code{step\_s} & 0.25 & step $\Delta$ \\
-      & \code{cmn\_prior\_s} & \code{None} & prior of the session mean in seconds; \code{None} = off \\
-      & \code{ubm\_components} & 64 & UBM size $K$ \\
-      & \code{relevance} & 16 & MAP relevance factor $r$ \\
-      & \code{seed} & 0 & UBM initialisation and frame subsample \\
+    \code{EmbeddingConfig}    & \code{method}                          & \code{"lda"}                 & \code{stats}, \code{lda} or \code{ubm} (the experiment overrides it) \\
+                              & \code{window\_s}                       & 1.5                          & window $W$ (likewise)                                                \\
+                              & \code{step\_s}                         & 0.25                         & step $\Delta$                                                        \\
+                              & \code{cmn\_prior\_s}                   & \code{None}                  & prior of the session mean in seconds; \code{None} = off              \\
+                              & \code{ubm\_components}                 & 64                           & UBM size $K$                                                         \\
+                              & \code{relevance}                       & 16                           & MAP relevance factor $r$                                             \\
+                              & \code{seed}                            & 0                            & UBM initialisation and frame subsample                               \\
     \midrule
-    \code{ClusteringConfig} & \code{online\_threshold} & 0.5 & $\theta$ (tuned) \\
-      & \code{offline\_threshold} & 0.5 & $\theta_\text{off}$ (tuned) \\
-      & \code{confirm\_steps} & 2 & dissimilar steps before a new speaker \\
+    \code{ClusteringConfig}   & \code{online\_threshold}               & 0.5                          & $\theta$ (tuned)                                                     \\
+                              & \code{offline\_threshold}              & 0.5                          & $\theta_\text{off}$ (tuned)                                          \\
+                              & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker                                \\
     \midrule
-    \code{ConversationConfig} & \code{n\_conversations} & 10 & per group (dev, eval) \\
-      & \code{speakers\_per\_conversation} & 3 & \\
-      & \code{n\_turns} & 16 & \\
-      & \code{max\_utterances\_per\_turn} & 3 & a turn has 1 to 3 utterances \\
-      & \code{pause\_s} & (0.1, 0.8) & uniform pause range in seconds \\
-      & \code{seed} & 0 & \\
+    \code{ConversationConfig} & \code{n\_conversations}                & 10                           & per group (dev, eval)                                                \\
+                              & \code{speakers\_per\_conversation}     & 3                            &                                                                      \\
+                              & \code{n\_turns}                        & 16                           &                                                                      \\
+                              & \code{max\_utterances\_per\_turn}      & 3                            & a turn has 1 to 3 utterances                                         \\
+                              & \code{pause\_s}                        & (0.1, 0.8)                   & uniform pause range in seconds                                       \\
+                              & \code{seed}                            & 0                            &                                                                      \\
     \midrule
-    \code{TuningConfig} & \code{methods} & (stats, lda, ubm) & compared \\
-      & \code{window\_s} & (0.75, 1.5, 3) & window candidates \\
-      & \code{thresholds} & (0, 0.05, \dots, 0.95) & candidates for $\theta$ and $\theta_\text{off}$ \\
+    \code{TuningConfig}       & \code{methods}                         & (stats, lda, ubm)            & compared                                                             \\
+                              & \code{window\_s}                       & (0.75, 1.5, 3)               & window candidates                                                    \\
+                              & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$ and $\theta_\text{off}$                      \\
     \midrule
-    \code{ExperimentConfig} & \code{output\_dir} & \code{data/runs/default} & results and model \\
-      & \code{cache\_dir} & \code{data/cache} & feature cache; \code{None} disables it \\
-      & (others) & defaults above & one field per stage configuration \\
+    \code{ExperimentConfig}   & \code{output\_dir}                     & \code{data/runs/default}     & results and model                                                    \\
+                              & \code{cache\_dir}                      & \code{data/cache}            & feature cache; \code{None} disables it                               \\
+                              & (others)                               & defaults above               & one field per stage configuration                                    \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -2441,22 +2958,25 @@ $= \num{200000}$. \code{streaming}: \code{MIN\_STEP\_SPEECH} $= 0.5$.
   \small
   \begin{tabular}{@{}l l@{}}
     \toprule
-    Symbol & Meaning \\
+    Symbol                                          & Meaning                                                    \\
     \midrule
-    $t$ & frame index; frame $t$ is centred at $t \cdot \SI{10}{ms}$ \\
-    $N$, $H$ & frame length (480 samples) and hop (160 samples) \\
-    $E_t$, $Z_t$, $f_{0,t}$ & energy, zero-crossing rate and pitch of frame $t$ \\
-    $\vect{c}_t$ & the 13 MFCCs of frame $t$ \\
-    $\vect{x}_t$, $\tilde{\vect{x}}_t$ & MFCC + pitch row ($D = 14$) and its z-scored version \\
-    $F_t$ & running noise floor in dB \\
-    $\Delta$, $W$ & step length (\SI{0.25}{s}) and window length \\
-    $\vect{s}$, $\bar{\vect{s}}$ & raw window vector and the background mean of such vectors \\
-    $K$, $w_k$, $\vect{\mu}_k$, $\vect{\sigma}_k^2$ & UBM size, weights, means, variances \\
-    $\gamma_{tk}$, $n_k$, $r$ & responsibilities, soft counts, relevance factor \\
-    $\vect{e}$, $\vect{S}_k$ & step embedding and sum of speaker $k$'s embeddings \\
-    $\theta$, $\theta_\text{off}$ & online and offline similarity thresholds \\
-    $s$ & offline centre shift in steps \\
-    $P$ & prior of the channel normalisation in seconds \\
+    $t$                                             & frame index; frame $t$ is centred at $t \cdot \SI{10}{ms}$ \\
+    $N$, $H$                                        & frame length (480 samples) and hop (160 samples)           \\
+    $E_t$, $Z_t$, $f_{0,t}$                         & energy, zero-crossing rate and pitch of frame $t$          \\
+    $\vect{c}_t$                                    & the 13 MFCCs of frame $t$                                  \\
+    $\vect{x}_t$, $\tilde{\vect{x}}_t$              & MFCC + pitch row ($D = 14$) and its z-scored version       \\
+    $F_t$                                           & running noise floor in dB                                  \\
+    $\Delta$, $W$                                   & step length (\SI{0.25}{s}) and window length               \\
+    $\vect{s}$, $\bar{\vect{s}}$                    & raw window vector and the background mean of such vectors  \\
+    $K$, $w_k$, $\vect{\mu}_k$, $\vect{\sigma}_k^2$ & UBM size, weights, means, variances                        \\
+    $\gamma_{tk}$, $n_k$, $r$                       & responsibilities, soft counts, relevance factor            \\
+    $\vect{E}_k$, $\alpha_k$, $\hat{\vect{\mu}}_k$ & data mean, adaptation weight and adapted mean of component $k$ \\
+    $C$, $\Sigma_W$, $\Sigma_B$                     & number of background speakers, within- and between-speaker covariance \\
+    $A$, $\lambda_j$                                & LDA projection matrix and its eigenvalues (Fisher ratios)  \\
+    $\vect{e}$, $\vect{S}_k$                        & step embedding and sum of speaker $k$'s embeddings         \\
+    $\theta$, $\theta_\text{off}$                   & online and offline similarity thresholds                   \\
+    $s$                                             & offline centre shift in steps                              \\
+    $P$                                             & prior of the channel normalisation in seconds              \\
     \bottomrule
   \end{tabular}
 \end{center}

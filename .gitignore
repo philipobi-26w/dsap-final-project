@@ -13,7 +13,6 @@ aux/
 *.synctex.gz
 proposal/main.pdf
 proposal/notes.pdf
-docs/guide.pdf
 
 # local assistant notes
 CLAUDE.md
