@@ -192,6 +192,12 @@ class EmbeddingConfig:
     # Off by default: on single-channel VCTK it only costs accuracy (it shifts
     # frames away from the UBM). Worth trying on real microphone recordings.
     cmn_prior_s: float | None = None
+    # Feature warping (Pelecanos & Sridharan 2001): each feature mapped to a
+    # standard normal by its rank among the last warp_s seconds of voiced
+    # frames, in pretraining (per file) and streaming (per session). An
+    # alternative to CMN that also removes channel gain and spread; off by
+    # default.
+    warp_s: float | None = None
     ubm_components: int = 64
     relevance: float = 16.0
     seed: int = 0

@@ -4,8 +4,10 @@ background speakers so that they also separate voices never seen before."""
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import bottleneck as bn
 import numpy as np
 from numpy.typing import NDArray
+from scipy.special import ndtri
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.mixture import GaussianMixture
 from sklearn.preprocessing import StandardScaler
@@ -31,16 +33,61 @@ def voiced_frames(frames: FrameFeatures, speaker: str, vad: VadConfig) -> Voiced
     )
 
 
+class FeatureWarper:
+    """Causal feature warping (Pelecanos & Sridharan 2001): every feature of a
+    row is replaced by the standard normal quantile of its rank among the last
+    ``window`` rows (fewer at the start)."""
+
+    def __init__(self, window: int) -> None:
+        self.window = max(1, window)
+        self._history: NDArray[np.float64] | None = None
+
+    def warp(self, rows: NDArray[np.float64]) -> NDArray[np.float64]:
+        if len(rows) == 0:
+            return rows
+        history = rows[:0] if self._history is None else self._history
+        combined = np.concatenate([history, rows])
+        # Rank of each row's value within its window, scaled to [-1, 1].
+        # bottleneck needs window <= length; a shorter input fits in one window.
+        window = min(self.window, len(combined))
+        scaled = bn.move_rank(combined, window, min_count=1, axis=0)
+        scaled = scaled[len(history) :]
+        seen = np.arange(len(history) + 1, len(combined) + 1)
+        n = np.minimum(seen, self.window)[:, np.newaxis]
+        self._history = combined[max(0, len(combined) - (self.window - 1)) :]
+        rank = (scaled + 1) * (n - 1) / 2  # 0 .. n - 1, ties averaged
+        return ndtri((rank + 0.5) / n)
+
+
+def warper(config: EmbeddingConfig, hop_s: float) -> FeatureWarper | None:
+    if config.warp_s is None:
+        return None
+    if config.cmn_prior_s is not None:
+        msg = "choose one channel normalisation: warp_s or cmn_prior_s"
+        raise ValueError(msg)
+    return FeatureWarper(round(config.warp_s / hop_s))
+
+
 def _fit_scaler(background: Sequence[VoicedFrames]) -> StandardScaler:
     return StandardScaler().fit(np.concatenate([b.features for b in background]))
 
 
+def _file_rows(
+    file: VoicedFrames, scaler: StandardScaler, config: EmbeddingConfig, hop_s: float
+) -> NDArray[np.float64]:
+    """A background file's rows as the stream sees them: z-scored and, with
+    warping, warped with a fresh warper (each file is its own session)."""
+    rows = scaler.transform(file.features)
+    file_warper = warper(config, hop_s)
+    return rows if file_warper is None else file_warper.warp(rows)
+
+
 def fit_ubm(
-    background: Sequence[VoicedFrames], config: EmbeddingConfig
+    background: Sequence[VoicedFrames], config: EmbeddingConfig, *, hop_s: float
 ) -> GaussianMixture:
     """Universal background model: one GMM of all background speakers' frames."""
     scaler = _fit_scaler(background)
-    rows = scaler.transform(np.concatenate([b.features for b in background]))
+    rows = np.concatenate([_file_rows(b, scaler, config, hop_s) for b in background])
     rng = np.random.default_rng(config.seed)
     if len(rows) > UBM_MAX_FRAMES:
         rows = rows[rng.choice(len(rows), size=UBM_MAX_FRAMES, replace=False)]
@@ -155,7 +202,9 @@ class EmbeddingModel:
         windows, speakers = [], []
         for file in background:
             for window in _file_windows(
-                file, self.scaler, window_frames=round(self.config.window_s / hop_s)
+                file,
+                _file_rows(file, self.scaler, self.config, hop_s),
+                window_frames=round(self.config.window_s / hop_s),
             ):
                 windows.append(self._raw(window))
                 speakers.append(file.speaker)
@@ -202,13 +251,13 @@ class EmbeddingModel:
 
 
 def _file_windows(
-    file: VoicedFrames, scaler: StandardScaler, *, window_frames: int
+    file: VoicedFrames, rows: NDArray[np.float64], *, window_frames: int
 ) -> list[NDArray[np.float64]]:
     """Windows of ``window_frames`` frames of time, half overlapping, holding the
-    file's voiced frames; a file shorter than a window gives one window."""
+    file's voiced frames (as normalised ``rows``); a file shorter than a window
+    gives one window."""
     if len(file.index) == 0:
         return []
-    rows = scaler.transform(file.features)
     last = int(file.index[-1])
     starts = range(0, max(1, last - window_frames + 2), max(1, window_frames // 2))
     windows = []

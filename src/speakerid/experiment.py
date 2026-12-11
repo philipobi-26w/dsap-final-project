@@ -174,7 +174,7 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
     ubm: GaussianMixture | None = None
     if {"ubm", "plda"} & set(config.tuning.methods):
         print("fitting the UBM", flush=True)
-        ubm = fit_ubm(background, config.embedding)
+        ubm = fit_ubm(background, config.embedding, hop_s=hop_s)
 
     dev_rows, eval_rows = [], []
     best: tuple[float, DiarizerModel] | None = None

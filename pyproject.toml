@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "bottleneck>=1.6.1",
     "jupyter>=1.1.1",
     "librosa>=1.0.1",
     "matplotlib>=3.11.2",
