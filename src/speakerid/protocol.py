@@ -18,8 +18,7 @@ Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
     features.StreamingFeatures  audio blocks -> FrameFeatures (causal chunks)
     vad.Vad                     FrameFeatures -> VadMasks (speech, voiced)
     streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
-                                (one embedding per step over a sliding window,
-                                restarted at changes found by change.ChangeDetector)
+                                (one embedding per step over a sliding window)
     diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
                                 (NamingClusterer: enrolled ones named, first)
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
@@ -207,14 +206,6 @@ class EmbeddingConfig:
     # alternative to CMN that also removes channel gain and spread; off by
     # default.
     warp_s: float | None = None
-    # BIC speaker-change detection on the voiced frames of the last
-    # change_history_s seconds: after a change, the window restarts at the
-    # change point. The penalty weighs the BIC's parameter cost (higher, fewer
-    # changes); None turns detection off. Off by default: on the dev
-    # conversations it found mostly false changes, about 1 s late, and raised
-    # the online DER.
-    change_penalty: float | None = None
-    change_history_s: float = 2.0
     ubm_components: int = 64
     relevance: float = 16.0
     seed: int = 0

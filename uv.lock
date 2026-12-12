@@ -2448,16 +2448,6 @@ wheels = [
 ]
 
 [[package]]
-name = "ruptures"
-version = "1.1.10"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-    { name = "scipy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/64/32/3bcf5a62479b4d83187f872fc68b918b59285f560bee4f37c5d49b1d957a/ruptures-1.1.10.tar.gz", hash = "sha256:76b998f10709045e91a5f44173dc574bf98a106fd3bf22ec3c63b298a02df031", size = 320689, upload-time = "2025-09-10T09:48:02.917Z" }
-
-[[package]]
 name = "scikit-learn"
 version = "1.9.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2681,7 +2671,6 @@ dependencies = [
     { name = "numpy" },
     { name = "pandas" },
     { name = "pooch" },
-    { name = "ruptures" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "sounddevice" },
@@ -2706,7 +2695,6 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "pooch", specifier = ">=1.9.0" },
-    { name = "ruptures", specifier = ">=1.1.10" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "sounddevice", specifier = ">=0.5.6" },
