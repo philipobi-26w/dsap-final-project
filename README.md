@@ -17,7 +17,8 @@ It uses only classical DSP and machine learning. The frame features start from M
    - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
    - Optionally, the channel is normalised: `--cmn-prior-s` subtracts the session's running mean from every frame, and `--warp-s 3` instead applies feature warping (Pelecanos & Sridharan 2001), mapping every feature to a standard normal by its rank among the last 3 s of voiced frames. Warping is applied to the background files too, so pretraining and streaming match. Both are off by default; try them on real recordings.
 3. **Clustering unknown speakers** (`diarization`):
-   - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once two consecutive steps resemble no known one.
+   - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once a few consecutive steps (2, 4 or 6, tuned) resemble no known one, and merges two speakers whose centroids become similar (also tuned on or off).
+   - **Delayed:** the online clusterer, but each step is labelled with the newest decision up to 0.5 s later. The timeline trails the audio by a fixed 0.5 s, and changes of speaker show up with less lag. `live --delay` shows it.
    - **Offline:** agglomerative re-clustering after the session ends. Each label comes from the window centred on its step, i.e. with look-ahead.
    - **Spectral:** like offline, but spectral clustering ([spectralcluster](https://github.com/wq2012/SpectralCluster), Wang et al. 2018), which picks the number of speakers from the eigengap of the affinity matrix.
 4. **Evaluation on synthetic conversations.** Utterances of unseen speakers are concatenated into turns with pauses. The diarization error rate (DER) is computed on 10 ms frames, without a collar: missed speech + false alarm + speaker confusion, divided by speech time. Clusters are mapped to true speakers one to one. Thresholds and window lengths are tuned on **dev** speakers' conversations, and the results are reported on **eval** speakers' conversations.
@@ -72,7 +73,7 @@ The run does the following:
 3. Builds 10 dev and 10 eval conversations, each with 3 speakers and 16 turns.
 4. For every method (`--methods`) and window length:
    - fits the embedding
-   - tunes the online, offline and spectral thresholds on dev
+   - tunes the online, delayed, offline and spectral settings on dev (thresholds, plus confirmation steps and merging for online and delayed)
    - scores eval
 
 It writes these files:
@@ -92,6 +93,8 @@ uv run python -m speakerid live --replay data/runs/default/demo_conversation.wav
 ```
 
 The window shows a timeline per speaker, who is speaking now, and talk time, share and turn counts.
+
+With `--delay`, labels appear 0.5 s late but switch sooner after a change of speaker (the delayed mode, with its own tuned settings).
 
 When you close the window:
 

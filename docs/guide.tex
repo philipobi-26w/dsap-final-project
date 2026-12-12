@@ -443,7 +443,7 @@ module; \code{experiment} and \code{live} compose the stages, and
     \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
     \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA, PLDA                           & \code{EmbeddingModel}                      \\
     \code{streaming}     & steps from frames; the complete audio-to-timeline chain                               & \code{StepEmbedder}, \code{Diarizer}       \\
-    \code{diarization}   & online, offline and spectral clustering, spans, talk-time statistics                  & \code{OnlineClusterer}                     \\
+    \code{diarization}   & online, delayed, offline and spectral clustering, spans, talk-time statistics         & \code{OnlineClusterer}                     \\
     \code{conversations} & synthetic conversations: layout, audio, ground truth                                  & \code{build\_conversations}                \\
     \code{evaluation}    & diarization error rate                                                                & \code{score\_diarization}                  \\
     \code{experiment}    & pretrain, tune on dev, score eval, save the model                                     & \code{run\_diarization}                    \\
@@ -743,7 +743,8 @@ and picks the settings.
         window length, the threshold of node~\nodenum{14} is tried at $\theta =
           0, 0.05, \dots, 0.95$ (for PLDA scores $-40, -37, \dots, 20$), and the
         value with the lowest DER on the dev conversations is kept, separately
-        for online, offline and spectral
+        for online, delayed, offline and spectral (online and delayed
+        also try 2, 4 and 6 confirmation steps, with speaker merging on and off)
         (\code{experiment.run\_diarization}). The
         setting with the lowest online dev DER is saved as \code{model.joblib}:
         the feature and VAD configurations, the \code{Embedder} and the tuned
@@ -2304,7 +2305,9 @@ the new speaker dominates the window, plus one or two steps to open a new
 speaker; with $W = \SI{1.5}{s}$ the timeline switches about a second after
 the true change. A longer window gives more reliable embeddings but reacts
 more slowly: this is the central trade-off the evaluation measures when it
-tunes $W$ (\cref{sec:experiment}).
+tunes $W$ (\cref{sec:experiment}). The delayed mode
+(\cref{sec:delayed}) trades a fixed display latency of \SI{0.5}{s} for
+much of this lag.
 
 % ---------------------------------------------------------------------------
 \Needspace{10\baselineskip}
@@ -2314,9 +2317,10 @@ tunes $W$ (\cref{sec:experiment}).
 \begin{incontext}
   \textbf{Module} \code{diarization.py}. \textbf{Reads}
   \code{ClusteringConfig}: the online similarity threshold $\theta$, the
-  offline threshold $\theta_\text{off}$, the spectral p-percentile
-  $p$ (all tuned on dev conversations) and
-  \code{confirm\_steps} $= 2$. \textbf{Receives} a sequence of \code{Step}s,
+  number of confirmation steps and whether speakers are merged, the same
+  three for the delayed mode and its delay (\SI{0.5}{s}), the
+  offline threshold $\theta_\text{off}$ and the spectral p-percentile
+  $p$ (all but the delay tuned on dev conversations). \textbf{Receives} a sequence of \code{Step}s,
   one every $\Delta = \SI{0.25}{s}$, and the embedder's \code{similarity}
   function. Each step says whether it is speech
   and, for most speech steps, carries a unit-length embedding of the voiced
@@ -2334,6 +2338,9 @@ class OnlineClusterer:
     def __init__(self, config: ClusteringConfig, similarity: Similarity) -> None
     def update(self, step: Step) -> int | None
 def cluster_online(steps, config, *, similarity) -> list[int | None]
+def cluster_delayed(steps, config, *, similarity, step_s: float) -> list[int | None]
+def delay_labels(steps, decisions, delay_steps: int) -> list[int | None]
+def as_delayed(config) -> ClusteringConfig       # the delayed mode's online settings
 def cluster_offline(steps, config, *, similarity, centre_shift: int) -> list[int | None]
 def cluster_spectral(steps, config, *, similarity, centre_shift: int) -> list[int | None]
 def to_spans(steps, labels, names=None) -> list[Span]
@@ -2433,6 +2440,54 @@ embedding method and window length and is therefore tuned on dev
 conversations (\cref{sec:experiment}); the tuned online cosine thresholds are low
 (0 to 0.25), because a single short window is noisy. PLDA thresholds are
 log-likelihood ratios and searched on their own grid (\cref{sec:plda}).
+\code{confirm\_steps} is tuned together with $\theta$ (2, 4 or 6): more
+confirmation steps open fewer spurious speakers but react later to a real
+new one.
+
+\paragraph{Where the online errors come from.} On the eval conversations
+(\code{plda}, $W = \SI{1.5}{s}$, before the changes below), online
+speaker confusion was 23.6\,\% of the speech time: 10.7\,\% within
+\SI{2}{s} of a change of speaker, 8.3\,\% in extra speakers that the
+clusterer had opened by mistake, and only 4.6\,\% in the middle of a turn.
+After a change, the correct label took about \SI{1}{s} to appear (median),
+with turns of \SI{7}{s} on average. Online clustering thus rarely decides
+wrongly; it decides late, and it keeps its mistakes. Two additions address
+this: merging speakers, and the delayed mode.
+
+\paragraph{Merging speakers.} With \code{merge\_speakers}, after a step has
+joined speaker $k$, the updated centroid of $k$ is compared with every
+other speaker's centroid by the same \code{similarity}. If the best one
+reaches $\theta$, the two are merged into the lower index: their sums and
+counts are added, and the other speaker becomes inactive. Its index is
+never reused, so labels already returned keep their meaning: online labels
+are never rewritten, and the steps of the merged speaker before the merge
+still count as a separate speaker in the evaluation. Only later steps
+benefit. The tuning tries merging on and off.
+
+\subsection{Delayed: a fixed latency instead of the window's lag}
+\label{sec:delayed}
+
+The online label of step $i$ comes from the window \emph{ending} at step
+$i$, which after a change of speaker still holds mostly the previous one.
+The delayed mode runs the same online clusterer (with its own tuned
+threshold, confirmation steps and merging, \code{as\_delayed}) but labels
+each speech step with the newest decision among the steps $i, \dots, i + d$,
+where $d = \code{delay\_s} / \Delta = 2$:
+\begin{lstlisting}
+def delayed_label(steps, decisions, i, delay_steps):
+    if not steps[i].speech:
+        return None
+    later = decisions[i : i + delay_steps + 1]
+    return next((d for d in reversed(later) if d is not None), decisions[i])
+\end{lstlisting}
+Step $i$'s label is thus known \SI{0.5}{s} after the step ends: the display
+trails the audio by a fixed half second, but a change of speaker appears up
+to half a second sooner relative to the speech. The delayed mode uses no
+information later than $t + \SI{0.5}{s}$, so it is still a real-time
+system, reported separately from the strictly causal online mode. In the
+live demo \code{live --delay} shows it: \code{Diarizer(model, delayed=True)}
+keeps the online decisions and settles each step's label once
+$d$ later decisions exist.
 
 \subsection{Offline: agglomerative re-clustering}
 
@@ -2460,7 +2515,7 @@ halves to even). The caller computes $s$ and passes it as
 falls back to its own, and then to the previous step's label. Finally, the
 arbitrary cluster numbers are renumbered in order of first appearance, so
 the first speaker heard is again Speaker~1. The live demo applies this with
-\code{--recluster}; the evaluation reports all three modes, which shows what real
+\code{--recluster}; the evaluation reports all four modes, which shows what real
 time costs.
 
 \subsection{Spectral clustering}
@@ -2734,7 +2789,7 @@ computed per conversation, since summed counts would let errors cancel.
   the window lengths (0.75, 1.5, \SI{3}{s}) and the threshold grids (0,
   0.05, \dots, 0.95; for PLDA scores $-40, -37, \dots, 20$). \textbf{Uses} every other stage: speaker groups
   (background for learning; dev and eval only in conversations), features,
-  embedders, the streaming step embedder, the online, offline and spectral
+  embedders, the streaming step embedder, the online, delayed, offline and spectral
   clusterers, and the DER. \textbf{Produces} a \code{DiarizationResult} (dev
   and eval tables, the groups, the best model) and the files of the run
   directory.
@@ -2766,19 +2821,24 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
           \item compute the steps of every dev and eval conversation with
                 \code{embed\_steps} (in parallel); the steps do not depend on the
                 clustering, so they are computed once and clustered many times;
-          \item for each mode (online, offline, spectral): cluster the dev steps with
-                every threshold of the grid (the PLDA grid for \code{plda}
-                online and offline; spectral always searches the 0--0.95 grid,
-                as its threshold is a percentile), keep the threshold with the lowest
-                pooled dev DER (ties keep the lower threshold), and score both dev
-                and eval with it. Each result becomes a row of the dev and eval
-                tables.
+          \item for each mode (online, delayed, offline, spectral): cluster the dev steps with
+                every candidate setting (\code{\_candidates}): each threshold of the
+                grid (the PLDA grid for \code{plda}; spectral always searches the
+                0--0.95 grid, as its threshold is a percentile), and for online
+                and delayed also 2, 4 or 6 confirmation steps with merging off
+                and on. Keep the setting with the lowest pooled dev DER (ties
+                keep the first: lower threshold, fewer steps, no merging) and
+                score both dev and eval with it. Each result becomes a row of
+                the dev and eval tables, with the tuned threshold and, for online
+                and delayed, \code{confirm\_steps} and \code{merge\_speakers}.
+                The online labels of a setting are computed once and shared by
+                the online and the delayed mode.
         \end{enumerate}
   \item \textbf{Model selection.} The setting (method and window) with the
         lowest \emph{online} dev DER becomes the model for the live demo: a
         \code{DiarizerModel} with the feature and VAD configurations, the
-        fitted embedder and the clustering configuration with the three tuned
-        thresholds.
+        fitted embedder and the clustering configuration with the tuned
+        settings of all four modes.
   \item \textbf{Inputs saved.} \code{speakers.csv}, \code{conversations.csv}
         and the first eval conversation as \code{demo\_conversation.wav} and
         \code{.csv}.
@@ -3150,7 +3210,10 @@ the default shown.
     \code{ClusteringConfig}   & \code{online\_threshold}               & 0.5                          & $\theta$ (tuned)                                                     \\
                               & \code{offline\_threshold}              & 0.5                          & $\theta_\text{off}$ (tuned)                                          \\
                               & \code{spectral\_threshold}             & 0.95                         & spectral p-percentile $p$ (tuned)                                    \\
-                              & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker                                \\
+                              & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker (tuned)                        \\
+                              & \code{merge\_speakers}                 & \code{True}                  & merge online speakers whose centroids reach $\theta$ (tuned)         \\
+                              & \code{delay\_s}                        & 0.5                          & latency of the delayed mode                                          \\
+                              & \code{delayed\_threshold}, \dots       & 0.5, 2, \code{True}          & threshold, confirmation steps and merging of the delayed mode (tuned) \\
     \midrule
     \code{ConversationConfig} & \code{n\_conversations}                & 10                           & per group (dev, eval)                                                \\
                               & \code{speakers\_per\_conversation}     & 3                            &                                                                      \\
@@ -3163,6 +3226,7 @@ the default shown.
                               & \code{window\_s}                       & (0.75, 1.5, 3)               & window candidates                                                    \\
                               & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$, $\theta_\text{off}$ and $p$                 \\
                               & \code{plda\_thresholds}                & ($-40, -37, \dots, 20$)      & candidates for $\theta$ and $\theta_\text{off}$ with PLDA            \\
+                              & \code{confirm\_steps}                  & (2, 4, 6)                    & confirmation steps tried by online and delayed                       \\
     \midrule
     \code{ExperimentConfig}   & \code{output\_dir}                     & \code{data/runs/default}     & results and model                                                    \\
                               & \code{cache\_dir}                      & \code{data/cache}            & feature cache; \code{None} disables it                               \\
