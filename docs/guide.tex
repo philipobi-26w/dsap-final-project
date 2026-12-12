@@ -231,43 +231,51 @@ fields is in \cref{app:config}).
 
 \subsection{How well it works}
 
-\Cref{tab:headline} shows the first full run (December 2026) on the eval
-conversations, for the setting each method chose on the dev conversations.
-\emph{Online} is the real-time clustering; \emph{offline} re-clusters the
-whole session at the end and may look ahead. The \code{stats} method uses no
-speaker labels in pretraining; \code{lda} and \code{ubm} do.
+\Cref{tab:headline} shows the full run of 12 December 2026 on the eval
+conversations, for the window length each method and mode chose on the dev
+conversations. \emph{Online} is the strictly causal real-time clustering;
+\emph{delayed} is the same with a fixed display latency of \SI{0.5}{s};
+\emph{offline} (agglomerative) and \emph{spectral} re-cluster the whole
+session at the end and may look ahead. The \code{stats} method uses no
+speaker labels in pretraining; the other three do.
 
 \begin{table}[htbp]
   \centering
   \small
   \caption{Eval DER (lower is better) of the setting with the lowest dev DER,
-    per method and mode. Missed speech is about 2\,\% and false alarm about
-    2.4\,\% in every row; the rest is speaker confusion.}
+    per method and mode. Online and delayed chose $W = \SI{1.5}{s}$ for
+    every method, offline and spectral $W = \SI{3}{s}$. Missed speech is
+    about 2\,\% and false alarm 2.4\,\% in every cell; the rest is speaker
+    confusion.}
   \label{tab:headline}
   \begin{tabular}{@{}l c c c c@{}}
     \toprule
-    Method                                          & Online DER    & window      & Offline DER   & window    \\
+    Method                                          & Online        & Delayed       & Offline       & Spectral      \\
     \midrule
-    \code{stats}: window statistics, no pretraining & 0.43          & \SI{3}{s}   & 0.34          & \SI{3}{s} \\
-    \code{lda}: statistics projected by LDA         & 0.35          & \SI{3}{s}   & 0.18          & \SI{3}{s} \\
-    \code{ubm}: adapted GMM supervectors + LDA      & \textbf{0.26} & \SI{1.5}{s} & \textbf{0.14} & \SI{3}{s} \\
+    \code{stats}: window statistics, no pretraining & 0.47          & 0.44          & 0.36          & 0.36          \\
+    \code{lda}: statistics projected by LDA         & 0.39          & 0.33          & 0.22          & 0.11          \\
+    \code{ubm}: adapted GMM supervectors + LDA      & 0.28          & 0.22          & 0.13          & 0.08          \\
+    \code{plda}: \code{ubm} scored by PLDA          & \textbf{0.28} & \textbf{0.22} & \textbf{0.08} & \textbf{0.07} \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Pretraining on other speakers clearly helps, the GMM-based embedding is the
-best, and real time costs about a factor of two in DER compared with
-re-clustering afterwards. The conversations are simulated (clean studio
-audio, no overlapping speech), so real recordings will be harder.
-\Cref{fig:demo} shows what the result looks like on one eval conversation.
+Pretraining on other speakers clearly helps, and the GMM-based embeddings
+are the best; PLDA scoring adds most when the whole session is re-clustered.
+Half a second of delay removes about a fifth of the online error, and
+re-clustering afterwards with spectral clustering cuts it to a quarter. The
+conversations are simulated (clean studio audio, no overlapping speech), so
+real recordings will be harder. \Cref{fig:demo} shows what the result looks
+like on one eval conversation.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{demo_timeline.pdf}
-  \caption{One eval conversation: the true speakers (top), the online
-    labels of the saved model (middle) and the offline re-clustering
-    (bottom). Colours of different rows are not related, since the system
-    does not know the speakers' identities.}
+  \caption{One eval conversation: the true speakers (top), the online and
+    delayed labels of the saved model (\code{ubm}, $W = \SI{1.5}{s}$), and
+    the spectral re-clustering of the same steps (bottom). Colours of
+    different rows are not related, since the system does not know the
+    speakers' identities.}
   \label{fig:demo}
 \end{figure}
 
@@ -2925,51 +2933,54 @@ print(model.embedder.ubm.means_.shape)    # (64, 63)
 \subsection{Reading the results}
 
 Each row of \code{dev.csv} and \code{eval.csv} is one method, window length
-and mode with its tuned \code{threshold}, the pooled \code{der}, its parts
-\code{missed}, \code{false\_alarm} and \code{confusion} as fractions of the
-speech time, and the mean \code{speaker\_count\_error}.
-\Cref{tab:eval} lists the eval table of the first full run; \cref{fig:dermethod}
-shows the settings chosen on dev.
+and mode with its tuned \code{threshold} (and for online and delayed
+\code{confirm\_steps} and \code{merge\_speakers}), the pooled \code{der},
+its parts \code{missed}, \code{false\_alarm} and \code{confusion} as
+fractions of the speech time, and the mean \code{speaker\_count\_error}.
+\Cref{tab:eval} lists the eval DER and speaker-count error of the full run
+of 12 December 2026; \cref{fig:dermethod} shows the settings chosen on dev
+with their parts.
 
 \begin{table}[htbp]
   \centering
   \small
-  \caption{Eval results of the first full run (84 background speakers with
-    100 files each; 10 dev and 10 eval conversations of 3 speakers;
-    $\Delta = \SI{0.25}{s}$). Thresholds were tuned on dev. Settings chosen
-    on dev are in bold.}
+  \setlength{\tabcolsep}{4.5pt}
+  \caption{Eval DER and speaker-count error (Cnt) per method, window length
+    $W$ and mode (84 background speakers with 100 files each; 10 dev and 10
+    eval conversations of 3 speakers; $\Delta = \SI{0.25}{s}$, delay
+    \SI{0.5}{s}). Every cell has its own threshold (and confirmation steps
+    and merging) tuned on dev; the window chosen on dev per method and mode
+    is in bold. Missed speech is 1.6 to 2.5\,\% and false alarm 2.4\,\%
+    throughout; the rest is confusion.}
   \label{tab:eval}
-  \begin{tabular}{@{}l c l c c c c c c@{}}
+  \begin{tabular}{@{}l c cc cc cc cc@{}}
     \toprule
-    Method         & $W$ (s)      & Mode             & $\theta$ & DER            & Missed & False al. & Confusion & Count err. \\
+           &         & \multicolumn{2}{c}{Online} & \multicolumn{2}{c}{Delayed} & \multicolumn{2}{c}{Offline} & \multicolumn{2}{c@{}}{Spectral}                                                                                         \\
+    \cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(lr){7-8} \cmidrule(l){9-10}
+    Method & $W$ (s) & DER                        & Cnt                         & DER                         & Cnt                             & DER            & Cnt & DER            & Cnt \\
     \midrule
-    stats          & 0.75         & online           & 0.05     & 0.463          & 0.020  & 0.024     & 0.419     & 0.2        \\
-    stats          & 0.75         & offline          & 0.00     & 0.519          & 0.018  & 0.024     & 0.476     & 0.9        \\
-    stats          & 1.5          & online           & 0.00     & 0.511          & 0.020  & 0.024     & 0.467     & 0.9        \\
-    stats          & 1.5          & offline          & 0.10     & 0.443          & 0.016  & 0.024     & 0.402     & 0.7        \\
-    \textbf{stats} & \textbf{3}   & \textbf{online}  & 0.15     & \textbf{0.433} & 0.020  & 0.024     & 0.389     & 0.8        \\
-    \textbf{stats} & \textbf{3}   & \textbf{offline} & 0.30     & \textbf{0.342} & 0.014  & 0.024     & 0.304     & 2.1        \\
+    stats  & 0.75    & 0.460                      & 0.7                         & 0.433                       & 0.7                             & 0.408          & 1.8 & 0.358          & 0.8 \\
+    stats  & 1.5     & \textbf{0.465}             & 1.1                         & \textbf{0.439}              & 1.1                             & 0.406          & 1.2 & 0.403          & 0.7 \\
+    stats  & 3       & 0.465                      & 0.8                         & 0.432                       & 1.0                             & \textbf{0.359} & 1.0 & \textbf{0.356} & 1.1 \\
     \midrule
-    lda            & 0.75         & online           & 0.15     & 0.373          & 0.020  & 0.024     & 0.329     & 1.9        \\
-    lda            & 0.75         & offline          & 0.10     & 0.400          & 0.018  & 0.024     & 0.358     & 1.7        \\
-    lda            & 1.5          & online           & 0.10     & 0.400          & 0.020  & 0.024     & 0.356     & 0.6        \\
-    lda            & 1.5          & offline          & 0.20     & 0.257          & 0.016  & 0.024     & 0.217     & 2.3        \\
-    \textbf{lda}   & \textbf{3}   & \textbf{online}  & 0.25     & \textbf{0.349} & 0.020  & 0.024     & 0.305     & 0.8        \\
-    \textbf{lda}   & \textbf{3}   & \textbf{offline} & 0.30     & \textbf{0.184} & 0.014  & 0.024     & 0.145     & 2.9        \\
+    lda    & 0.75    & 0.371                      & 0.5                         & 0.326                       & 0.5                             & 0.350          & 3.3 & 0.307          & 1.0 \\
+    lda    & 1.5     & \textbf{0.386}             & 1.1                         & \textbf{0.328}              & 1.1                             & 0.292          & 7.0 & 0.527          & 1.7 \\
+    lda    & 3       & 0.421                      & 1.0                         & 0.353                       & 1.3                             & \textbf{0.217} & 5.8 & \textbf{0.106} & 0.2 \\
     \midrule
-    ubm            & 0.75         & online           & 0.10     & 0.313          & 0.020  & 0.024     & 0.269     & 2.5        \\
-    ubm            & 0.75         & offline          & 0.05     & 0.266          & 0.018  & 0.024     & 0.224     & 2.0        \\
-    \textbf{ubm}   & \textbf{1.5} & \textbf{online}  & 0.10     & \textbf{0.256} & 0.020  & 0.024     & 0.212     & 1.3        \\
-    ubm            & 1.5          & offline          & 0.15     & 0.227          & 0.016  & 0.024     & 0.186     & 4.9        \\
-    ubm            & 3            & online           & 0.25     & 0.320          & 0.020  & 0.024     & 0.276     & 1.7        \\
-    \textbf{ubm}   & \textbf{3}   & \textbf{offline} & 0.20     & \textbf{0.138} & 0.014  & 0.024     & 0.100     & 1.5        \\
+    ubm    & 0.75    & 0.308                      & 0.8                         & 0.253                       & 0.8                             & 0.279          & 3.2 & 0.170          & 0.3 \\
+    ubm    & 1.5     & \textbf{0.280}             & 0.4                         & \textbf{0.222}              & 0.4                             & 0.232          & 3.4 & 0.183          & 0.3 \\
+    ubm    & 3       & 0.327                      & 0.8                         & 0.268                       & 0.8                             & \textbf{0.132} & 0.9 & \textbf{0.079} & 0.1 \\
+    \midrule
+    plda   & 0.75    & 0.270                      & 0.4                         & 0.210                       & 0.4                             & 0.238          & 2.2 & 0.161          & 0.2 \\
+    plda   & 1.5     & \textbf{0.277}             & 0.4                         & \textbf{0.220}              & 1.7                             & 0.183          & 0.9 & 0.106          & 0.0 \\
+    plda   & 3       & 0.279                      & 0.0                         & 0.214                       & 0.0                             & \textbf{0.079} & 0.7 & \textbf{0.069} & 0.0 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.8\linewidth]{der_by_method.pdf}
+  \includegraphics[width=\linewidth]{der_by_method.pdf}
   \caption{Eval DER and its parts for the window length chosen on dev, per
     method and mode.}
   \label{fig:dermethod}
@@ -2981,13 +2992,24 @@ Observations:
         methods, since they depend only on the VAD; almost all of the error is
         confusion between speakers.
   \item Speaker-discriminative pretraining helps: \code{lda} beats
-        \code{stats}, and \code{ubm} beats both.
-  \item Offline is better than online, mostly with long windows, which it
-        can centre on each step. It often finds too many speakers (speaker-count errors
-        of up to 5): small extra clusters of a few windows each, which cost little
-        DER but would clutter the live timeline.
-  \item Online, longer windows are not always better: they embed more
-        reliably but react later to speaker changes.
+        \code{stats}, and \code{ubm} and \code{plda} beat both. PLDA scoring
+        matters little online, where each step is compared with a few
+        centroids, and most in re-clustering, where all pairs of steps are
+        compared (offline 0.079 against 0.132 at \SI{3}{s}).
+  \item Online, the window length hardly matters for \code{plda} (0.27 to
+        0.28): longer windows embed more reliably but react later to a change
+        of speaker. The delayed mode cuts the online DER by 0.05 to 0.06 for
+        every method and window, because most online confusion is the late
+        switch after a change (\cref{sec:delayed}).
+  \item Offline and spectral are best with long windows, which they can
+        centre on each step. Agglomerative clustering often finds too many
+        speakers (count errors of up to 7): small extra clusters that cost
+        little DER but would clutter the timeline. Spectral clustering picks
+        the number of speakers from the eigengap and gets it right almost
+        always with the pretrained embeddings.
+  \item When the eigengap picks the wrong number, though, whole
+        conversations go wrong: \code{lda} at \SI{1.5}{s} scores 0.527 on
+        eval against 0.268 on dev.
   \item With 10 conversations per group the numbers carry noticeable
         noise; differences of a few points should not be over-interpreted.
 \end{itemize}
