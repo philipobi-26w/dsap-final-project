@@ -274,7 +274,7 @@ def _fit_ubm_if_needed(
     if not {"ubm", "plda"} & set(config.tuning.methods):
         return None
     print("fitting the UBM", flush=True)
-    return fit_ubm(background, config.embedding, hop_s=config.features.hop_s)
+    return fit_ubm(background, config.embedding)
 
 
 def run_diarization(config: ExperimentConfig) -> DiarizationResult:

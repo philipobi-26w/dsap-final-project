@@ -15,7 +15,7 @@ from speakerid.diarization import (
     speaker_name,
     to_spans,
 )
-from speakerid.embedding import MIN_WINDOW_FRAMES, warper
+from speakerid.embedding import MIN_WINDOW_FRAMES
 from speakerid.features import StreamingFeatures
 from speakerid.protocol import (
     DiarizerModel,
@@ -52,7 +52,6 @@ class StepEmbedder:
         self._prior = (
             None if config.cmn_prior_s is None else config.cmn_prior_s / features.hop_s
         )
-        self._warper = warper(config, features.hop_s)
         self._sum: NDArray[np.float64] | None = None
         self._count = 0
         self._rows: deque[tuple[int, NDArray[np.float64]]] = deque()
@@ -85,8 +84,6 @@ class StepEmbedder:
         return [self._emit(self._n_frames)]
 
     def _normalise(self, rows: NDArray[np.float64]) -> NDArray[np.float64]:
-        if self._warper is not None:
-            return self._warper.warp(rows)
         if self._prior is None:
             return rows
         # Running mean with the background mean (zero after z-scoring) as a
