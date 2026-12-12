@@ -15,9 +15,11 @@ It uses only classical DSP and machine learning. The frame features start from M
    - Features come in causal chunks with about 70 ms of look-ahead (the deltas need four frames ahead). The background files go through the same chunks.
    - Every 0.25 s, a step is labelled speech or silence by its energy, measured against a running noise floor so that it works at any microphone gain.
    - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
+   - Optionally (`--change-penalty 1`), a speaker change is detected with the Bayesian information criterion (BIC, via [ruptures](https://centre-borelli.github.io/ruptures-docs/)) on the voiced frames of the last 2 s, and the window then restarts at the change point instead of mixing in the previous speaker. Off by default: on the dev conversations most detections were false and came about 1 s late, and the online DER rose (0.226 to 0.24).
    - Optionally, the channel is normalised: `--cmn-prior-s` subtracts the session's running mean from every frame, and `--warp-s 3` instead applies feature warping (Pelecanos & Sridharan 2001), mapping every feature to a standard normal by its rank among the last 3 s of voiced frames. Warping is applied to the background files too, so pretraining and streaming match. Both are off by default; try them on real recordings.
 3. **Clustering unknown speakers** (`diarization`):
    - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once a few consecutive steps (2, 4 or 6, tuned) resemble no known one, and merges two speakers whose centroids become similar (also tuned on or off).
+   - **Enrolled speakers:** speakers enrolled beforehand (`enrol`, below) are named on the timeline. The clustering itself is unchanged; after every step, each online speaker whose centroid resembles an enrolment closely enough (one to one) takes that name. Everyone else stays *Speaker k*.
    - **Delayed:** the online clusterer, but each step is labelled with the newest decision up to 0.5 s later. The timeline trails the audio by a fixed 0.5 s, and changes of speaker show up with less lag. `live --delay` shows it.
    - **Offline:** agglomerative re-clustering after the session ends. Each label comes from the window centred on its step, i.e. with look-ahead.
    - **Spectral:** like offline, but spectral clustering ([spectralcluster](https://github.com/wq2012/SpectralCluster), Wang et al. 2018), which picks the number of speakers from the eigengap of the affinity matrix.
@@ -85,6 +87,29 @@ It writes these files:
 
 Use `--speakers-per-conversation` and `--n-conversations` to vary the task.
 
+### Measure what enrolment brings
+
+```bash
+uv run python -m speakerid evaluate-enrolment --output-dir data/runs/default
+```
+
+For `ubm` and `plda` at 1.5 s (`--methods`, `--window-s`), this enrols 0, 4, 8 or all 12 speakers of each group (`--n-enrolled`) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. The naming threshold is tuned on dev, pooled over the numbers of enrolled speakers: the lowest DER among the thresholds that name at most 5 % of unknown speech wrongly. It is also stored in the run's `model.joblib` for `live`. The eval results go to `enrolment.csv`:
+
+- the DER, with enrolled labels fixed to their speakers (a wrong name counts as confusion);
+- `identification_accuracy`: the share of enrolled speakers' speech that carries their own name;
+- `false_acceptance`: the share of unknown speakers' speech wrongly given an enrolled name.
+
+First result (ubm, delayed mode): 86 % of enrolled speakers' speech gets the right name, but the threshold tuned on the 12 dev speakers names 16–28 % of the eval unknowns' speech wrongly, and the DER does not improve (0.222 → 0.23). With PLDA scores almost nobody is named. See the guide's enrolment section.
+
+### Enrol yourself
+
+```bash
+uv run python -m speakerid enrol Alice --record 30                 # 30 s from the microphone
+uv run python -m speakerid enrol Bob --files bob1.wav bob2.wav     # recordings of Bob alone
+```
+
+The audio is stored in `<run-dir>/enrolled/<name>/`, so enrolling again adds to it. It is embedded with the run's model when `live` starts, so enrolments survive a new `evaluate`. Read or talk for at least 10–30 s, with the microphone you will use for the session. `live` recognises enrolled speakers by name (`--no-enrolled` to ignore them); the naming prompt at the end only asks about the others.
+
 ### Live demo
 
 ```bash
@@ -125,11 +150,13 @@ result.eval
 | `features` | MFCCs with deltas, pYIN pitch and voicing, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
 | `vad` | Streaming voiced-frame selection with an adaptive noise floor |
 | `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA, PLDA |
-| `streaming` | `StepEmbedder` (frames to one embedding per step, with channel normalisation) and `Diarizer` (audio to timeline) |
-| `diarization` | Online leader-follower, offline agglomerative and spectral clustering, spans and talk-time statistics |
+| `change` | BIC speaker-change detection on the recent voiced frames |
+| `streaming` | `StepEmbedder` (frames to one embedding per step, with channel normalisation and optional change detection) and `Diarizer` (audio to timeline) |
+| `diarization` | Online leader-follower (optionally seeded with enrolled speakers), offline agglomerative and spectral clustering, spans and talk-time statistics |
+| `enrolment` | Enrolled speakers: held-out utterances, centroids from recordings, the `enrolled/` folder of a run |
 | `conversations` | Synthetic conversations: building, rendering, streamed features, frame ground truth |
-| `evaluation` | DER with the optimal speaker mapping |
-| `experiment` | Composes the stages, tunes on dev, scores eval, saves results and the model |
+| `evaluation` | DER with the optimal speaker mapping; identification accuracy and false acceptance of enrolled names |
+| `experiment` | Composes the stages, tunes on dev, scores eval, saves results and the model; the enrolment experiment |
 | `live` | Microphone / replay input, the live matplotlib window, naming and export |
 
 `docs/guide.tex` is a guide to the code, from the big picture to the details of every stage. It includes the figures in `proposal/figures/`. Build it from the project root with Docker (no local TeX needed):

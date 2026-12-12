@@ -285,7 +285,9 @@ like on one eval conversation.
 
 \subsection{Installation and data}
 
-The project is a \code{uv} project (Python 3.14). \code{uv sync} installs
+The project is a \code{uv} project (Python 3.15; \code{python -m
+speakerid} restarts itself once with CPython's experimental JIT switched on,
+\code{PYTHON\_JIT=1}, which made no measurable difference here). \code{uv sync} installs
 everything, including \code{sounddevice}, which ships the PortAudio library
 for macOS and Windows. The corpus is VCTK 0.92 (\SI{11.7}{GB} zip); passing
 \code{--download} once fetches it from Edinburgh DataShare, checks its MD5,
@@ -298,14 +300,18 @@ unpacks only the chosen microphone's files into
 torch (about \SI{0.6}{GB} more in the virtual environment); spectral
 clustering comes from the small \code{spectralcluster} package.
 
-\subsection{The two commands}
+\subsection{The commands}
 
-The package has a command-line interface with two subcommands.
+The package has a command-line interface with four subcommands.
 
 \begin{lstlisting}[style=shell]
 uv run python -m speakerid evaluate [--download] [options]   # pretrain, tune, score, save model
-uv run python -m speakerid live [--replay FILE | --device DEV] [--recluster] [--run-dir DIR]
+uv run python -m speakerid live [--replay FILE | --device DEV] [--recluster] [--delay] [--run-dir DIR]
+uv run python -m speakerid enrol NAME (--record SECONDS | --files WAV ...) [--run-dir DIR]
+uv run python -m speakerid evaluate-enrolment [options]       # what enrolment brings
 \end{lstlisting}
+\code{enrol} and \code{evaluate-enrolment} are described with enrolment
+in \cref{sec:enrolment}.
 
 \paragraph{\code{evaluate}} runs the whole experiment: it draws the speaker
 groups, extracts and caches the background features, builds the dev and
@@ -351,7 +357,9 @@ demonstrate it. The evaluation writes one eval conversation as
 \code{demo\_conversation.wav} for this purpose. When the window is closed,
 the session is optionally re-clustered (\code{--recluster}), the terminal
 asks for each speaker's name (Enter keeps ``Speaker~$k$''), and the session
-is exported.
+is exported. Speakers enrolled with \code{enrol} are named on the timeline
+from the moment they are recognised and are not asked for
+(\code{--no-enrolled} ignores them; \cref{sec:enrolment}).
 
 \subsection{Files written}
 
@@ -366,6 +374,8 @@ is exported.
     \code{conversations.csv}                   & every utterance of every conversation: conversation, turn, speaker, utterance, start, end, group                                                                \\
     \code{dev.csv}, \code{eval.csv}            & one row per method, window length and mode: tuned threshold, DER, missed, false alarm, confusion (as fractions of speech time) and the mean speaker-count error \\
     \code{model.joblib}                        & the fitted \code{DiarizerModel} with the lowest online dev DER (\cref{sec:model-file})                                                                              \\
+    \code{enrolment.csv}                       & from \code{evaluate-enrolment}: DER, identification accuracy and false acceptance per method, mode and number of enrolled speakers (\cref{sec:enrolment})            \\
+    \code{enrolled/<name>/*.wav}               & enrolment recordings made with \code{enrol}                                                                                                                      \\
     \code{demo\_conversation.wav}, \code{.csv} & the first eval conversation and its true turns                                                                                                                  \\
     \midrule
     \multicolumn{2}{@{}l}{\emph{per live session, in \code{<run-dir>/sessions/YYYYmmdd-HHMMSS/}}}                                                                                                                \\
@@ -450,11 +460,13 @@ module; \code{experiment} and \code{live} compose the stages, and
     \code{features}      & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures}                   \\
     \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
     \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA, PLDA                           & \code{EmbeddingModel}                      \\
+    \code{change}        & optional BIC speaker-change detection                                                 & \code{ChangeDetector}                      \\
     \code{streaming}     & steps from frames; the complete audio-to-timeline chain                               & \code{StepEmbedder}, \code{Diarizer}       \\
     \code{diarization}   & online, delayed, offline and spectral clustering, spans, talk-time statistics         & \code{OnlineClusterer}                     \\
+    \code{enrolment}     & known speakers: held-out utterances, centroids, the \code{enrolled/} folder           & \code{enrol\_steps}, \code{load\_enrolled} \\
     \code{conversations} & synthetic conversations: layout, audio, ground truth                                  & \code{build\_conversations}                \\
-    \code{evaluation}    & diarization error rate                                                                & \code{score\_diarization}                  \\
-    \code{experiment}    & pretrain, tune on dev, score eval, save the model                                     & \code{run\_diarization}                    \\
+    \code{evaluation}    & diarization error rate; naming of enrolled speakers                                   & \code{score\_diarization}                  \\
+    \code{experiment}    & pretrain, tune on dev, score eval, save the model; the enrolment experiment           & \code{run\_diarization}                    \\
     \code{live}          & microphone or replay input, live plot, naming, export                                 & \code{run\_live}                           \\
     \code{\_\_main\_\_}  & the command-line interface                                                            & \code{main}                                \\
     \bottomrule
@@ -2273,6 +2285,47 @@ training windows warp each background file with its own warper, as if each
 file were a session. Like CMN it is off by default; setting both raises an
 error.
 
+\subsection{Optional speaker-change detection}
+\label{sec:change}
+
+The window behind a step lags the speech: right after a change of speaker
+it still holds mostly the previous one, which is the main source of online
+error (\cref{sec:online-errors}). A classical remedy is to detect the change
+itself and restart the window there. With \code{change\_penalty} set
+(\code{--change-penalty 1}), \code{StepEmbedder} asks a
+\code{change.ChangeDetector} at every step whether the voiced frames of the
+last \code{change\_history\_s} $= \SI{2}{s}$ (from the last change on)
+contain a change, using the Bayesian information
+criterion~\cite{chen1998bic}. One full-covariance Gaussian for all $n$
+frames is compared with two, one on either side of the best split $k$:
+\[
+  \Delta\text{BIC} = \tfrac{1}{2}\bigl(n \log\lvert\mat{\Sigma}\rvert
+  - k \log\lvert\mat{\Sigma}_1\rvert
+  - (n - k) \log\lvert\mat{\Sigma}_2\rvert\bigr)
+  - \lambda \cdot \tfrac{1}{2}\bigl(d + \tfrac{d(d+1)}{2}\bigr) \log n,
+\]
+and a change is declared if $\Delta\text{BIC} > 0$. The features are the
+cepstra $c_1, \dots, c_{12}$ of the z-scored frames ($d = 12$; $c_0$ follows
+loudness, and 63-dimensional covariances cannot be estimated from a fraction
+of a second). Both sides need at least \SI{0.3}{s} of voiced frames. The
+library \code{ruptures}~\cite{truong2020ruptures} does the search
+(\code{Binseg} with its \code{CostNormal}, whose segment cost
+$n \log\lvert\mat{\Sigma}\rvert$ gives the likelihood terms, candidates every
+5 frames); the penalty $\lambda$ is \code{change\_penalty}. After a change at
+frame $c$, the window only holds frames from $c$ on, and grows back to $W$.
+
+\paragraph{It does not help here.} On the dev conversations (\code{ubm},
+$W = \SI{1.5}{s}$, about 150 true changes) the detector fired about once per
+second for $\lambda \le 1$, and only 3 to 6\,\% of its detections lay within
+\SI{0.5}{s} of a true change; it found at most a fifth of the true changes,
+with a median delay of about \SI{1}{s}. Over a fraction of a second, one
+speaker's cepstra vary more from sound to sound than two speakers' averages
+differ, and the detector needs about as much of the new voice as the
+embedding does, so it cannot shorten the lag. The best tuned online dev DER
+rose from 0.226 (off) to 0.236--0.242 ($\lambda = 0.5$ to 2); with
+$\lambda = 3$ it hardly ever fires. It is therefore off by default and kept
+for experiments, e.g.\ on real recordings with longer turns.
+
 \subsection{Batch and live use the same code}
 
 \code{embed\_steps(frames, \dots)} creates a \code{StepEmbedder}, pushes all
@@ -2452,7 +2505,7 @@ log-likelihood ratios and searched on their own grid (\cref{sec:plda}).
 confirmation steps open fewer spurious speakers but react later to a real
 new one.
 
-\paragraph{Where the online errors come from.} On the eval conversations
+\paragraph{Where the online errors come from.}\label{sec:online-errors} On the eval conversations
 (\code{plda}, $W = \SI{1.5}{s}$, before the changes below), online
 speaker confusion was 23.6\,\% of the speech time: 10.7\,\% within
 \SI{2}{s} of a change of speaker, 8.3\,\% in extra speakers that the
@@ -2554,6 +2607,155 @@ dictionary \code{\{index: name\}} and default to ``Speaker $k+1$''.
 all speech and the number of turns. A turn ends when someone else speaks,
 not at a pause: two spans of the same speaker separated only by silence are
 one turn.
+
+% ---------------------------------------------------------------------------
+\Needspace{10\baselineskip}
+\section{Enrolment: naming known speakers}
+\label{sec:enrolment}
+
+\begin{incontext}
+  \textbf{Modules} \code{enrolment.py} and \code{diarization.NamingClusterer};
+  the commands \code{enrol} and \code{evaluate-enrolment}. \textbf{Reads}
+  \code{EnrolmentConfig} (utterances per enrolled speaker, numbers of
+  enrolled speakers, the allowed false acceptance) and
+  \code{ClusteringConfig.enrolled\_threshold} $\theta_\text{enr}$ (and its
+  delayed counterpart). \textbf{Receives} recordings of known speakers
+  talking alone and the online steps of a session. \textbf{Produces}
+  online and delayed labels in which the enrolled speakers carry their
+  names; everyone else is still ``Speaker~$k$''.
+\end{incontext}
+
+\begin{lstlisting}
+def enrol_steps(name: str, steps: Sequence[Step]) -> EnrolledSpeaker
+def enrol_audio(name: str, audio, model: DiarizerModel) -> EnrolledSpeaker
+def load_enrolled(run_dir: Path, model: DiarizerModel) -> tuple[EnrolledSpeaker, ...]
+class NamingClusterer:            # OnlineClusterer + names
+    def __init__(self, config, similarity, enrolled: Sequence[EnrolledSpeaker]) -> None
+    def update(self, step: Step) -> int | None
+def score_enrolment(true, predicted, enrolled: Sequence[str]) -> EnrolmentScores
+def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, dict]
+\end{lstlisting}
+
+The system is open-set: it must separate voices it has never heard. Often,
+though, some of the people in a room are known in advance. Enrolment lets
+them record a short sample once, so that the system can show their names
+instead of ``Speaker~$k$'', while unknown voices are still told apart.
+
+\subsection{Enrolling}
+
+An enrolment recording of one speaker alone goes through exactly the same
+path as a session: \code{stream\_features}, \code{embed\_steps} with the
+model's window $W$. The \code{EnrolledSpeaker} keeps the sum of its step
+embeddings and their number; its centroid is their mean, comparable with
+the online centroids, which are means of the same kind of embedding.
+\code{enrol NAME --record 30} (or \code{--files}) stores the audio in
+\code{<run-dir>/enrolled/NAME/}; \code{load\_enrolled} embeds every folder
+with the current model, so enrolments stay valid when the model is
+refitted. Recording with the microphone of the session matters: the
+channel changes the embeddings (\cref{sec:cmn}).
+
+\subsection{Naming instead of seeding}
+
+The obvious design seeds the online clusterer with the enrolled centroids
+as speakers $0, \dots, K-1$. It failed in two ways. With the online
+threshold $\theta$, a step of an unknown voice often reached some enrolled
+centroid (with 4 to 8 enrolled speakers, 20 to 57\,\% of unknown speech
+was named after an enrolled speaker); with a stricter threshold for
+enrolled speakers, an enrolled speaker's own later steps no longer reached
+it, and the speaker was split into new ``unknown'' speakers. One
+threshold cannot both accept an enrolled speaker's steps and reject
+everyone else's: a single \SI{1.5}{s} window is too noisy.
+
+\code{NamingClusterer} therefore leaves the clustering alone. It runs the
+ordinary \code{OnlineClusterer}; after every step it compares the centroids
+of all online speakers with the enrolled centroids and assigns names one to
+one (Hungarian algorithm, highest similarity first), keeping a pair only if
+its similarity reaches $\theta_\text{enr}$. Labels $0, \dots, K-1$ are the
+enrolled speakers, $K + k$ the unnamed online speaker $k$. A centroid
+averages many steps, so the comparison is far more reliable than for single
+steps, and it firms up as a speaker keeps talking. The naming uses only the
+past, so it is causal; a name can still change later, in which case the
+speaker's steps carry two labels. The delayed mode names its own online
+decisions in the same way.
+
+\subsection{Scoring names}
+
+The DER's free mapping (\cref{sec:evaluation}) would forgive a wrong name: a
+cluster called ``Alice'' would simply be mapped to whoever spoke in it. So
+\code{score\_diarization} takes the enrolled names and lets an enrolled
+label map only to that speaker; naming someone else ``Alice'' counts as
+confusion. \code{score\_enrolment} adds two shares that need no mapping:
+\begin{description}
+  \item[identification accuracy] the share of enrolled speakers' speech
+        that carries their own name;
+  \item[false acceptance] the share of everyone else's speech that carries
+        some enrolled speaker's name.
+\end{description}
+
+\subsection{The experiment}
+
+\code{evaluate-enrolment} (\code{run\_enrolment}) uses the same groups and
+conversations as \code{evaluate}. Every dev and eval speaker is enrolled
+from 10 utterances (about \SI{30}{s}) that no conversation uses
+(\code{held\_out\_utterances}); then the first $n \in \{0, 4, 8, 12\}$ of
+a fixed random order of each group are enrolled, so the conversations mix
+enrolled and unknown voices. The settings for unknown voices are those
+tuned without enrolment. $\theta_\text{enr}$ is tuned once per method and
+mode on dev, pooled over $n = 4, 8, 12$, as a deployed system would use one
+value whoever is enrolled: the lowest dev DER among the thresholds whose
+dev false acceptance stays within 5\,\%
+(\code{EnrolmentConfig.max\_false\_acceptance}). The tuned thresholds of
+the saved model's method and window are written into
+\code{model.joblib} for the live demo; the table goes to
+\code{enrolment.csv}.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Eval results with $n$ of 12 speakers per group enrolled
+    ($W = \SI{1.5}{s}$; DER with fixed names; ID = identification accuracy,
+    FA = false acceptance). $n = 0$ is the system without enrolment.}
+  \label{tab:enrolment}
+  \begin{tabular}{@{}l l c c c c c@{}}
+    \toprule
+    Method & Mode    & $\theta_\text{enr}$ & $n$ & DER   & ID   & FA   \\
+    \midrule
+    ubm    & delayed & 0.5                 & 0   & 0.222 & --   & --   \\
+           &         &                     & 4   & 0.229 & 0.86 & 0.16 \\
+           &         &                     & 8   & 0.230 & 0.87 & 0.28 \\
+           &         &                     & 12  & 0.237 & 0.78 & --   \\
+    \midrule
+    ubm    & online  & 0.95                & 0   & 0.280 & --   & --   \\
+           &         &                     & 4   & 0.303 & 0.05 & 0.01 \\
+           &         &                     & 12  & 0.323 & 0.04 & --   \\
+    \midrule
+    plda   & delayed & 35                  & 0   & 0.220 & --   & --   \\
+           &         &                     & 4   & 0.241 & 0.05 & 0.00 \\
+           &         &                     & 12  & 0.241 & 0.02 & --   \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\paragraph{What it shows.}
+\begin{itemize}
+  \item Naming works in principle: with \code{ubm} in the delayed mode,
+        86\,\% of enrolled speakers' speech carries the right name.
+  \item But the threshold does not transfer from dev to eval speakers. On
+        dev the same $\theta_\text{enr} = 0.5$ named 3 to 4\,\% of unknown
+        speech wrongly, on eval 16 to 28\,\%: with 12 speakers per group,
+        whether a group contains two similar voices decides the false
+        acceptance. Where dev allowed no threshold within 5\,\% (online
+        \code{ubm}, \code{plda}), the tuning chose the strictest one, and
+        almost nobody is named.
+  \item PLDA scores of centroids against enrolments, both averages of many
+        steps, are not calibrated like scores of single windows, for which
+        the PLDA was trained; naming with PLDA hardly names anyone.
+  \item The DER does not improve: the clustering is unchanged by design,
+        and every change of a name splits a speaker's label.
+\end{itemize}
+So enrolment gives names, not a better diarization, and a reliable naming
+threshold needs more speakers to calibrate on than 12 per group, or longer
+evidence before a name is given.
 
 % ---------------------------------------------------------------------------
 \Needspace{10\baselineskip}
@@ -3225,6 +3427,8 @@ the default shown.
                               & \code{step\_s}                         & 0.25                         & step $\Delta$                                                        \\
                               & \code{cmn\_prior\_s}                   & \code{None}                  & prior of the session mean in seconds; \code{None} = off              \\
                               & \code{warp\_s}                         & \code{None}                  & feature warping window in seconds of voiced frames; \code{None} = off \\
+                              & \code{change\_penalty}                 & \code{None}                  & BIC penalty $\lambda$ of change detection; \code{None} = off        \\
+                              & \code{change\_history\_s}              & 2.0                          & frames searched for a change, in seconds                             \\
                               & \code{ubm\_components}                 & 64                           & UBM size $K$                                                         \\
                               & \code{relevance}                       & 16                           & MAP relevance factor $r$                                             \\
                               & \code{seed}                            & 0                            & UBM initialisation and frame subsample                               \\
@@ -3234,8 +3438,9 @@ the default shown.
                               & \code{spectral\_threshold}             & 0.95                         & spectral p-percentile $p$ (tuned)                                    \\
                               & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker (tuned)                        \\
                               & \code{merge\_speakers}                 & \code{True}                  & merge online speakers whose centroids reach $\theta$ (tuned)         \\
+                              & \code{enrolled\_threshold}             & \code{None}                  & $\theta_\text{enr}$: centroid-to-enrolment similarity that names a speaker; \code{None} = no naming (tuned by \code{evaluate-enrolment}) \\
                               & \code{delay\_s}                        & 0.5                          & latency of the delayed mode                                          \\
-                              & \code{delayed\_threshold}, \dots       & 0.5, 2, \code{True}          & threshold, confirmation steps and merging of the delayed mode (tuned) \\
+                              & \code{delayed\_threshold}, \dots       & 0.5, 2, \code{True}, \code{None} & threshold, confirmation steps, merging and enrolled threshold of the delayed mode (tuned) \\
     \midrule
     \code{ConversationConfig} & \code{n\_conversations}                & 10                           & per group (dev, eval)                                                \\
                               & \code{speakers\_per\_conversation}     & 3                            &                                                                      \\
@@ -3249,6 +3454,12 @@ the default shown.
                               & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$, $\theta_\text{off}$ and $p$                 \\
                               & \code{plda\_thresholds}                & ($-40, -37, \dots, 20$)      & candidates for $\theta$ and $\theta_\text{off}$ with PLDA            \\
                               & \code{confirm\_steps}                  & (2, 4, 6)                    & confirmation steps tried by online and delayed                       \\
+                              & \code{plda\_enrolled\_thresholds}      & ($-40, -35, \dots, 100$)     & candidates for $\theta_\text{enr}$ with PLDA                         \\
+    \midrule
+    \code{EnrolmentConfig}    & \code{utterances\_per\_speaker}        & 10                           & held-out utterances per enrolled speaker (about \SI{30}{s})         \\
+                              & \code{n\_enrolled}                     & (0, 4, 8, 12)                & numbers of enrolled speakers per group (nested sets)                 \\
+                              & \code{max\_false\_acceptance}          & 0.05                         & dev false acceptance allowed when tuning $\theta_\text{enr}$        \\
+                              & \code{seed}                            & 0                            & utterances and order of the enrolled speakers                        \\
     \midrule
     \code{ExperimentConfig}   & \code{output\_dir}                     & \code{data/runs/default}     & results and model                                                    \\
                               & \code{cache\_dir}                      & \code{data/cache}            & feature cache; \code{None} disables it                               \\
