@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import NDArray
 
+from speakerid.change import ChangeDetector
 from speakerid.diarization import (
     OnlineClusterer,
     as_delayed,
@@ -28,6 +29,8 @@ from speakerid.vad import Vad, stack_features
 
 # A step counts as speech when at least half of its frames are loud enough.
 MIN_STEP_SPEECH = 0.5
+# Each side of a detected speaker change holds at least this much voiced speech.
+CHANGE_MIN_S = 0.3
 
 
 class StepEmbedder:
@@ -35,7 +38,9 @@ class StepEmbedder:
     frames and, in speech, embeds the voiced frames of the last ``window_s``
     seconds. The frames are first z-scored with the background
     statistics and then shifted by the running mean of the session so far,
-    which removes a constant channel (another microphone or room)."""
+    which removes a constant channel (another microphone or room). With
+    ``change_penalty``, a detected change of speaker restarts the window at the
+    change point."""
 
     def __init__(
         self, embedder: Embedder, *, features: FeatureConfig, vad: VadConfig
@@ -50,6 +55,20 @@ class StepEmbedder:
             None if config.cmn_prior_s is None else config.cmn_prior_s / features.hop_s
         )
         self._warper = warper(config, features.hop_s)
+        self._detector = (
+            None
+            if config.change_penalty is None
+            else ChangeDetector(
+                penalty=config.change_penalty,
+                min_frames=round(CHANGE_MIN_S / features.hop_s),
+            )
+        )
+        self._history = max(
+            self._window,
+            round(config.change_history_s / features.hop_s) if self._detector else 0,
+        )
+        # Frame index of the last detected change; earlier frames are not used.
+        self._change = 0
         self._sum: NDArray[np.float64] | None = None
         self._count = 0
         self._rows: deque[tuple[int, NDArray[np.float64]]] = deque()
@@ -98,9 +117,19 @@ class StepEmbedder:
 
     def _emit(self, end: int) -> Step:
         start = end - self._step
-        while self._rows and self._rows[0][0] < end - self._window:
+        while self._rows and self._rows[0][0] < max(end - self._history, self._change):
             self._rows.popleft()
-        window = [row for index, row in self._rows if index < end]
+        if self._detector is not None:
+            recent = [(index, row) for index, row in self._rows if index < end]
+            if recent:
+                split = self._detector.change_point(np.array([r for _, r in recent]))
+                if split is not None:
+                    self._change = recent[split][0]
+        window = [
+            row
+            for index, row in self._rows
+            if max(end - self._window, self._change) <= index < end
+        ]
         is_speech = bool(self._speech[: end - start].mean() >= MIN_STEP_SPEECH)
         self._speech = self._speech[end - start :]
         embedding = (

@@ -38,7 +38,10 @@ def _evaluate(args: argparse.Namespace) -> None:
             seed=args.seed,
         ),
         embedding=replace(
-            defaults.embedding, cmn_prior_s=args.cmn_prior_s, warp_s=args.warp_s
+            defaults.embedding,
+            cmn_prior_s=args.cmn_prior_s,
+            warp_s=args.warp_s,
+            change_penalty=args.change_penalty,
         ),
         tuning=replace(
             defaults.tuning,
@@ -164,6 +167,13 @@ def main() -> None:
         default=defaults.embedding.warp_s,
         help="feature warping over this many seconds of voiced frames, instead "
         "of --cmn-prior-s; off by default",
+    )
+    evaluate.add_argument(
+        "--change-penalty",
+        type=float,
+        default=defaults.embedding.change_penalty,
+        help="detect speaker changes with this BIC penalty (around 1) and restart "
+        "the embedding window there; off by default",
     )
     evaluate.add_argument("--output-dir", type=Path, default=defaults.output_dir)
     evaluate.add_argument("--cache-dir", type=Path, default=defaults.cache_dir)
