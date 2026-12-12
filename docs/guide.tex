@@ -235,8 +235,8 @@ fields is in \cref{app:config}).
 conversations, for the window length each method and mode chose on the dev
 conversations. \emph{Online} is the strictly causal real-time clustering;
 \emph{delayed} is the same with a fixed display latency of \SI{0.5}{s};
-\emph{offline} (agglomerative) and \emph{spectral} re-cluster the whole
-session at the end and may look ahead. The \code{stats} method uses no
+\emph{spectral} re-clusters the whole session at the end and may look
+ahead. The \code{stats} method uses no
 speaker labels in pretraining; the other three do.
 
 \begin{table}[htbp]
@@ -244,18 +244,18 @@ speaker labels in pretraining; the other three do.
   \small
   \caption{Eval DER (lower is better) of the setting with the lowest dev DER,
     per method and mode. Online and delayed chose $W = \SI{1.5}{s}$ for
-    every method, offline and spectral $W = \SI{3}{s}$. Missed speech is
+    every method, spectral $W = \SI{3}{s}$. Missed speech is
     about 2\,\% and false alarm 2.4\,\% in every cell; the rest is speaker
     confusion.}
   \label{tab:headline}
-  \begin{tabular}{@{}l c c c c@{}}
+  \begin{tabular}{@{}l c c c@{}}
     \toprule
-    Method                                          & Online        & Delayed       & Offline       & Spectral      \\
+    Method                                          & Online        & Delayed       & Spectral      \\
     \midrule
-    \code{stats}: window statistics, no pretraining & 0.47          & 0.44          & 0.36          & 0.36          \\
-    \code{lda}: statistics projected by LDA         & 0.39          & 0.33          & 0.22          & 0.11          \\
-    \code{ubm}: adapted GMM supervectors + LDA      & 0.28          & 0.22          & 0.13          & 0.08          \\
-    \code{plda}: \code{ubm} scored by PLDA          & \textbf{0.28} & \textbf{0.22} & \textbf{0.08} & \textbf{0.07} \\
+    \code{stats}: window statistics, no pretraining & 0.47          & 0.44          & 0.36          \\
+    \code{lda}: statistics projected by LDA         & 0.39          & 0.33          & 0.11          \\
+    \code{ubm}: adapted GMM supervectors + LDA      & 0.28          & 0.22          & 0.08          \\
+    \code{plda}: \code{ubm} scored by PLDA          & \textbf{0.28} & \textbf{0.22} & \textbf{0.07} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -292,10 +292,7 @@ everything, including \code{sounddevice}, which ships the PortAudio library
 for macOS and Windows. The corpus is VCTK 0.92 (\SI{11.7}{GB} zip); passing
 \code{--download} once fetches it from Edinburgh DataShare, checks its MD5,
 unpacks only the chosen microphone's files into
-\code{data/VCTK-Corpus-0.92/} and deletes the zip. With
-\code{--background librispeech} or \code{both}, it also fetches LibriSpeech
-\code{train-clean-100} (\SI{6.3}{GB}) from OpenSLR into
-\code{data/LibriSpeech/} (\cref{sec:data}). Everything under
+\code{data/VCTK-Corpus-0.92/} and deletes the zip. Everything under
 \code{data/} is git-ignored. The PLDA comes from speechbrain, which pulls in
 torch (about \SI{0.6}{GB} more in the virtual environment); spectral
 clustering comes from the small \code{spectralcluster} package.
@@ -329,19 +326,14 @@ options:
     Option                                & Default                      & Effect                                                              \\
     \midrule
     \code{--root}                         & \code{data/VCTK-Corpus-0.92} & corpus folder                                                       \\
-    \code{--download}                     & off                          & fetch and unpack VCTK (and LibriSpeech, if used) if missing         \\
+    \code{--download}                     & off                          & fetch and unpack VCTK if missing                                    \\
     \code{--mic}                          & \code{mic2}                  & which of VCTK's two microphones to use                              \\
     \code{--seed}                         & 0                            & seed of the speaker draw, the file subsample and the conversations  \\
     \code{--methods}                      & \code{stats lda ubm plda}    & embedding methods to compare                                        \\
     \code{--window-s}                     & \code{0.75 1.5 3.0}          & window lengths $W$ to compare                                       \\
-    \code{--background-files-per-speaker} & 100                          & utterances per VCTK background speaker for pretraining (fewer is faster) \\
-    \code{--background}                   & \code{vctk}                  & background corpus: \code{vctk}, \code{librispeech} or \code{both}   \\
-    \code{--librispeech-root}             & \code{data/LibriSpeech}      & LibriSpeech folder                                                  \\
-    \code{--librispeech-files-per-speaker} & 12                          & utterances per LibriSpeech background speaker                       \\
+    \code{--background-files-per-speaker} & 100                          & utterances per background speaker for pretraining (fewer is faster) \\
     \code{--n-conversations}              & 10                           & conversations per group (dev and eval)                              \\
     \code{--speakers-per-conversation}    & 3                            & speakers in each conversation                                       \\
-    \code{--cmn-prior-s}                  & off                          & enable channel normalisation with this prior (seconds)              \\
-    \code{--warp-s}                       & off                          & feature warping over this many seconds instead of CMN               \\
     \code{--output-dir}                   & \code{data/runs/default}     & where results and the model go                                      \\
     \code{--cache-dir}                    & \code{data/cache}            & feature cache                                                       \\
     \bottomrule
@@ -456,13 +448,12 @@ module; \code{experiment} and \code{live} compose the stages, and
     Module               & Responsibility                                                                        & Main names                                 \\
     \midrule
     \code{protocol}      & every configuration and every structure passed between stages                         & dataclasses, \code{Embedder}               \\
-    \code{data}          & download VCTK and LibriSpeech, read speaker metadata, draw speaker groups, list and load audio & \code{split\_speakers}, \code{load\_audio} \\
+    \code{data}          & download VCTK, read speaker metadata, draw speaker groups, list and load audio & \code{split\_speakers}, \code{load\_audio} \\
     \code{features}      & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures}                   \\
     \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
     \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA, PLDA                           & \code{EmbeddingModel}                      \\
-    \code{change}        & optional BIC speaker-change detection                                                 & \code{ChangeDetector}                      \\
     \code{streaming}     & steps from frames; the complete audio-to-timeline chain                               & \code{StepEmbedder}, \code{Diarizer}       \\
-    \code{diarization}   & online, delayed, offline and spectral clustering, spans, talk-time statistics         & \code{OnlineClusterer}                     \\
+    \code{diarization}   & online, delayed and spectral clustering, spans, talk-time statistics                  & \code{OnlineClusterer}                     \\
     \code{enrolment}     & known speakers: held-out utterances, centroids, the \code{enrolled/} folder           & \code{enrol\_steps}, \code{load\_enrolled} \\
     \code{conversations} & synthetic conversations: layout, audio, ground truth                                  & \code{build\_conversations}                \\
     \code{evaluation}    & diarization error rate; naming of enrolled speakers                                   & \code{score\_diarization}                  \\
@@ -544,7 +535,7 @@ but no such function exists: pretraining happens inside
     \code{conversations.stream\_conversations} & conversations, \code{FeatureConfig}              & one \code{FrameFeatures} each              \\
     \code{streaming.embed\_steps}              & \code{FrameFeatures}, embedder                   & \code{list[Step]}                          \\
     \code{conversations.frame\_truth}          & \code{Conversation}                              & true speaker per frame                     \\
-    \code{diarization.cluster\_online/offline} & steps, \code{ClusteringConfig}                   & labels                                     \\
+    \code{diarization.cluster\_*}              & steps, \code{ClusteringConfig}                   & labels                                     \\
     \code{evaluation.score\_diarization}       & true and predicted frame labels                  & \code{DiarizationScores}                   \\
     \bottomrule
   \end{tabularx}
@@ -597,7 +588,7 @@ lengths and thresholds.
     \node[data] (steps) at (6.0, -5.8) {list[Step]};
     \node[stage, text width=3.6cm] (clu) at (6.0, -7.3)
     {\textbf{diarization}\\\code{OnlineClusterer}\\
-      (offline: \code{cluster\_offline})};
+      (afterwards: \code{cluster\_spectral})};
     \node[data] (labels) at (6.0, -8.7) {labels: list[int | None]};
     \node[stage] (spans) at (6.0, -9.9) {\textbf{diarization}\\\code{to\_spans}, \code{speaker\_stats}};
     \node[data] (out) at (6.0, -11.1) {list[Span], talk time};
@@ -726,9 +717,9 @@ turns audio into a speaker timeline, step by step. The live demo
         similarity). At or above the threshold~$\theta$, the step goes to the
         most similar speaker, whose centroid absorbs it. Below it, the step keeps
         the current speaker, and after two such steps in a row a new speaker is
-        opened. Silence gets no speaker. The offline variant,
-        \code{cluster\_offline}, re-clusters all embeddings of a session at its
-        end (agglomerative, average linkage) and may look ahead.
+        opened. Silence gets no speaker. \code{cluster\_spectral} instead
+        re-clusters all embeddings of a session at its end (spectral
+        clustering) and may look ahead.
   \item[\nodenum{15}] \textbf{Labels}: one per step, the speaker index in
         order of first appearance, or \code{None} in silence.
   \item[\nodenum{16}] \textbf{\code{diarization.to\_spans},
@@ -763,7 +754,7 @@ and picks the settings.
         window length, the threshold of node~\nodenum{14} is tried at $\theta =
           0, 0.05, \dots, 0.95$ (for PLDA scores $-40, -37, \dots, 20$), and the
         value with the lowest DER on the dev conversations is kept, separately
-        for online, delayed, offline and spectral (online and delayed
+        for online, delayed and spectral (online and delayed
         also try 2, 4 and 6 confirmation steps, with speaker merging on and off)
         (\code{experiment.run\_diarization}). The
         setting with the lowest online dev DER is saved as \code{model.joblib}:
@@ -861,7 +852,7 @@ fitted embedder and the tuned clustering configuration. It is what
 \begin{incontext}
   \textbf{Module} \code{data.py}. \textbf{Reads} \code{DataConfig}
   (\code{root}, \code{mic}, group sizes, files per background speaker,
-  background corpus, LibriSpeech root and files per speaker, seed). \textbf{Produces} \code{SpeakerGroups} (three disjoint tuples of
+  seed). \textbf{Produces} \code{SpeakerGroups} (three disjoint tuples of
   speaker IDs), \code{Utterance}s (speaker, utterance ID, path) and audio as
   mono \code{float32} arrays at the requested sample rate.
   \textbf{Why it matters:} the system must work for voices it has never
@@ -871,14 +862,10 @@ fitted embedder and the tuned clustering configuration. It is what
 
 \begin{lstlisting}
 def fetch_vctk(config: DataConfig) -> Path
-def fetch_librispeech(config: DataConfig) -> Path
 def read_speaker_info(root: Path) -> tuple[Speaker, ...]
-def read_librispeech_speakers(root: Path) -> tuple[Speaker, ...]
 def split_speakers(config: DataConfig) -> SpeakerGroups
 def list_utterances(speakers: tuple[str, ...], config: DataConfig, *,
                     files_per_speaker: int | None = None) -> tuple[Utterance, ...]
-def list_background(speakers: tuple[str, ...],
-                    config: DataConfig) -> tuple[Utterance, ...]
 def save_groups(groups: SpeakerGroups, path: Path) -> None
 def load_audio(path: Path, sample_rate: int) -> NDArray[np.float32]
 \end{lstlisting}
@@ -903,27 +890,6 @@ corpus is already present, nothing happens. \code{read\_speaker\_info}
 parses the metadata file into \code{Speaker(speaker\_id, gender, accent)}
 records.
 
-\paragraph{LibriSpeech as extra background speakers.}
-84 background speakers are few for anything that learns how speakers differ
-(LDA keeps at most 83 dimensions), and every VCTK speaker was recorded in a
-single session, so the background never shows how one voice varies between
-recordings. The \code{train-clean-100} subset of LibriSpeech~\cite{panayotov2015librispeech}
-(read audiobooks, \SI{16}{kHz} FLAC, CC~BY~4.0) adds 251 speakers, each
-reading several chapters, often in different sessions. It is used for
-pretraining only: its utterances are about \SI{12}{s} long and keep their
-pauses and leading and trailing silence, so a whole utterance would be a poor
-``speech'' label in a synthetic conversation, whereas the VAD simply drops
-those frames during pretraining. \code{DataConfig.background} selects
-\code{"vctk"} (default), \code{"librispeech"} or \code{"both"}.
-\code{fetch\_librispeech} downloads \code{train-clean-100.tar.gz}
-(\SI{6.3}{GB}, SHA-256 checked) and unpacks it into
-\code{DataConfig.librispeech\_root} (\code{SPEAKERS.TXT},
-\code{train-clean-100/<speaker>/<chapter>/*.flac}).
-\code{read\_librispeech\_speakers} parses \code{SPEAKERS.TXT} and prefixes
-the numeric IDs with \code{ls} (e.g.\ \code{ls19}), so they never collide
-with VCTK's \code{pXXX}; every other function tells the corpora apart by
-that prefix.
-
 \subsection{Three disjoint speaker groups}
 
 \code{split\_speakers} divides the usable speakers into three groups
@@ -934,13 +900,9 @@ that prefix.
         to tune thresholds and window lengths;
   \item[eval] (12 speakers) appear only in the synthetic conversations whose
         scores are reported;
-  \item[background] (all remaining, 84, plus or instead of the 251
-        LibriSpeech speakers) are used only to fit the parts of the system
-        that learn from data.
+  \item[background] (all remaining, 84) are used only to fit the parts of
+        the system that learn from data.
 \end{description}
-
-Dev and eval are always VCTK speakers; LibriSpeech only ever adds background
-speakers, so it cannot leak into the evaluation.
 
 Dev is drawn first, then eval from the speakers that are left, so the groups
 cannot overlap. Each draw is gender-balanced: \code{\_draw\_balanced} picks
@@ -982,13 +944,6 @@ seeded random subset per speaker (the background speakers use 100 of their
 roughly 400 files by default, which is plenty for pretraining and saves
 three quarters of the feature extraction). Dev and eval speakers always use
 all files, because the conversations draw from them.
-\code{list\_background} applies each corpus' own cap
-(\code{background\_files\_per\_speaker} for VCTK,
-\code{librispeech\_files\_per\_speaker}, 12 by default, for LibriSpeech,
-whose utterances are four times longer). The subset is spread evenly over
-the speaker's sessions (LibriSpeech chapters, i.e.\ folders) and drawn at
-random within each, so several recording sessions of a speaker survive the
-cap; for VCTK, with one folder per speaker, this is the plain random subset.
 
 \code{load\_audio} reads a file with \code{soundfile} as \code{float32},
 averages the channels to mono and resamples to the target rate with
@@ -1555,9 +1510,9 @@ machine learning (fit on training data, only transform the rest), and it
 also keeps dev and eval speakers out of everything the model learns. As a
 consequence, the conversation frames have mean 0 and standard deviation 1
 only approximately, to the extent that their speakers and channel resemble
-the background. The only adaptation to a session is the optional channel
-normalisation of \cref{sec:cmn}, which shifts frames by the session's
-running mean on top of the z-score; it is off by default.
+the background. Nothing adapts the features to a session: a running
+session mean (cepstral mean normalisation) was tried and dropped
+(\cref{sec:dropped}).
 
 \paragraph{Training windows.} For training, every background file is cut into windows the way the stream
 will see them: windows of $W$ seconds of \emph{time} ($W/\text{hop}$ frames),
@@ -2053,8 +2008,7 @@ tuning and may not carry over to other data. Probabilistic LDA
 where the latent $\vect{h}$ is the same for all windows of one speaker
 (\emph{between}-speaker variation, spanned by the columns of $\mat{F}$) and
 the residual $\vect{\varepsilon}$ differs from window to window
-(\emph{within}-speaker variation: words, and in LibriSpeech also the
-recording session). $\vect{\mu}$, $\mat{F}$ and $\mat{\Sigma}$ are fitted by
+(\emph{within}-speaker variation: words). $\vect{\mu}$, $\mat{F}$ and $\mat{\Sigma}$ are fitted by
 EM on the background windows, with their speaker labels. Two windows are
 then compared by the log-likelihood ratio of ``one shared $\vect{h}$''
 against ``two independent ones'',
@@ -2088,8 +2042,8 @@ pairs slightly better than the cosine of the \code{ubm} embedding (equal
 error rate 0.110 against 0.120), and the threshold at which both errors
 are equal was close to 0 (0.34). With only 10 background files per speaker
 it was no better than cosine (0.138 against 0.131), and that threshold moved to
-about $-22$: PLDA needs more background data than LDA, which is one reason
-to add LibriSpeech (\cref{sec:data}). Its LLRs span about $\pm 30$, so the
+about $-22$: PLDA needs more background data than LDA (more speakers did
+not help, though, \cref{sec:dropped}). Its LLRs span about $\pm 30$, so the
 thresholds tried for \code{plda} are a separate grid, $-40, -37, \dots, 20$.
 
 \subsection{The model object}
@@ -2130,8 +2084,8 @@ at $W = \SI{3}{s}$. The ranking is the same as for the final DER.
 
 \begin{incontext}
   \textbf{Module} \code{streaming.py}. \textbf{Reads} the step length
-  $\Delta = \SI{0.25}{s}$, the window length $W$ and the optional
-  \code{cmn\_prior\_s} or \code{warp\_s} from \code{EmbeddingConfig}, plus the feature and VAD
+  $\Delta = \SI{0.25}{s}$ and the window length $W$ from
+  \code{EmbeddingConfig}, plus the feature and VAD
   configurations. \textbf{Receives} frame features in arbitrary portions
   (one frame every \SI{10}{ms}: MFCCs with deltas, pitch, its delta,
   voicing, zero-crossing rate, energy) and a fitted \code{Embedder}, which z-scores frames
@@ -2231,101 +2185,6 @@ step. \code{flush} emits a final partial step at the end of a recording; its
 \code{start\_s} is set to $\Delta$ before the end, so it overlaps the
 previous step slightly.
 
-\subsection{Optional channel normalisation}
-\label{sec:cmn}
-
-A different microphone or room adds a roughly constant offset to the
-cepstrum (a convolution in time is a multiplication in frequency, an
-addition after the logarithm). Cepstral mean normalisation (CMN) removes it
-by subtracting a mean; but subtracting each \emph{window's} mean would
-remove the speaker's average spectrum, the most informative statistic.
-Instead, if \code{cmn\_prior\_s} $= P$ is set, every normalised voiced frame
-is shifted by the running mean of all voiced frames of the session so far,
-with the background mean (zero after z-scoring) as a prior worth $P$
-seconds of frames:
-\[
-  \bar{\vect{x}}_t = \tilde{\vect{x}}_t -
-  \frac{\sum_{\tau \le t} \tilde{\vect{x}}_\tau}{P/\text{hop} + n_t},
-\]
-where the sum and the count $n_t$ run over the voiced frames up to $t$.
-Early in a session the shift is small; after a minute it approaches the
-session mean, which averages over everyone present and so removes the
-channel rather than any one speaker. It is \emph{off} by default: on VCTK,
-where all recordings share one channel, it only moved frames away from the
-UBM and lowered the separability of the embeddings. It is meant for real
-microphone recordings, where the channel differs from training
-(\code{--cmn-prior-s 10}, for example). (The class docstring describes CMN
-as always applied; the code applies it only when \code{cmn\_prior\_s} is
-set.)
-
-\paragraph{Feature warping.} CMN removes a constant offset, but a different
-microphone or room also changes how much each coefficient varies, and
-noise squashes its distribution. Feature
-warping~\cite{pelecanos2001warping} removes both: every feature of a frame is
-replaced by the standard normal quantile of its rank among the last $N$
-voiced frames,
-\[
-  \bar{x}_{t,d} = \Phi^{-1}\!\left(\frac{r_{t,d} + 0.5}{N}\right),
-\]
-where $r_{t,d} \in \{0, \dots, N - 1\}$ is the number of frames in the
-window whose feature $d$ is smaller than $x_{t,d}$ (ties counted half).
-Whatever the channel does to a feature, as long as it does not change the
-order of the values, the warped feature is the same: over any \SI{3}{s} the
-features are standard normal. With \code{warp\_s} set (e.g.\ \code{--warp-s
-3}), \code{StepEmbedder} warps every normalised voiced frame over the last
-$N = \code{warp\_s}/\text{hop}$ voiced frames, or all frames so far at the
-start of a session, instead of applying CMN. The ranks come from
-\code{bottleneck.move\_rank}, a fast moving-window rank, and $\Phi^{-1}$
-from \code{scipy.special.ndtri}, in the small class
-\code{embedding.FeatureWarper}, which keeps the last $N - 1$ frames between
-calls, so the result does not depend on how the frames arrive. Unlike CMN,
-warping changes the distribution of the features a great deal, so the
-background frames must be warped the same way: \code{fit\_ubm} and the
-training windows warp each background file with its own warper, as if each
-file were a session. Like CMN it is off by default; setting both raises an
-error.
-
-\subsection{Optional speaker-change detection}
-\label{sec:change}
-
-The window behind a step lags the speech: right after a change of speaker
-it still holds mostly the previous one, which is the main source of online
-error (\cref{sec:online-errors}). A classical remedy is to detect the change
-itself and restart the window there. With \code{change\_penalty} set
-(\code{--change-penalty 1}), \code{StepEmbedder} asks a
-\code{change.ChangeDetector} at every step whether the voiced frames of the
-last \code{change\_history\_s} $= \SI{2}{s}$ (from the last change on)
-contain a change, using the Bayesian information
-criterion~\cite{chen1998bic}. One full-covariance Gaussian for all $n$
-frames is compared with two, one on either side of the best split $k$:
-\[
-  \Delta\text{BIC} = \tfrac{1}{2}\bigl(n \log\lvert\mat{\Sigma}\rvert
-  - k \log\lvert\mat{\Sigma}_1\rvert
-  - (n - k) \log\lvert\mat{\Sigma}_2\rvert\bigr)
-  - \lambda \cdot \tfrac{1}{2}\bigl(d + \tfrac{d(d+1)}{2}\bigr) \log n,
-\]
-and a change is declared if $\Delta\text{BIC} > 0$. The features are the
-cepstra $c_1, \dots, c_{12}$ of the z-scored frames ($d = 12$; $c_0$ follows
-loudness, and 63-dimensional covariances cannot be estimated from a fraction
-of a second). Both sides need at least \SI{0.3}{s} of voiced frames. The
-library \code{ruptures}~\cite{truong2020ruptures} does the search
-(\code{Binseg} with its \code{CostNormal}, whose segment cost
-$n \log\lvert\mat{\Sigma}\rvert$ gives the likelihood terms, candidates every
-5 frames); the penalty $\lambda$ is \code{change\_penalty}. After a change at
-frame $c$, the window only holds frames from $c$ on, and grows back to $W$.
-
-\paragraph{It does not help here.} On the dev conversations (\code{ubm},
-$W = \SI{1.5}{s}$, about 150 true changes) the detector fired about once per
-second for $\lambda \le 1$, and only 3 to 6\,\% of its detections lay within
-\SI{0.5}{s} of a true change; it found at most a fifth of the true changes,
-with a median delay of about \SI{1}{s}. Over a fraction of a second, one
-speaker's cepstra vary more from sound to sound than two speakers' averages
-differ, and the detector needs about as much of the new voice as the
-embedding does, so it cannot shorten the lag. The best tuned online dev DER
-rose from 0.226 (off) to 0.236--0.242 ($\lambda = 0.5$ to 2); with
-$\lambda = 3$ it hardly ever fires. It is therefore off by default and kept
-for experiments, e.g.\ on real recordings with longer turns.
-
 \subsection{Batch and live use the same code}
 
 \code{embed\_steps(frames, \dots)} creates a \code{StepEmbedder}, pushes all
@@ -2379,9 +2238,8 @@ much of this lag.
   \textbf{Module} \code{diarization.py}. \textbf{Reads}
   \code{ClusteringConfig}: the online similarity threshold $\theta$, the
   number of confirmation steps and whether speakers are merged, the same
-  three for the delayed mode and its delay (\SI{0.5}{s}), the
-  offline threshold $\theta_\text{off}$ and the spectral p-percentile
-  $p$ (all but the delay tuned on dev conversations). \textbf{Receives} a sequence of \code{Step}s,
+  three for the delayed mode and its delay (\SI{0.5}{s}), and the
+  spectral p-percentile $p$ (all but the delay tuned on dev conversations). \textbf{Receives} a sequence of \code{Step}s,
   one every $\Delta = \SI{0.25}{s}$, and the embedder's \code{similarity}
   function. Each step says whether it is speech
   and, for most speech steps, carries a unit-length embedding of the voiced
@@ -2402,19 +2260,18 @@ def cluster_online(steps, config, *, similarity) -> list[int | None]
 def cluster_delayed(steps, config, *, similarity, step_s: float) -> list[int | None]
 def delay_labels(steps, decisions, delay_steps: int) -> list[int | None]
 def as_delayed(config) -> ClusteringConfig       # the delayed mode's online settings
-def cluster_offline(steps, config, *, similarity, centre_shift: int) -> list[int | None]
 def cluster_spectral(steps, config, *, similarity, centre_shift: int) -> list[int | None]
 def to_spans(steps, labels, names=None) -> list[Span]
 def speaker_stats(spans) -> pd.DataFrame          # speaker, seconds, turns, share
 \end{lstlisting}
 
 The number of speakers is not known in advance, so a method like $k$-means
-with fixed $k$ does not fit. The online and offline clusterers instead use a similarity
+with fixed $k$ does not fit. The online clusterer instead uses a similarity
 threshold: two embeddings belong to the same speaker if they are similar
 enough. The spectral clusterer estimates the number of speakers from the
 structure of all similarities. The online one runs while the audio arrives;
-the other two run once at the end of a session and may use the whole
-recording. All three compare embeddings only through
+the spectral one runs once at the end of a session and may use the whole
+recording. Both compare embeddings only through
 \code{similarity}, so they work unchanged with cosine and PLDA scores.
 
 \subsection{Online: leader-follower clustering}
@@ -2550,21 +2407,27 @@ live demo \code{live --delay} shows it: \code{Diarizer(model, delayed=True)}
 keeps the online decisions and settles each step's label once
 $d$ later decisions exist.
 
-\subsection{Offline: agglomerative re-clustering}
+\subsection{Spectral clustering}
 
-After a session, \code{cluster\_offline} clusters all step embeddings at
-once with scikit-learn's \code{AgglomerativeClustering}: start with every
-embedding as its own cluster and repeatedly merge the two clusters with the
-highest average pairwise similarity (average linkage), as long as it
-is at least $\theta_\text{off}$. The number of clusters follows
-from the threshold. scikit-learn expects non-negative distances, so the
-similarity matrix is passed as $c - \text{similarity}$ with a constant $c$
-above every score, and the threshold as $c - \theta_\text{off}$; average
-linkage is unaffected by the shift. For cosine this is the familiar cosine
-distance $1 - \cos$ with threshold $1 - \theta_\text{off}$.
+After a session, \code{cluster\_spectral} clusters all step embeddings at
+once. Clustering with one global similarity threshold (agglomerative
+clustering, the first version of this mode) tends to overcount speakers: a
+threshold strict enough to keep two similar voices apart also splits a voice
+whose windows vary. Spectral clustering estimates the number of speakers
+instead. It uses Google's \code{spectralcluster}
+package~\cite{wang2018spectral} with the refinement of that paper. It turns the similarity matrix into an
+affinity matrix in $[0, 1]$ (min-max scaling, which works for cosine and
+PLDA scores alike), refines it (blur along the time diagonal, keep in each
+row only the affinities above its $p$-th percentile, symmetrise, diffuse,
+normalise), computes the eigenvectors of the refined matrix and chooses
+the number of speakers, between 1 and \code{SPECTRAL\_MAX\_SPEAKERS} $= 8$,
+at the largest gap between consecutive eigenvalues. $k$-means on the
+leading eigenvectors gives the clusters. The only tuned parameter is the
+p-percentile $p$ (\code{spectral\_threshold}), searched over the same grid
+as the cosine thresholds.
 
 It also uses look-ahead. The embedding of step $i$ describes the window
-\emph{ending} at that step, which lags behind. Offline, step $i$ instead
+\emph{ending} at that step, which lags behind. Here step $i$ instead
 takes the label of the window \emph{centred} on it, i.e.\ the window of a
 step $s$ steps later:
 \[
@@ -2576,26 +2439,8 @@ halves to even). The caller computes $s$ and passes it as
 falls back to its own, and then to the previous step's label. Finally, the
 arbitrary cluster numbers are renumbered in order of first appearance, so
 the first speaker heard is again Speaker~1. The live demo applies this with
-\code{--recluster}; the evaluation reports all four modes, which shows what real
-time costs.
-
-\subsection{Spectral clustering}
-
-Agglomerative clustering with one global threshold tends to overcount
-speakers: a threshold strict enough to keep two similar voices apart also
-splits a voice whose windows vary. \code{cluster\_spectral} uses
-Google's \code{spectralcluster} package~\cite{wang2018spectral} instead,
-with the refinement of that paper. It turns the similarity matrix into an
-affinity matrix in $[0, 1]$ (min-max scaling, which works for cosine and
-PLDA scores alike), refines it (blur along the time diagonal, keep in each
-row only the affinities above its $p$-th percentile, symmetrise, diffuse,
-normalise), computes the eigenvectors of the refined matrix and chooses
-the number of speakers, between 1 and \code{SPECTRAL\_MAX\_SPEAKERS} $= 8$,
-at the largest gap between consecutive eigenvalues. $k$-means on the
-leading eigenvectors gives the clusters. The only tuned parameter is the
-p-percentile $p$ (\code{spectral\_threshold}), searched over the same grid
-as the cosine thresholds. Look-ahead, fallback for missing embeddings and
-renumbering are those of the offline mode.
+\code{--recluster}; the evaluation reports all three modes, which shows what
+real time costs.
 
 \subsection{Spans and statistics}
 
@@ -2614,25 +2459,24 @@ one turn.
 \label{sec:enrolment}
 
 \begin{incontext}
-  \textbf{Modules} \code{enrolment.py} and \code{diarization.NamingClusterer};
+  \textbf{Modules} \code{enrolment.py} and \code{diarization.enrolled\_names};
   the commands \code{enrol} and \code{evaluate-enrolment}. \textbf{Reads}
   \code{EnrolmentConfig} (utterances per enrolled speaker, numbers of
-  enrolled speakers, the allowed false acceptance) and
+  enrolled speakers and random orders, the allowed false acceptance) and
   \code{ClusteringConfig.enrolled\_threshold} $\theta_\text{enr}$ (and its
   delayed counterpart). \textbf{Receives} recordings of known speakers
-  talking alone and the online steps of a session. \textbf{Produces}
-  online and delayed labels in which the enrolled speakers carry their
-  names; everyone else is still ``Speaker~$k$''.
+  talking alone and the online clusterer of a session. \textbf{Produces}
+  names for the online speakers that resemble an enrolment; everyone else
+  is still ``Speaker~$k$''. The clustering itself is unchanged.
 \end{incontext}
 
 \begin{lstlisting}
 def enrol_steps(name: str, steps: Sequence[Step]) -> EnrolledSpeaker
 def enrol_audio(name: str, audio, model: DiarizerModel) -> EnrolledSpeaker
 def load_enrolled(run_dir: Path, model: DiarizerModel) -> tuple[EnrolledSpeaker, ...]
-class NamingClusterer:            # OnlineClusterer + names
-    def __init__(self, config, similarity, enrolled: Sequence[EnrolledSpeaker]) -> None
-    def update(self, step: Step) -> int | None
-def score_enrolment(true, predicted, enrolled: Sequence[str]) -> EnrolmentScores
+def enrolled_names(clusterer: OnlineClusterer, enrolment, threshold: float) -> dict[int, int]
+def name_online(steps, config, *, similarity, enrolled) -> list[tuple[int, int | None] | None]
+def score_enrolment(true, shown, enrolled: Sequence[str]) -> EnrolmentScores
 def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, dict]
 \end{lstlisting}
 
@@ -2652,110 +2496,98 @@ the online centroids, which are means of the same kind of embedding.
 \code{<run-dir>/enrolled/NAME/}; \code{load\_enrolled} embeds every folder
 with the current model, so enrolments stay valid when the model is
 refitted. Recording with the microphone of the session matters: the
-channel changes the embeddings (\cref{sec:cmn}).
+channel changes the embeddings.
 
-\subsection{Naming instead of seeding}
+\subsection{Naming}
 
-The obvious design seeds the online clusterer with the enrolled centroids
-as speakers $0, \dots, K-1$. It failed in two ways. With the online
-threshold $\theta$, a step of an unknown voice often reached some enrolled
-centroid (with 4 to 8 enrolled speakers, 20 to 57\,\% of unknown speech
-was named after an enrolled speaker); with a stricter threshold for
-enrolled speakers, an enrolled speaker's own later steps no longer reached
-it, and the speaker was split into new ``unknown'' speakers. One
-threshold cannot both accept an enrolled speaker's steps and reject
-everyone else's: a single \SI{1.5}{s} window is too noisy.
+Enrolment does not touch the clustering. After every step,
+\code{enrolled\_names} compares the centroids of the online speakers with the
+enrolled centroids and assigns names one to one (Hungarian algorithm,
+highest similarity first), keeping a pair only if its cosine similarity
+reaches $\theta_\text{enr}$. A name belongs to a speaker: the live timeline
+shows it for all of the speaker's steps, and the naming prompt at the end
+asks only about the speakers without one. Centroids average many steps, so
+the comparison is far more reliable than for a single window, and it firms
+up as a speaker keeps talking. Cosine is used even with \code{plda}: the
+PLDA was trained on single windows, and its scores of averages are not
+calibrated.
 
-\code{NamingClusterer} therefore leaves the clustering alone. It runs the
-ordinary \code{OnlineClusterer}; after every step it compares the centroids
-of all online speakers with the enrolled centroids and assigns names one to
-one (Hungarian algorithm, highest similarity first), keeping a pair only if
-its similarity reaches $\theta_\text{enr}$. Labels $0, \dots, K-1$ are the
-enrolled speakers, $K + k$ the unnamed online speaker $k$. A centroid
-averages many steps, so the comparison is far more reliable than for single
-steps, and it firms up as a speaker keeps talking. The naming uses only the
-past, so it is causal; a name can still change later, in which case the
-speaker's steps carry two labels. The delayed mode names its own online
-decisions in the same way.
+\paragraph{What did not work.} Seeding the online clusterer with the
+enrolled centroids as known speakers either gave unknown voices enrolled
+names (20 to 57\,\% of their speech with the online threshold) or, with a
+stricter threshold for enrolled speakers, split an enrolled speaker's own
+steps into new ``unknown'' speakers: one threshold cannot do both with
+single \SI{1.5}{s} windows. Showing the name only on the steps after it was
+given split each named speaker in two labels and raised the DER. On the
+cached steps of dev and eval, a minimum of 2 or \SI{4}{s} of speech before a
+speaker may be named, and keeping a name once given, both named less enrolled
+speech correctly or more unknown speech wrongly than the plain rule.
 
-\subsection{Scoring names}
+\subsection{Scoring and tuning}
 
-The DER's free mapping (\cref{sec:evaluation}) would forgive a wrong name: a
-cluster called ``Alice'' would simply be mapped to whoever spoke in it. So
-\code{score\_diarization} takes the enrolled names and lets an enrolled
-label map only to that speaker; naming someone else ``Alice'' counts as
-confusion. \code{score\_enrolment} adds two shares that need no mapping:
+The DER is not affected. \code{score\_enrolment} measures the naming at the
+time each step was shown:
 \begin{description}
   \item[identification accuracy] the share of enrolled speakers' speech
-        that carries their own name;
-  \item[false acceptance] the share of everyone else's speech that carries
+        shown with their own name;
+  \item[false acceptance] the share of everyone else's speech shown with
         some enrolled speaker's name.
 \end{description}
-
-\subsection{The experiment}
-
 \code{evaluate-enrolment} (\code{run\_enrolment}) uses the same groups and
 conversations as \code{evaluate}. Every dev and eval speaker is enrolled
 from 10 utterances (about \SI{30}{s}) that no conversation uses
-(\code{held\_out\_utterances}); then the first $n \in \{0, 4, 8, 12\}$ of
-a fixed random order of each group are enrolled, so the conversations mix
-enrolled and unknown voices. The settings for unknown voices are those
-tuned without enrolment. $\theta_\text{enr}$ is tuned once per method and
-mode on dev, pooled over $n = 4, 8, 12$, as a deployed system would use one
-value whoever is enrolled: the lowest dev DER among the thresholds whose
-dev false acceptance stays within 5\,\%
-(\code{EnrolmentConfig.max\_false\_acceptance}). The tuned thresholds of
-the saved model's method and window are written into
-\code{model.joblib} for the live demo; the table goes to
-\code{enrolment.csv}.
+(\code{held\_out\_utterances}). The first $n \in \{4, 8, 12\}$ speakers of
+5 random orders of each group are enrolled, so the conversations mix
+enrolled and unknown voices in many combinations. The clustering is tuned as
+in \code{evaluate}; then $\theta_\text{enr}$ is tuned once per method and
+mode on dev, pooled over all these sets: the threshold that names the most
+enrolled speech correctly among those whose false acceptance stays within
+5\,\% (\code{EnrolmentConfig.max\_false\_acceptance}). The tuned thresholds
+of the saved model's method and window are written into \code{model.joblib}
+for the live demo; the table goes to \code{enrolment.csv}.
 
 \begin{table}[htbp]
   \centering
   \small
-  \caption{Eval results with $n$ of 12 speakers per group enrolled
-    ($W = \SI{1.5}{s}$; DER with fixed names; ID = identification accuracy,
-    FA = false acceptance). $n = 0$ is the system without enrolment.}
+  \caption{Naming with $n$ of 12 speakers per group enrolled
+    ($W = \SI{1.5}{s}$; pooled over 5 random orders; ID = identification
+    accuracy, FA = false acceptance; with $n = 12$ there are no unknown
+    speakers). The DER is that of \cref{tab:eval}.}
   \label{tab:enrolment}
-  \begin{tabular}{@{}l l c c c c c@{}}
+  \begin{tabular}{@{}l l c c cc cc@{}}
     \toprule
-    Method & Mode    & $\theta_\text{enr}$ & $n$ & DER   & ID   & FA   \\
+           &         &                     &     & \multicolumn{2}{c}{Dev} & \multicolumn{2}{c@{}}{Eval} \\
+    \cmidrule(lr){5-6} \cmidrule(l){7-8}
+    Method & Mode    & $\theta_\text{enr}$ & $n$ & ID   & FA   & ID   & FA   \\
     \midrule
-    ubm    & delayed & 0.5                 & 0   & 0.222 & --   & --   \\
-           &         &                     & 4   & 0.229 & 0.86 & 0.16 \\
-           &         &                     & 8   & 0.230 & 0.87 & 0.28 \\
-           &         &                     & 12  & 0.237 & 0.78 & --   \\
+    ubm    & delayed & 0.5                 & 4   & 0.85 & 0.04 & 0.87 & 0.07 \\
+           &         &                     & 8   & 0.84 & 0.06 & 0.81 & 0.20 \\
+           &         &                     & 12  & 0.85 & --   & 0.78 & --   \\
+    ubm    & online  & 0.8                 & 4   & 0.53 & 0.04 & 0.54 & 0.06 \\
+           &         &                     & 8   & 0.53 & 0.06 & 0.53 & 0.16 \\
     \midrule
-    ubm    & online  & 0.95                & 0   & 0.280 & --   & --   \\
-           &         &                     & 4   & 0.303 & 0.05 & 0.01 \\
-           &         &                     & 12  & 0.323 & 0.04 & --   \\
-    \midrule
-    plda   & delayed & 35                  & 0   & 0.220 & --   & --   \\
-           &         &                     & 4   & 0.241 & 0.05 & 0.00 \\
-           &         &                     & 12  & 0.241 & 0.02 & --   \\
+    plda   & delayed & 0.75                & 4   & 0.69 & 0.04 & 0.66 & 0.04 \\
+           &         &                     & 8   & 0.69 & 0.05 & 0.65 & 0.11 \\
+           &         &                     & 12  & 0.72 & --   & 0.64 & --   \\
+    plda   & online  & 0.85                & 4   & 0.38 & 0.04 & 0.39 & 0.04 \\
+           &         &                     & 8   & 0.38 & 0.05 & 0.40 & 0.11 \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 \paragraph{What it shows.}
 \begin{itemize}
-  \item Naming works in principle: with \code{ubm} in the delayed mode,
-        86\,\% of enrolled speakers' speech carries the right name.
-  \item But the threshold does not transfer from dev to eval speakers. On
-        dev the same $\theta_\text{enr} = 0.5$ named 3 to 4\,\% of unknown
-        speech wrongly, on eval 16 to 28\,\%: with 12 speakers per group,
-        whether a group contains two similar voices decides the false
-        acceptance. Where dev allowed no threshold within 5\,\% (online
-        \code{ubm}, \code{plda}), the tuning chose the strictest one, and
-        almost nobody is named.
-  \item PLDA scores of centroids against enrolments, both averages of many
-        steps, are not calibrated like scores of single windows, for which
-        the PLDA was trained; naming with PLDA hardly names anyone.
-  \item The DER does not improve: the clustering is unchanged by design,
-        and every change of a name splits a speaker's label.
+  \item In the delayed mode, most enrolled speech gets the right name:
+        86\,\% with \code{ubm} when 4 speakers are enrolled. Online, a name
+        often comes too late for a short turn (about 50\,\%).
+  \item The false acceptance is held at 4 to 6\,\% on dev but not always on
+        eval: with 8 of 12 eval speakers enrolled it reaches 11 to 20\,\%.
+        With 12 speakers per group, a single pair of similar voices decides
+        it; a reliable threshold needs more speakers to calibrate on.
+  \item \code{plda} embeddings name fewer people correctly but keep the
+        false acceptance closer to the target; \code{ubm} the other way
+        round.
 \end{itemize}
-So enrolment gives names, not a better diarization, and a reliable naming
-threshold needs more speakers to calibrate on than 12 per group, or longer
-evidence before a name is given.
 
 % ---------------------------------------------------------------------------
 \Needspace{10\baselineskip}
@@ -2999,7 +2831,7 @@ computed per conversation, since summed counts would let errors cancel.
   the window lengths (0.75, 1.5, \SI{3}{s}) and the threshold grids (0,
   0.05, \dots, 0.95; for PLDA scores $-40, -37, \dots, 20$). \textbf{Uses} every other stage: speaker groups
   (background for learning; dev and eval only in conversations), features,
-  embedders, the streaming step embedder, the online, delayed, offline and spectral
+  embedders, the streaming step embedder, the online, delayed and spectral
   clusterers, and the DER. \textbf{Produces} a \code{DiarizationResult} (dev
   and eval tables, the groups, the best model) and the files of the run
   directory.
@@ -3018,8 +2850,7 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
   \item \textbf{Groups.} \code{split\_speakers} draws the background, dev
         and eval speakers.
   \item \textbf{Background.} \code{load\_background} lists up to 100 files
-        per VCTK and 12 per LibriSpeech background speaker
-        (\code{list\_background}), extracts their features (cached, in parallel)
+        per background speaker (\code{list\_utterances}), extracts their features (cached, in parallel)
         and keeps the voiced frames of each file.
   \item \textbf{Conversations.} For dev and for eval: build the
         conversations from that group's utterances, compute their streamed
@@ -3031,7 +2862,7 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
           \item compute the steps of every dev and eval conversation with
                 \code{embed\_steps} (in parallel); the steps do not depend on the
                 clustering, so they are computed once and clustered many times;
-          \item for each mode (online, delayed, offline, spectral): cluster the dev steps with
+          \item for each mode (online, delayed, spectral): cluster the dev steps with
                 every candidate setting (\code{\_candidates}): each threshold of the
                 grid (the PLDA grid for \code{plda}; spectral always searches the
                 0--0.95 grid, as its threshold is a percentile), and for online
@@ -3048,7 +2879,7 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
         lowest \emph{online} dev DER becomes the model for the live demo: a
         \code{DiarizerModel} with the feature and VAD configurations, the
         fitted embedder and the clustering configuration with the tuned
-        settings of all four modes.
+        settings of all three modes.
   \item \textbf{Inputs saved.} \code{speakers.csv}, \code{conversations.csv}
         and the first eval conversation as \code{demo\_conversation.wav} and
         \code{.csv}.
@@ -3078,13 +2909,13 @@ Python's \code{pickle} with efficient storage of large numpy arrays.
     \midrule
     \code{features}             &                    & \code{FeatureConfig}: \SI{16}{kHz}, \SI{30}{ms} frames, \SI{10}{ms} hop, 20 MFCCs from 40 mel bands, deltas of order 2                     \\
     \code{vad}                  &                    & \code{VadConfig}: \SI{12}{dB} margin, 5\,\% floor quantile, \SI{20}{s} history, ZCR below 0.2                                               \\
-    \code{embedder}             & \code{config}      & \code{EmbeddingConfig}: method \code{ubm}, window $W = \SI{1.5}{s}$, step \SI{0.25}{s}, 64 UBM components, relevance 16, no CMN           \\
+    \code{embedder}             & \code{config}      & \code{EmbeddingConfig}: method \code{ubm}, window $W = \SI{1.5}{s}$, step \SI{0.25}{s}, 64 UBM components, relevance 16                   \\
                                 & \code{scaler}      & 63 means and 63 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
                                 & \code{ubm}         & the UBM: 64 weights, $64 \times 63$ means and $64 \times 63$ diagonal variances                                                           \\
                                 & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 4032 numbers ($64 \times 63$)                                                   \\
                                 & \code{lda}         & scikit-learn's fitted LDA: a $4032 \times 4032$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
                                 & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
-    \code{clustering}           &                    & \code{ClusteringConfig}: tuned thresholds $\theta_\text{online} = 0.1$, $\theta_\text{offline} = 0.15$ (and the spectral $p$ in newer runs); 2 confirmation steps \\
+    \code{clustering}           &                    & \code{ClusteringConfig}: tuned thresholds $\theta_\text{online} = 0.1$, the spectral $p$; 2 confirmation steps \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -3109,8 +2940,9 @@ thresholds decide when a window opens a new speaker.
 speakers. The task is open-set, so every session starts with zero speakers
 and discovers them as ``Speaker~1..$n$''. The names typed in after a
 session go into that session's CSV files, not into the model, so the next
-session does not recognise anyone. State that adapts per session is not
-stored either: the VAD noise floor, the CMN means and the cluster centroids
+session does not recognise anyone unless they are enrolled
+(\cref{sec:enrolment}). State that adapts per session is not
+stored either: the VAD noise floor and the cluster centroids
 start fresh each time (\cref{sec:streaming,sec:diarization}). The background
 speakers appear only indirectly, through the statistics computed from them.
 
@@ -3155,27 +2987,27 @@ with their parts.
     is in bold. Missed speech is 1.6 to 2.5\,\% and false alarm 2.4\,\%
     throughout; the rest is confusion.}
   \label{tab:eval}
-  \begin{tabular}{@{}l c cc cc cc cc@{}}
+  \begin{tabular}{@{}l c cc cc cc@{}}
     \toprule
-           &         & \multicolumn{2}{c}{Online} & \multicolumn{2}{c}{Delayed} & \multicolumn{2}{c}{Offline} & \multicolumn{2}{c@{}}{Spectral}                                                                                         \\
-    \cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(lr){7-8} \cmidrule(l){9-10}
-    Method & $W$ (s) & DER                        & Cnt                         & DER                         & Cnt                             & DER            & Cnt & DER            & Cnt \\
+           &         & \multicolumn{2}{c}{Online} & \multicolumn{2}{c}{Delayed} & \multicolumn{2}{c@{}}{Spectral}                                                                                         \\
+    \cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(l){7-8}
+    Method & $W$ (s) & DER & Cnt & DER & Cnt & DER & Cnt \\
     \midrule
-    stats  & 0.75    & 0.460                      & 0.7                         & 0.433                       & 0.7                             & 0.408          & 1.8 & 0.358          & 0.8 \\
-    stats  & 1.5     & \textbf{0.465}             & 1.1                         & \textbf{0.439}              & 1.1                             & 0.406          & 1.2 & 0.403          & 0.7 \\
-    stats  & 3       & 0.465                      & 0.8                         & 0.432                       & 1.0                             & \textbf{0.359} & 1.0 & \textbf{0.356} & 1.1 \\
+    stats & 0.75 & 0.460 & 0.7 & 0.433 & 0.7 & 0.358 & 0.8 \\
+    stats & 1.5 & \textbf{0.465} & 1.1 & \textbf{0.439} & 1.1 & 0.403 & 0.7 \\
+    stats & 3 & 0.465 & 0.8 & 0.432 & 1.0 & \textbf{0.356} & 1.1 \\
     \midrule
-    lda    & 0.75    & 0.371                      & 0.5                         & 0.326                       & 0.5                             & 0.350          & 3.3 & 0.307          & 1.0 \\
-    lda    & 1.5     & \textbf{0.386}             & 1.1                         & \textbf{0.328}              & 1.1                             & 0.292          & 7.0 & 0.527          & 1.7 \\
-    lda    & 3       & 0.421                      & 1.0                         & 0.353                       & 1.3                             & \textbf{0.217} & 5.8 & \textbf{0.106} & 0.2 \\
+    lda & 0.75 & 0.371 & 0.5 & 0.326 & 0.5 & 0.307 & 1.0 \\
+    lda & 1.5 & \textbf{0.386} & 1.1 & \textbf{0.328} & 1.1 & 0.527 & 1.7 \\
+    lda & 3 & 0.421 & 1.0 & 0.353 & 1.3 & \textbf{0.106} & 0.2 \\
     \midrule
-    ubm    & 0.75    & 0.308                      & 0.8                         & 0.253                       & 0.8                             & 0.279          & 3.2 & 0.170          & 0.3 \\
-    ubm    & 1.5     & \textbf{0.280}             & 0.4                         & \textbf{0.222}              & 0.4                             & 0.232          & 3.4 & 0.183          & 0.3 \\
-    ubm    & 3       & 0.327                      & 0.8                         & 0.268                       & 0.8                             & \textbf{0.132} & 0.9 & \textbf{0.079} & 0.1 \\
+    ubm & 0.75 & 0.308 & 0.8 & 0.253 & 0.8 & 0.170 & 0.3 \\
+    ubm & 1.5 & \textbf{0.280} & 0.4 & \textbf{0.222} & 0.4 & 0.183 & 0.3 \\
+    ubm & 3 & 0.327 & 0.8 & 0.268 & 0.8 & \textbf{0.079} & 0.1 \\
     \midrule
-    plda   & 0.75    & 0.270                      & 0.4                         & 0.210                       & 0.4                             & 0.238          & 2.2 & 0.161          & 0.2 \\
-    plda   & 1.5     & \textbf{0.277}             & 0.4                         & \textbf{0.220}              & 1.7                             & 0.183          & 0.9 & 0.106          & 0.0 \\
-    plda   & 3       & 0.279                      & 0.0                         & 0.214                       & 0.0                             & \textbf{0.079} & 0.7 & \textbf{0.069} & 0.0 \\
+    plda & 0.75 & 0.270 & 0.4 & 0.210 & 0.4 & 0.161 & 0.2 \\
+    plda & 1.5 & \textbf{0.277} & 0.4 & \textbf{0.220} & 1.7 & 0.106 & 0.0 \\
+    plda & 3 & 0.279 & 0.0 & 0.214 & 0.0 & \textbf{0.069} & 0.0 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -3197,18 +3029,16 @@ Observations:
         \code{stats}, and \code{ubm} and \code{plda} beat both. PLDA scoring
         matters little online, where each step is compared with a few
         centroids, and most in re-clustering, where all pairs of steps are
-        compared (offline 0.079 against 0.132 at \SI{3}{s}).
+        compared.
   \item Online, the window length hardly matters for \code{plda} (0.27 to
         0.28): longer windows embed more reliably but react later to a change
         of speaker. The delayed mode cuts the online DER by 0.05 to 0.06 for
         every method and window, because most online confusion is the late
         switch after a change (\cref{sec:delayed}).
-  \item Offline and spectral are best with long windows, which they can
-        centre on each step. Agglomerative clustering often finds too many
-        speakers (count errors of up to 7): small extra clusters that cost
-        little DER but would clutter the timeline. Spectral clustering picks
-        the number of speakers from the eigengap and gets it right almost
-        always with the pretrained embeddings.
+  \item Spectral clustering is best with long windows, which it can
+        centre on each step. It picks the number of speakers from the
+        eigengap and gets it right almost always with the pretrained
+        embeddings.
   \item When the eigengap picks the wrong number, though, whole
         conversations go wrong: \code{lda} at \SI{1.5}{s} scores 0.527 on
         eval against 0.268 on dev.
@@ -3299,7 +3129,7 @@ Closing the window ends \code{plt.show()}. Then \code{run\_live} stops the
 audio source, lets the worker finish the queued blocks, and calls
 \code{Diarizer.finish} to process the last partial chunk and step. With
 \code{--recluster}, the online labels are replaced by
-\code{cluster\_offline} on the session's steps (with the centre shift of the
+\code{cluster\_spectral} on the session's steps (with the centre shift of the
 model's window length). If the terminal is interactive, it asks for a name
 per speaker (Enter keeps ``Speaker $k$''), and \code{export} writes the
 spans, the statistics and the timeline to
@@ -3354,7 +3184,8 @@ including a wrapper around a pretrained neural model as a reference point;
 \paragraph{Change the clustering.} The online clusterer is used through a
 single method, \code{update(step) -> int | None}; a replacement with the same
 method can be dropped into \code{Diarizer} and \code{cluster\_online}.
-Offline alternatives take the list of steps and return one label per step.
+Alternatives that run after the session take the list of steps and return
+one label per step, like \code{cluster\_spectral}.
 
 \paragraph{Run a variant.} Use \code{dataclasses.replace} on
 \code{ExperimentConfig} (\cref{sec:usage}). Use a separate
@@ -3371,19 +3202,57 @@ and update this guide and the README.
 \begin{itemize}
   \item Only simulated conversations have been evaluated. Real recordings
         of group conversations, labelled by hand, are needed to measure the
-        effect of a real room and microphone, and to try the channel
-        normalisation.
+        effect of a real room and microphone.
   \item Online confusion is high right after speaker changes, because the
         window lags behind. Shorter windows react faster but embed worse.
-  \item Offline agglomerative re-clustering overcounts speakers; spectral
-        clustering, which estimates the number of speakers, is the remedy
-        under test.
   \item Only 3 speakers per conversation have been tested; the
         \code{--speakers-per-conversation} option makes 2--5 speakers a single
         command each.
   \item Overlapping speech cannot be represented: each step has exactly one
         label.
 \end{itemize}
+
+\subsection{Tried and dropped}
+\label{sec:dropped}
+
+These ideas were implemented, measured on the dev and eval conversations,
+and removed again because they did not help; git history has the code.
+\begin{description}
+  \item[Offline agglomerative clustering.] Average-linkage clustering of
+        all steps with one global threshold. Spectral clustering was better
+        for every pretrained method at the windows chosen on dev (eval DER
+        \code{plda} 0.069 against 0.079, \code{ubm} 0.079 against 0.132) and
+        did not overcount speakers (agglomerative count errors up to 7).
+  \item[Running cepstral mean normalisation.] Subtracting the session's
+        running mean of the frames, against channel differences. The session
+        mean averages only two or three speakers and so removes part of their
+        identity: \code{plda} eval DER online 0.277 to 0.426, spectral 0.106
+        to 0.431.
+  \item[Feature warping~\cite{pelecanos2001warping}.] Mapping every feature
+        to a standard normal by its rank over the last \SI{3}{s}, in
+        training per background file. Per-file warping of single-speaker
+        files removes each speaker's own mean and spread: \code{plda}
+        spectral 0.106 to 0.436.
+  \item[BIC speaker-change detection~\cite{chen1998bic,truong2020ruptures}.]
+        Restarting the embedding window at changes found by the Bayesian
+        information criterion on the cepstra of the last \SI{2}{s}. Within
+        a fraction of a second, one speaker's frames vary more from sound to
+        sound than two speakers' averages differ: 3 to 6\,\% of the
+        detections were real, they came about \SI{1}{s} late, and the online
+        dev DER rose from 0.226 to 0.24.
+  \item[Seeding the clusterer with enrolled speakers.] See
+        \cref{sec:enrolment}: unknown voices were taken for enrolled ones, or
+        enrolled speakers were split.
+  \item[LibriSpeech background speakers~\cite{panayotov2015librispeech}.]
+        Adding the 251 speakers of \code{train-clean-100} (several chapters
+        and sessions each, 12 utterances per speaker) to the 84 VCTK
+        background speakers, so that LDA and PLDA see more speakers and some
+        session variation. The eval DER did not fall in any mode
+        (\code{plda} online 0.277 to 0.313, spectral 0.106 to 0.133;
+        \code{ubm} spectral 0.183 to 0.351): the extra speakers come from
+        another corpus with other microphones and rooms, and what the
+        LDA learns from them does not separate VCTK voices better.
+\end{description}
 
 % ===========================================================================
 \appendix
@@ -3404,10 +3273,7 @@ the default shown.
                               & \code{mic}                             & \code{"mic2"}                & microphone, never mixed                                              \\
                               & \code{n\_dev\_speakers}                & 12                           & gender-balanced, for tuning                                          \\
                               & \code{n\_eval\_speakers}               & 12                           & gender-balanced, for results                                         \\
-                              & \code{background\_files\_per\_speaker} & 100                          & pretraining subsample (VCTK)                                         \\
-                              & \code{background}                      & \code{"vctk"}                & background corpus: \code{vctk}, \code{librispeech} or \code{both}   \\
-                              & \code{librispeech\_root}               & \code{data/LibriSpeech}      & LibriSpeech folder (\code{train-clean-100})                          \\
-                              & \code{librispeech\_files\_per\_speaker} & 12                          & pretraining subsample, spread over chapters                          \\
+                              & \code{background\_files\_per\_speaker} & 100                          & pretraining subsample                                                \\
                               & \code{seed}                            & 0                            & speaker draw and subsample                                           \\
     \midrule
     \code{FeatureConfig}      & \code{sample\_rate}                    & \num{16000}                  & Hz, after resampling                                                 \\
@@ -3425,20 +3291,15 @@ the default shown.
     \code{EmbeddingConfig}    & \code{method}                          & \code{"lda"}                 & \code{stats}, \code{lda}, \code{ubm} or \code{plda} (the experiment overrides it) \\
                               & \code{window\_s}                       & 1.5                          & window $W$ (likewise)                                                \\
                               & \code{step\_s}                         & 0.25                         & step $\Delta$                                                        \\
-                              & \code{cmn\_prior\_s}                   & \code{None}                  & prior of the session mean in seconds; \code{None} = off              \\
-                              & \code{warp\_s}                         & \code{None}                  & feature warping window in seconds of voiced frames; \code{None} = off \\
-                              & \code{change\_penalty}                 & \code{None}                  & BIC penalty $\lambda$ of change detection; \code{None} = off        \\
-                              & \code{change\_history\_s}              & 2.0                          & frames searched for a change, in seconds                             \\
                               & \code{ubm\_components}                 & 64                           & UBM size $K$                                                         \\
                               & \code{relevance}                       & 16                           & MAP relevance factor $r$                                             \\
                               & \code{seed}                            & 0                            & UBM initialisation and frame subsample                               \\
     \midrule
     \code{ClusteringConfig}   & \code{online\_threshold}               & 0.5                          & $\theta$ (tuned)                                                     \\
-                              & \code{offline\_threshold}              & 0.5                          & $\theta_\text{off}$ (tuned)                                          \\
                               & \code{spectral\_threshold}             & 0.95                         & spectral p-percentile $p$ (tuned)                                    \\
                               & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker (tuned)                        \\
                               & \code{merge\_speakers}                 & \code{True}                  & merge online speakers whose centroids reach $\theta$ (tuned)         \\
-                              & \code{enrolled\_threshold}             & \code{None}                  & $\theta_\text{enr}$: centroid-to-enrolment similarity that names a speaker; \code{None} = no naming (tuned by \code{evaluate-enrolment}) \\
+                              & \code{enrolled\_threshold}             & \code{None}                  & $\theta_\text{enr}$: centroid-to-enrolment cosine that names a speaker; \code{None} = no naming (tuned by \code{evaluate-enrolment}) \\
                               & \code{delay\_s}                        & 0.5                          & latency of the delayed mode                                          \\
                               & \code{delayed\_threshold}, \dots       & 0.5, 2, \code{True}, \code{None} & threshold, confirmation steps, merging and enrolled threshold of the delayed mode (tuned) \\
     \midrule
@@ -3451,13 +3312,13 @@ the default shown.
     \midrule
     \code{TuningConfig}       & \code{methods}                         & (stats, lda, ubm, plda)      & compared                                                             \\
                               & \code{window\_s}                       & (0.75, 1.5, 3)               & window candidates                                                    \\
-                              & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$, $\theta_\text{off}$ and $p$                 \\
-                              & \code{plda\_thresholds}                & ($-40, -37, \dots, 20$)      & candidates for $\theta$ and $\theta_\text{off}$ with PLDA            \\
+                              & \code{thresholds}                      & (0, 0.05, \dots, 0.95)       & candidates for $\theta$ and $p$                                      \\
+                              & \code{plda\_thresholds}                & ($-40, -37, \dots, 20$)      & candidates for $\theta$ with PLDA                                    \\
                               & \code{confirm\_steps}                  & (2, 4, 6)                    & confirmation steps tried by online and delayed                       \\
-                              & \code{plda\_enrolled\_thresholds}      & ($-40, -35, \dots, 100$)     & candidates for $\theta_\text{enr}$ with PLDA                         \\
     \midrule
     \code{EnrolmentConfig}    & \code{utterances\_per\_speaker}        & 10                           & held-out utterances per enrolled speaker (about \SI{30}{s})         \\
-                              & \code{n\_enrolled}                     & (0, 4, 8, 12)                & numbers of enrolled speakers per group (nested sets)                 \\
+                              & \code{n\_enrolled}                     & (4, 8, 12)                   & numbers of enrolled speakers per group                               \\
+                              & \code{n\_orders}                       & 5                            & random orders the enrolled speakers are drawn from                   \\
                               & \code{max\_false\_acceptance}          & 0.05                         & dev false acceptance allowed when tuning $\theta_\text{enr}$        \\
                               & \code{seed}                            & 0                            & utterances and order of the enrolled speakers                        \\
     \midrule
@@ -3501,12 +3362,11 @@ $= \num{200000}$, \code{PLDA\_RANK} $= 100$.
     $C$, $\Sigma_W$, $\Sigma_B$                     & number of background speakers, within- and between-speaker covariance \\
     $A$, $\lambda_j$                                & LDA projection matrix and its eigenvalues (Fisher ratios)  \\
     $\vect{e}$, $\vect{S}_k$, $n_k$                 & step embedding, sum and number of speaker $k$'s embeddings  \\
-    $\theta$, $\theta_\text{off}$                   & online and offline similarity thresholds                   \\
+    $\theta$                                        & online similarity threshold                                \\
     $p$                                             & spectral clustering's row-wise p-percentile                \\
     $\vect{\mu}$, $\mat{F}$, $\mat{\Sigma}$, $\vect{h}$ & PLDA mean, speaker subspace, residual covariance, latent speaker variable \\
     $\mat{\Phi}$, $\mat{\Psi}$, $c$                  & PLDA scoring matrices and constant                         \\
-    $s$                                             & offline centre shift in steps                              \\
-    $P$                                             & prior of the channel normalisation in seconds              \\
+    $s$                                             & spectral centre shift in steps                             \\
     \bottomrule
   \end{tabular}
 \end{center}
