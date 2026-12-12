@@ -51,7 +51,6 @@ def _config(args: argparse.Namespace) -> ExperimentConfig:
             speakers_per_conversation=args.speakers_per_conversation,
             seed=args.seed,
         ),
-        embedding=replace(defaults.embedding, cmn_prior_s=args.cmn_prior_s),
         tuning=replace(
             defaults.tuning,
             methods=tuple(args.methods),
@@ -204,13 +203,6 @@ def _add_experiment_arguments(
         "--speakers-per-conversation",
         type=int,
         default=defaults.conversations.speakers_per_conversation,
-    )
-    parser.add_argument(
-        "--cmn-prior-s",
-        type=float,
-        default=defaults.embedding.cmn_prior_s,
-        help="subtract the running session mean (channel normalisation) with a "
-        "prior worth this many seconds of speech; off by default",
     )
     parser.add_argument("--output-dir", type=Path, default=defaults.output_dir)
     parser.add_argument("--cache-dir", type=Path, default=defaults.cache_dir)

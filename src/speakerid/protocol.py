@@ -195,11 +195,6 @@ class EmbeddingConfig:
     method: EmbeddingMethod = "lda"
     window_s: float = 1.5
     step_s: float = 0.25
-    # Weight, in seconds of speech, of the background mean in the running
-    # session mean that is subtracted from every frame (channel normalisation).
-    # Off by default: on single-channel VCTK it only costs accuracy (it shifts
-    # frames away from the UBM). Worth trying on real microphone recordings.
-    cmn_prior_s: float | None = None
     ubm_components: int = 64
     relevance: float = 16.0
     seed: int = 0

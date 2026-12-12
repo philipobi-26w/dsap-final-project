@@ -36,9 +36,7 @@ MIN_STEP_SPEECH = 0.5
 class StepEmbedder:
     """Every ``step_s`` seconds, decides speech or silence from the step's
     frames and, in speech, embeds the voiced frames of the last ``window_s``
-    seconds. The frames are first z-scored with the background
-    statistics and then shifted by the running mean of the session so far,
-    which removes a constant channel (another microphone or room)."""
+    seconds, z-scored with the background statistics."""
 
     def __init__(
         self, embedder: Embedder, *, features: FeatureConfig, vad: VadConfig
@@ -49,11 +47,6 @@ class StepEmbedder:
         self._hop_s = features.hop_s
         self._step = max(1, round(config.step_s / features.hop_s))
         self._window = max(self._step, round(config.window_s / features.hop_s))
-        self._prior = (
-            None if config.cmn_prior_s is None else config.cmn_prior_s / features.hop_s
-        )
-        self._sum: NDArray[np.float64] | None = None
-        self._count = 0
         self._rows: deque[tuple[int, NDArray[np.float64]]] = deque()
         # Speech flags of the frames from the start of the next step on.
         self._speech = np.empty(0, dtype=bool)
@@ -65,9 +58,7 @@ class StepEmbedder:
         self._speech = np.concatenate([self._speech, masks.speech])
         mask = masks.voiced
         if mask.any():
-            rows = self._normalise(
-                self._embedder.normalise(stack_features(frames, mask))
-            )
+            rows = self._embedder.normalise(stack_features(frames, mask))
             indices = self._n_frames + np.flatnonzero(mask)
             self._rows.extend(zip(indices.tolist(), rows, strict=True))
         self._n_frames += frames.n_frames
@@ -82,19 +73,6 @@ class StepEmbedder:
         if self._next_end - self._step >= self._n_frames:
             return []
         return [self._emit(self._n_frames)]
-
-    def _normalise(self, rows: NDArray[np.float64]) -> NDArray[np.float64]:
-        if self._prior is None:
-            return rows
-        # Running mean with the background mean (zero after z-scoring) as a
-        # prior worth cmn_prior_s seconds of speech.
-        if self._sum is None:
-            self._sum = np.zeros(rows.shape[1])
-        cumulative = self._sum + np.cumsum(rows, axis=0)
-        counts = self._count + np.arange(1, len(rows) + 1)
-        self._sum = cumulative[-1]
-        self._count = int(counts[-1])
-        return rows - cumulative / (self._prior + counts)[:, np.newaxis]
 
     def _emit(self, end: int) -> Step:
         start = end - self._step
