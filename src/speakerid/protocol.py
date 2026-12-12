@@ -31,7 +31,7 @@ Evaluation (``experiment.run_diarization``)
                                 Conversations, FeatureConfig -> FrameFeatures
     streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
     conversations.frame_truth   Conversation -> true speaker per frame
-    diarization.cluster_online | cluster_delayed | cluster_offline | cluster_spectral
+    diarization.cluster_online | cluster_delayed | cluster_spectral
                                 Steps, ClusteringConfig, Similarity -> labels
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
@@ -252,17 +252,15 @@ type Similarity = Callable[
     [NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]
 ]
 
-type Mode = Literal["online", "delayed", "offline", "spectral"]
-MODES: tuple[Mode, ...] = ("online", "delayed", "offline", "spectral")
+type Mode = Literal["online", "delayed", "spectral"]
+MODES: tuple[Mode, ...] = ("online", "delayed", "spectral")
 
 
 @dataclass(frozen=True)
 class ClusteringConfig:
     # Similarity (cosine, or PLDA log-likelihood ratio) below which a window
-    # opens a new speaker (online), and the merge threshold of the
-    # agglomerative re-clustering (offline).
+    # opens a new speaker (online).
     online_threshold: float = 0.5
-    offline_threshold: float = 0.5
     # Spectral clustering keeps this upper fraction of each row's affinities
     # (p-percentile) and picks the number of speakers from the eigengap.
     spectral_threshold: float = 0.95

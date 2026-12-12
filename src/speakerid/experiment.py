@@ -29,7 +29,6 @@ from speakerid.data import (
 )
 from speakerid.diarization import (
     as_delayed,
-    cluster_offline,
     cluster_online,
     cluster_spectral,
     delay_labels,
@@ -156,8 +155,7 @@ def _clusterer(
         msg = f"the {mode} mode does not use enrolled speakers"
         raise ValueError(msg)
     shift = round((embedding.window_s - embedding.step_s) / (2 * embedding.step_s))
-    cluster = cluster_offline if mode == "offline" else cluster_spectral
-    return lambda steps, config: cluster(
+    return lambda steps, config: cluster_spectral(
         steps, config, similarity=similarity, centre_shift=shift
     )
 
@@ -176,8 +174,6 @@ def _candidates(
         if method == "plda" and mode != "spectral"
         else tuning.thresholds
     )
-    if mode == "offline":
-        return [replace(clustering, offline_threshold=t) for t in thresholds]
     if mode == "spectral":
         return [replace(clustering, spectral_threshold=t) for t in thresholds]
     grid = product(thresholds, tuning.confirm_steps, (False, True))
@@ -199,8 +195,6 @@ def _candidates(
 
 def _setting(mode: Mode, clustering: ClusteringConfig) -> dict[str, float | None]:
     """The tuned values of a mode, for the result tables."""
-    if mode == "offline":
-        return {"threshold": clustering.offline_threshold}
     if mode == "spectral":
         return {"threshold": clustering.spectral_threshold}
     online = clustering if mode == "online" else as_delayed(clustering)

@@ -6,11 +6,10 @@
   whose centroids become similar are merged.
 - ``delayed``: the online clusterer, but each step is labelled with the newest
   decision up to ``delay_s`` later: a fixed latency instead of the window's lag.
-- ``offline``: agglomerative clustering of all steps after the session ends,
-  each label taken from the window centred on its step instead of the window
-  that ends there, i.e. with look-ahead.
-- ``spectral``: like offline, but spectral clustering (Wang et al. 2018), which
-  picks the number of speakers from the eigengap of the affinity matrix.
+- ``spectral``: spectral clustering (Wang et al. 2018) of all steps after the
+  session ends, which picks the number of speakers from the eigengap of the
+  affinity matrix. Each label is taken from the window centred on its step
+  instead of the window that ends there, i.e. with look-ahead.
 
 All modes compare embeddings through the embedder's similarity: cosine, or the
 PLDA log-likelihood ratio.
@@ -28,7 +27,6 @@ import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
-from sklearn.cluster import AgglomerativeClustering
 from spectralcluster import (
     RefinementName,
     RefinementOptions,
@@ -224,17 +222,6 @@ def delay_labels(
     return [delayed_label(steps, decisions, i, delay_steps) for i in range(len(steps))]
 
 
-def _agglomerative(scores: NDArray[np.float64], threshold: float) -> NDArray[np.intp]:
-    # Distances must be non-negative; average linkage is invariant to the shift.
-    shift = max(float(scores.max()), threshold) + 1.0
-    return AgglomerativeClustering(
-        n_clusters=None,
-        metric="precomputed",
-        linkage="average",
-        distance_threshold=shift - threshold,
-    ).fit_predict(shift - scores)
-
-
 def _spectral(scores: NDArray[np.float64], p_percentile: float) -> NDArray[np.intp]:
     # Min-max scaling turns cosines and PLDA log-likelihood ratios alike into
     # the [0, 1] affinities spectral clustering expects.
@@ -261,7 +248,7 @@ def _spectral(scores: NDArray[np.float64], p_percentile: float) -> NDArray[np.in
     ).predict_with_affinity(affinity)
 
 
-def cluster_offline(
+def cluster_spectral(
     steps: Sequence[Step],
     config: ClusteringConfig,
     *,
@@ -270,21 +257,6 @@ def cluster_offline(
 ) -> list[int | None]:
     """``centre_shift`` is how many steps ahead the window centred on a step
     ends, i.e. round((window - step) / (2 step))."""
-    return _cluster_all(
-        steps,
-        lambda scores: _agglomerative(scores, config.offline_threshold),
-        similarity=similarity,
-        centre_shift=centre_shift,
-    )
-
-
-def cluster_spectral(
-    steps: Sequence[Step],
-    config: ClusteringConfig,
-    *,
-    similarity: Similarity,
-    centre_shift: int,
-) -> list[int | None]:
     return _cluster_all(
         steps,
         lambda scores: _spectral(scores, config.spectral_threshold),

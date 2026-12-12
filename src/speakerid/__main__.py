@@ -304,7 +304,8 @@ def main() -> None:
     live.add_argument(
         "--recluster",
         action="store_true",
-        help="re-cluster the whole session offline before naming and export",
+        help="re-cluster the whole session (spectral clustering) before naming "
+        "and export",
     )
 
     args = parser.parse_args()

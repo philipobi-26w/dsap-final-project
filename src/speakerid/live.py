@@ -19,7 +19,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
-from speakerid.diarization import cluster_offline, speaker_stats
+from speakerid.diarization import cluster_spectral, speaker_stats
 from speakerid.protocol import DiarizerModel, EnrolledSpeaker, Span
 from speakerid.streaming import Diarizer
 
@@ -210,7 +210,7 @@ def run_live(
     if recluster:
         config = model.embedder.config
         shift = round((config.window_s - config.step_s) / (2 * config.step_s))
-        diarizer.labels = cluster_offline(
+        diarizer.labels = cluster_spectral(
             diarizer.steps,
             model.clustering,
             similarity=model.embedder.similarity,
