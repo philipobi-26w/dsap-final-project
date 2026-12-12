@@ -5,6 +5,8 @@ reports the DER on eval conversations and saves the best model; ``live`` runs
 that model on the microphone or on a WAV file replayed in real time."""
 
 import argparse
+import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -75,7 +77,22 @@ def _live(args: argparse.Namespace) -> None:
     )
 
 
+def _restart_with_jit() -> None:
+    """Restarts the interpreter once with CPython's experimental JIT switched
+    on, if it is built in: it can only be enabled at start-up, through the
+    PYTHON_JIT environment variable. Set PYTHON_JIT=0 to run without it."""
+    jit = getattr(sys, "_jit", None)
+    if jit is None or not jit.is_available() or "PYTHON_JIT" in os.environ:
+        return
+    os.execve(
+        sys.executable,
+        [sys.executable, *sys.orig_argv[1:]],
+        os.environ | {"PYTHON_JIT": "1"},
+    )
+
+
 def main() -> None:
+    _restart_with_jit()
     defaults = ExperimentConfig()
     parser = argparse.ArgumentParser(prog="speakerid", description=__doc__)
     commands = parser.add_subparsers(required=True)
