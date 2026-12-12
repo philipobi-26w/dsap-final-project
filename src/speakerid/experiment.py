@@ -22,7 +22,6 @@ from speakerid.conversations import (
     stream_conversations,
 )
 from speakerid.data import (
-    list_background,
     list_utterances,
     save_groups,
     split_speakers,
@@ -80,7 +79,11 @@ class _Recordings:
 def load_background(
     config: ExperimentConfig, groups: SpeakerGroups
 ) -> tuple[VoicedFrames, ...]:
-    utterances = list_background(groups.background, config.data)
+    utterances = list_utterances(
+        groups.background,
+        config.data,
+        files_per_speaker=config.data.background_files_per_speaker,
+    )
     frames = extract_files(utterances, config.features, cache_dir=config.cache_dir)
     return tuple(
         voiced_frames(f, u.speaker, config.vad)

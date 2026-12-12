@@ -5,8 +5,8 @@ whole interface of the pipeline. The data flow, as ``stage: input -> output``:
 
 Pretraining (``experiment.load_background`` and ``run_diarization``)
     data.split_speakers         DataConfig -> SpeakerGroups
-                                (background: VCTK and/or LibriSpeech)
-    data.list_background        background speakers -> Utterances
+                                (background: VCTK)
+    data.list_utterances        background speakers -> Utterances
     features.extract_files      Utterances, FeatureConfig -> FrameFeatures per file
     embedding.voiced_frames     FrameFeatures, speaker, VadConfig -> VoicedFrames
     embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM ("ubm", "plda")
@@ -59,9 +59,6 @@ from numpy.typing import NDArray
 # --- data: corpus and speaker groups ------------------------------------------
 
 type Mic = Literal["mic1", "mic2"]
-# Where the background (pretraining) speakers come from. Dev and eval
-# conversations are always VCTK.
-type BackgroundCorpus = Literal["vctk", "librispeech", "both"]
 
 
 @dataclass(frozen=True)
@@ -73,11 +70,6 @@ class DataConfig:
     n_dev_speakers: int = 12
     n_eval_speakers: int = 12
     background_files_per_speaker: int = 100
-    # LibriSpeech train-clean-100 adds 251 speakers with several recording
-    # sessions each; its utterances are ~12 s, four times VCTK's.
-    background: BackgroundCorpus = "vctk"
-    librispeech_root: Path = Path("data/LibriSpeech")
-    librispeech_files_per_speaker: int = 12
     seed: int = 0
 
 

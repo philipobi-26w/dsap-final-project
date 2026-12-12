@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from speakerid.data import fetch_librispeech, fetch_vctk, load_audio
+from speakerid.data import fetch_vctk, load_audio
 from speakerid.enrolment import load_enrolled, save_enrolment
 from speakerid.experiment import (
     ENROLMENT_FILE,
@@ -40,9 +40,6 @@ def _config(args: argparse.Namespace) -> ExperimentConfig:
             root=args.root,
             mic=args.mic,
             background_files_per_speaker=args.background_files_per_speaker,
-            background=args.background,
-            librispeech_root=args.librispeech_root,
-            librispeech_files_per_speaker=args.librispeech_files_per_speaker,
             seed=args.seed,
         ),
         conversations=replace(
@@ -61,8 +58,6 @@ def _config(args: argparse.Namespace) -> ExperimentConfig:
     )
     if args.download:
         fetch_vctk(config.data)
-        if config.data.background != "vctk":
-            fetch_librispeech(config.data)
     return config
 
 
@@ -156,9 +151,7 @@ def _add_experiment_arguments(
     parser.add_argument(
         "--download",
         action="store_true",
-        help="download and unpack VCTK 0.92 (11.7 GB) into --root and, unless "
-        "--background is vctk, LibriSpeech train-clean-100 (6.3 GB) into "
-        "--librispeech-root, if missing",
+        help="download and unpack VCTK 0.92 (11.7 GB) into --root if missing",
     )
     parser.add_argument("--mic", choices=["mic1", "mic2"], default=defaults.data.mic)
     parser.add_argument("--seed", type=int, default=defaults.data.seed)
@@ -179,22 +172,7 @@ def _add_experiment_arguments(
         "--background-files-per-speaker",
         type=int,
         default=defaults.data.background_files_per_speaker,
-        help="max utterances per VCTK background speaker for pretraining",
-    )
-    parser.add_argument(
-        "--background",
-        choices=["vctk", "librispeech", "both"],
-        default=defaults.data.background,
-        help="corpus of the background speakers (dev and eval are always VCTK)",
-    )
-    parser.add_argument(
-        "--librispeech-root", type=Path, default=defaults.data.librispeech_root
-    )
-    parser.add_argument(
-        "--librispeech-files-per-speaker",
-        type=int,
-        default=defaults.data.librispeech_files_per_speaker,
-        help="max utterances per LibriSpeech background speaker (spread over chapters)",
+        help="max utterances per background speaker for pretraining",
     )
     parser.add_argument(
         "--n-conversations", type=int, default=defaults.conversations.n_conversations
