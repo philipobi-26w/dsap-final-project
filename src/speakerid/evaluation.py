@@ -23,15 +23,10 @@ def frame_labels(
 
 
 def score_diarization(
-    true: NDArray[np.str_],
-    predicted: NDArray[np.int_],
-    enrolled: Sequence[str] = (),
+    true: NDArray[np.str_], predicted: NDArray[np.int_]
 ) -> DiarizationScores:
     """Predicted speakers carry arbitrary indices, so each is first mapped to
-    the true speaker it overlaps most, one to one (Hungarian algorithm). The
-    first ``len(enrolled)`` indices are enrolled speakers with known names:
-    each may only map to its own speaker, so naming an unknown voice after an
-    enrolled one counts as confusion."""
+    the true speaker it overlaps most, one to one (Hungarian algorithm)."""
     is_speech = true != ""
     is_predicted = predicted >= 0
     both = is_speech & is_predicted
@@ -39,9 +34,6 @@ def score_diarization(
     clusters, cluster_index = np.unique(predicted[both], return_inverse=True)
     overlap = np.zeros((len(speakers), len(clusters)), dtype=np.int_)
     np.add.at(overlap, (true_index, cluster_index), 1)
-    for column, cluster in enumerate(clusters):
-        if cluster < len(enrolled):
-            overlap[speakers != enrolled[cluster], column] = 0
     rows, columns = linear_sum_assignment(overlap, maximize=True)
     correct = int(overlap[rows, columns].sum())
     return DiarizationScores(
@@ -71,15 +63,16 @@ def total(scores: Sequence[DiarizationScores]) -> DiarizationScores:
 
 
 def score_enrolment(
-    true: NDArray[np.str_], predicted: NDArray[np.int_], enrolled: Sequence[str]
+    true: NDArray[np.str_], shown: NDArray[np.int_], enrolled: Sequence[str]
 ) -> EnrolmentScores:
-    """Enrolled labels have a fixed meaning (index i is ``enrolled[i]``), so
-    they are scored as they are, without the DER's mapping."""
+    """``shown`` is the enrolled index whose name each frame showed at its
+    time (-1: no name). Names have a fixed meaning, so they are scored as
+    they are, without the DER's mapping."""
     is_speech = true != ""
     is_enrolled = np.isin(true, list(enrolled)) & is_speech
-    as_enrolled = (predicted >= 0) & (predicted < len(enrolled))
+    as_enrolled = shown >= 0
     names = np.array([*enrolled, ""])
-    named = names[np.where(as_enrolled, predicted, len(enrolled))]
+    named = names[np.where(as_enrolled, shown, len(enrolled))]
     return EnrolmentScores(
         enrolled_speech=int(is_enrolled.sum()),
         enrolled_correct=int((is_enrolled & (named == true)).sum()),

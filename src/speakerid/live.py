@@ -129,10 +129,9 @@ def _ask_names(diarizer: Diarizer) -> dict[int, str]:
     names = diarizer.names
     if not sys.stdin.isatty():
         return names
-    enrolled = len(diarizer.enrolled_names)
-    for label in sorted({x for x in diarizer.labels if x is not None}):
-        if label >= enrolled:
-            default = names[label]
+    named = diarizer.named()
+    for label, default in names.items():
+        if label not in named:
             answer = input(f"Name for {default} (Enter keeps it): ").strip()
             names[label] = answer or default
     return names
@@ -216,8 +215,8 @@ def run_live(
             similarity=model.embedder.similarity,
             centre_shift=shift,
         )
-        # The new labels no longer match the enrolled speakers.
-        diarizer.enrolled_names = ()
+        # The new labels no longer match the online speakers that were named.
+        diarizer.enrolled = ()
     names = _ask_names(diarizer)
     session_dir = output_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
     export(diarizer, names, session_dir)

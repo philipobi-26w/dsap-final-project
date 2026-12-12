@@ -14,10 +14,9 @@
 All modes compare embeddings through the embedder's similarity: cosine, or the
 PLDA log-likelihood ratio.
 
-Enrolled speakers do not change the clustering: online and delayed labels of a
-speaker whose centroid resembles an enrolment closely enough carry that
-enrolled speaker's index instead (``NamingClusterer``), so unknown voices are
-clustered exactly as without enrolment.
+Enrolled speakers do not change the clustering. ``enrolled_names`` names the
+online speakers whose centroids resemble an enrolment closely enough; a name
+belongs to a speaker, so it is shown for all of that speaker's steps.
 """
 
 from collections.abc import Callable, Sequence
@@ -124,59 +123,61 @@ class OnlineClusterer:
         return keep
 
 
-class NamingClusterer:
-    """The online clusterer, with enrolled speakers named: labels 0..K-1 are
-    the enrolled speakers, K + k the online speaker k. After every step, each
-    enrolled speaker names at most one online speaker, the one whose centroid
-    resembles its enrolment most (one to one), if the similarity reaches
-    ``enrolled_threshold``. A speaker's centroid gathers evidence over many
-    steps, so the naming firms up as the speaker keeps talking, and can still
-    change."""
-
-    def __init__(
-        self,
-        config: ClusteringConfig,
-        similarity: Similarity,
-        enrolled: Sequence[EnrolledSpeaker],
-    ) -> None:
-        if config.enrolled_threshold is None:
-            msg = "naming enrolled speakers needs ClusteringConfig.enrolled_threshold"
-            raise ValueError(msg)
-        self._clusterer = OnlineClusterer(config, similarity)
-        self._similarity = similarity
-        self._threshold = config.enrolled_threshold
-        self._enrolled = np.array([e.embedding_sum / e.n_steps for e in enrolled])
-
-    def update(self, step: Step) -> int | None:
-        speaker = self._clusterer.update(step)
-        if speaker is None:
-            return None
-        return self.names().get(speaker, len(self._enrolled) + speaker)
-
-    def names(self) -> dict[int, int]:
-        """Online speaker -> enrolled index, for the speakers named so far."""
-        speakers, centroids = self._clusterer.centroids()
-        scores = self._similarity(centroids, self._enrolled)
-        rows, columns = linear_sum_assignment(scores, maximize=True)
-        return {
-            speakers[r]: int(c)
-            for r, c in zip(rows, columns, strict=True)
-            if scores[r, c] >= self._threshold
-        }
+def _unit_rows(vectors: NDArray[np.float64]) -> NDArray[np.float64]:
+    return vectors / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True), 1e-12)
 
 
-def cluster_online(
+def enrolment_centroids(enrolled: Sequence[EnrolledSpeaker]) -> NDArray[np.float64]:
+    return np.array([e.embedding_sum / e.n_steps for e in enrolled])
+
+
+def enrolled_names(
+    clusterer: OnlineClusterer, enrolment: NDArray[np.float64], threshold: float
+) -> dict[int, int]:
+    """Online speaker -> enrolled index. Each enrolled speaker names at most
+    one online speaker, the one whose centroid resembles its enrolment most
+    (one to one), if their cosine similarity reaches ``threshold``. Centroids
+    average many steps, so the naming firms up as a speaker keeps talking.
+    Cosine rather than PLDA: PLDA scores of averages are not calibrated like
+    those of single windows."""
+    speakers, centroids = clusterer.centroids()
+    if not speakers or not len(enrolment):
+        return {}
+    scores = _unit_rows(centroids) @ _unit_rows(enrolment).T
+    rows, columns = linear_sum_assignment(scores, maximize=True)
+    return {
+        speakers[r]: int(c)
+        for r, c in zip(rows, columns, strict=True)
+        if scores[r, c] >= threshold
+    }
+
+
+def name_online(
     steps: Sequence[Step],
     config: ClusteringConfig,
     *,
     similarity: Similarity,
-    enrolled: Sequence[EnrolledSpeaker] = (),
+    enrolled: Sequence[EnrolledSpeaker],
+) -> list[tuple[int, int | None] | None]:
+    """Per step, the online speaker and the enrolled index shown for it at
+    that moment (None while unnamed); None in silence."""
+    if config.enrolled_threshold is None:
+        msg = "naming enrolled speakers needs ClusteringConfig.enrolled_threshold"
+        raise ValueError(msg)
+    clusterer = OnlineClusterer(config, similarity)
+    enrolment = enrolment_centroids(enrolled)
+    named: list[tuple[int, int | None] | None] = []
+    for step in steps:
+        speaker = clusterer.update(step)
+        names = enrolled_names(clusterer, enrolment, config.enrolled_threshold)
+        named.append(None if speaker is None else (speaker, names.get(speaker)))
+    return named
+
+
+def cluster_online(
+    steps: Sequence[Step], config: ClusteringConfig, *, similarity: Similarity
 ) -> list[int | None]:
-    clusterer = (
-        NamingClusterer(config, similarity, enrolled)
-        if enrolled
-        else OnlineClusterer(config, similarity)
-    )
+    clusterer = OnlineClusterer(config, similarity)
     return [clusterer.update(step) for step in steps]
 
 
@@ -191,9 +192,9 @@ def as_delayed(config: ClusteringConfig) -> ClusteringConfig:
     )
 
 
-def delayed_label(
-    steps: Sequence[Step], decisions: Sequence[int | None], i: int, delay_steps: int
-) -> int | None:
+def delayed_label[T](
+    steps: Sequence[Step], decisions: Sequence[T | None], i: int, delay_steps: int
+) -> T | None:
     """Label of step i once ``delay_steps`` more online decisions exist: the
     newest of them, since the window behind a decision lags the speech."""
     if not steps[i].speech:
@@ -208,17 +209,14 @@ def cluster_delayed(
     *,
     similarity: Similarity,
     step_s: float,
-    enrolled: Sequence[EnrolledSpeaker] = (),
 ) -> list[int | None]:
-    decisions = cluster_online(
-        steps, as_delayed(config), similarity=similarity, enrolled=enrolled
-    )
+    decisions = cluster_online(steps, as_delayed(config), similarity=similarity)
     return delay_labels(steps, decisions, round(config.delay_s / step_s))
 
 
-def delay_labels(
-    steps: Sequence[Step], decisions: Sequence[int | None], delay_steps: int
-) -> list[int | None]:
+def delay_labels[T](
+    steps: Sequence[Step], decisions: Sequence[T | None], delay_steps: int
+) -> list[T | None]:
     return [delayed_label(steps, decisions, i, delay_steps) for i in range(len(steps))]
 
 

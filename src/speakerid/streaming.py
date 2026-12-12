@@ -8,10 +8,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from speakerid.diarization import (
-    NamingClusterer,
     OnlineClusterer,
     as_delayed,
     delayed_label,
+    enrolled_names,
+    enrolment_centroids,
     speaker_name,
     to_spans,
 )
@@ -104,8 +105,8 @@ def embed_steps(
 class Diarizer:
     """Audio in, speaker timeline out, one block at a time. With ``delayed``,
     a step's label is settled ``clustering.delay_s`` after the step (the
-    delayed mode), so ``labels`` trails ``steps`` by that much. With enrolled
-    speakers, labels 0..K-1 are theirs (``NamingClusterer``)."""
+    delayed mode), so ``labels`` trails ``steps`` by that much. Enrolled
+    speakers are recognised by name (``names``)."""
 
     def __init__(
         self,
@@ -120,14 +121,10 @@ class Diarizer:
             model.embedder, features=model.features, vad=model.vad
         )
         clustering = as_delayed(model.clustering) if delayed else model.clustering
-        similarity = model.embedder.similarity
-        self._clusterer = (
-            NamingClusterer(clustering, similarity, enrolled)
-            if enrolled
-            else OnlineClusterer(clustering, similarity)
-        )
+        self._clusterer = OnlineClusterer(clustering, model.embedder.similarity)
+        self._naming_threshold = clustering.enrolled_threshold
         # Cleared when the labels are replaced by a re-clustering.
-        self.enrolled_names = tuple(e.name for e in enrolled)
+        self.enrolled = tuple(enrolled)
         self._delay_steps = (
             round(model.clustering.delay_s / model.embedder.config.step_s)
             if delayed
@@ -149,15 +146,29 @@ class Diarizer:
         self._add(self._stepper.flush())
         self._settle(pending=0)
 
+    def named(self) -> dict[int, str]:
+        """The speakers currently recognised as enrolled ones, by name."""
+        if not self.enrolled or self._naming_threshold is None:
+            return {}
+        names = enrolled_names(
+            self._clusterer,
+            enrolment_centroids(self.enrolled),
+            self._naming_threshold,
+        )
+        return {label: self.enrolled[i].name for label, i in names.items()}
+
     @property
     def names(self) -> dict[int, str]:
         """Display name of every label so far: enrolled speakers by name, the
-        others "Speaker 1", "Speaker 2", ... in order of appearance."""
-        enrolled = len(self.enrolled_names)
-        others = sorted({x for x in self.labels if x is not None and x >= enrolled})
-        return dict(enumerate(self.enrolled_names)) | {
-            label: speaker_name(i) for i, label in enumerate(others)
-        }
+        others "Speaker 1", "Speaker 2", ... in order of appearance. A name
+        belongs to a speaker, so it applies to all of the speaker's steps."""
+        named = self.named()
+        others = [
+            label
+            for label in dict.fromkeys(x for x in self.labels if x is not None)
+            if label not in named
+        ]
+        return named | {label: speaker_name(i) for i, label in enumerate(others)}
 
     def spans(self, names: dict[int, str] | None = None) -> list[Span]:
         """``names`` adds to or overrides ``self.names``."""

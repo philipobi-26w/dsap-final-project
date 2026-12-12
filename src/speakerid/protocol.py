@@ -263,9 +263,9 @@ class ClusteringConfig:
     confirm_steps: int = 2
     # Merge two online speakers once their centroids reach online_threshold.
     merge_speakers: bool = True
-    # Similarity between a speaker's centroid and an enrolment needed to name
-    # the speaker after the enrolled one (tuned by evaluate-enrolment; None:
-    # enrolled speakers cannot be named).
+    # Cosine similarity between a speaker's centroid and an enrolment needed
+    # to name the speaker after the enrolled one (tuned by evaluate-enrolment;
+    # None: enrolled speakers are not named).
     enrolled_threshold: float | None = None
     # The delayed mode runs the online clusterer with its own tuned settings
     # and labels each step with the newest decision up to delay_s later, i.e.
@@ -354,11 +354,6 @@ class TuningConfig:
     thresholds: tuple[float, ...] = tuple(i / 20 for i in range(20))  # 0 .. 0.95
     # PLDA scores are log-likelihood ratios, not cosines.
     plda_thresholds: tuple[float, ...] = tuple(float(t) for t in range(-40, 21, 3))
-    # Centroids compared with enrolments (both averages of many steps) score
-    # higher log-likelihood ratios than single steps, hence a wider grid.
-    plda_enrolled_thresholds: tuple[float, ...] = tuple(
-        float(t) for t in range(-40, 101, 5)
-    )
     # Online and delayed modes also search these, with merging on and off.
     confirm_steps: tuple[int, ...] = (2, 4, 6)
 
@@ -387,12 +382,13 @@ class EnrolmentConfig:
     # Held-out utterances (not in any conversation) per enrolled speaker,
     # about 3 s each.
     utterances_per_speaker: int = 10
-    # How many of a group's speakers are enrolled; nested (the first n of one
-    # seeded order), so conversations mix enrolled and unknown voices.
-    n_enrolled: tuple[int, ...] = (0, 4, 8, 12)
-    # The naming threshold is tuned for the lowest dev DER among those that
-    # name at most this share of unknown speakers' speech after an enrolled
-    # speaker (the DER alone barely penalises a wrong name).
+    # How many of a group's speakers are enrolled: the first n of n_orders
+    # random orders each, so conversations mix enrolled and unknown voices and
+    # the false acceptance is estimated from many combinations.
+    n_enrolled: tuple[int, ...] = (4, 8, 12)
+    n_orders: int = 5
+    # The naming threshold names the most enrolled speech correctly on dev
+    # among those giving at most this share of unknown speech an enrolled name.
     max_false_acceptance: float = 0.05
     seed: int = 0
 
