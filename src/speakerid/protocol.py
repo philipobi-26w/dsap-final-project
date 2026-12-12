@@ -21,6 +21,7 @@ Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
                                 (one embedding per step over a sliding window,
                                 restarted at changes found by change.ChangeDetector)
     diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
+                                (NamingClusterer: enrolled ones named, first)
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
 
 Evaluation (``experiment.run_diarization``)
@@ -36,6 +37,13 @@ Evaluation (``experiment.run_diarization``)
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
                                 => DiarizationResult
+
+Enrolment (``enrolment``; ``experiment.run_enrolment`` measures it)
+    enrolment.held_out_utterances
+                                Utterances, Conversations -> unused Utterances
+    enrolment.enrol_steps       name, Steps -> EnrolledSpeaker
+    enrolment.load_enrolled     run folder WAVs, DiarizerModel -> EnrolledSpeakers
+    evaluation.score_enrolment  labels, truth, enrolled names -> EnrolmentScores
 
 ``ExperimentConfig`` composes all stage configs.
 """
@@ -277,6 +285,10 @@ class ClusteringConfig:
     confirm_steps: int = 2
     # Merge two online speakers once their centroids reach online_threshold.
     merge_speakers: bool = True
+    # Similarity between a speaker's centroid and an enrolment needed to name
+    # the speaker after the enrolled one (tuned by evaluate-enrolment; None:
+    # enrolled speakers cannot be named).
+    enrolled_threshold: float | None = None
     # The delayed mode runs the online clusterer with its own tuned settings
     # and labels each step with the newest decision up to delay_s later, i.e.
     # with a fixed latency of delay_s.
@@ -284,6 +296,17 @@ class ClusteringConfig:
     delayed_threshold: float = 0.5
     delayed_confirm_steps: int = 2
     delayed_merge_speakers: bool = True
+    delayed_enrolled_threshold: float | None = None
+
+
+@dataclass(frozen=True)
+class EnrolledSpeaker:
+    """A known voice: the sum of its step embeddings from an enrolment
+    recording. Names the online speaker whose centroid resembles it."""
+
+    name: str
+    embedding_sum: NDArray[np.float64]
+    n_steps: int
 
 
 @dataclass(frozen=True)
@@ -353,8 +376,47 @@ class TuningConfig:
     thresholds: tuple[float, ...] = tuple(i / 20 for i in range(20))  # 0 .. 0.95
     # PLDA scores are log-likelihood ratios, not cosines.
     plda_thresholds: tuple[float, ...] = tuple(float(t) for t in range(-40, 21, 3))
+    # Centroids compared with enrolments (both averages of many steps) score
+    # higher log-likelihood ratios than single steps, hence a wider grid.
+    plda_enrolled_thresholds: tuple[float, ...] = tuple(
+        float(t) for t in range(-40, 101, 5)
+    )
     # Online and delayed modes also search these, with merging on and off.
     confirm_steps: tuple[int, ...] = (2, 4, 6)
+
+
+@dataclass(frozen=True)
+class EnrolmentScores:
+    """Frame counts of how the named (enrolled) labels fit the truth; sum
+    them to aggregate."""
+
+    enrolled_speech: int  # speech of enrolled speakers
+    enrolled_correct: int  # ... labelled with the speaker's own enrolment
+    unknown_speech: int  # speech of everyone else
+    unknown_as_enrolled: int  # ... labelled as some enrolled speaker
+
+    @property
+    def identification_accuracy(self) -> float:
+        return self.enrolled_correct / max(self.enrolled_speech, 1)
+
+    @property
+    def false_acceptance(self) -> float:
+        return self.unknown_as_enrolled / max(self.unknown_speech, 1)
+
+
+@dataclass(frozen=True)
+class EnrolmentConfig:
+    # Held-out utterances (not in any conversation) per enrolled speaker,
+    # about 3 s each.
+    utterances_per_speaker: int = 10
+    # How many of a group's speakers are enrolled; nested (the first n of one
+    # seeded order), so conversations mix enrolled and unknown voices.
+    n_enrolled: tuple[int, ...] = (0, 4, 8, 12)
+    # The naming threshold is tuned for the lowest dev DER among those that
+    # name at most this share of unknown speakers' speech after an enrolled
+    # speaker (the DER alone barely penalises a wrong name).
+    max_false_acceptance: float = 0.05
+    seed: int = 0
 
 
 # --- experiment: composition and results --------------------------------------
@@ -369,6 +431,7 @@ class ExperimentConfig:
     clustering: ClusteringConfig = ClusteringConfig()
     conversations: ConversationConfig = ConversationConfig()
     tuning: TuningConfig = TuningConfig()
+    enrolment: EnrolmentConfig = EnrolmentConfig()
     output_dir: Path = Path("data/runs/default")
     cache_dir: Path | None = Path("data/cache")
 

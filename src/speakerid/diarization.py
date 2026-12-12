@@ -1,4 +1,4 @@
-"""Who is who: assign the step embeddings to speakers that were never enrolled.
+"""Who is who: assign the step embeddings to speakers, and name the enrolled ones.
 
 - ``online``: leader-follower clustering, one step at a time, as the live demo
   runs it. A step joins the most similar speaker, or opens a new one once
@@ -14,6 +14,11 @@
 
 All modes compare embeddings through the embedder's similarity: cosine, or the
 PLDA log-likelihood ratio.
+
+Enrolled speakers do not change the clustering: online and delayed labels of a
+speaker whose centroid resembles an enrolment closely enough carry that
+enrolled speaker's index instead (``NamingClusterer``), so unknown voices are
+clustered exactly as without enrolment.
 """
 
 from collections.abc import Callable, Sequence
@@ -22,6 +27,7 @@ from dataclasses import replace
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
+from scipy.optimize import linear_sum_assignment
 from sklearn.cluster import AgglomerativeClustering
 from spectralcluster import (
     RefinementName,
@@ -30,7 +36,13 @@ from spectralcluster import (
     ThresholdType,
 )
 
-from speakerid.protocol import ClusteringConfig, Similarity, Span, Step
+from speakerid.protocol import (
+    ClusteringConfig,
+    EnrolledSpeaker,
+    Similarity,
+    Span,
+    Step,
+)
 
 # Upper bound for the eigengap search of spectral clustering.
 SPECTRAL_MAX_SPEAKERS = 8
@@ -51,6 +63,10 @@ class OnlineClusterer:
     @property
     def n_speakers(self) -> int:
         return len(self._active)
+
+    def centroids(self) -> tuple[list[int], NDArray[np.float64]]:
+        """The active speakers and their centroids."""
+        return list(self._active), self._centroids(self._active)
 
     def _centroids(self, speakers: list[int]) -> NDArray[np.float64]:
         return np.array([self._sums[k] / self._counts[k] for k in speakers])
@@ -110,10 +126,59 @@ class OnlineClusterer:
         return keep
 
 
+class NamingClusterer:
+    """The online clusterer, with enrolled speakers named: labels 0..K-1 are
+    the enrolled speakers, K + k the online speaker k. After every step, each
+    enrolled speaker names at most one online speaker, the one whose centroid
+    resembles its enrolment most (one to one), if the similarity reaches
+    ``enrolled_threshold``. A speaker's centroid gathers evidence over many
+    steps, so the naming firms up as the speaker keeps talking, and can still
+    change."""
+
+    def __init__(
+        self,
+        config: ClusteringConfig,
+        similarity: Similarity,
+        enrolled: Sequence[EnrolledSpeaker],
+    ) -> None:
+        if config.enrolled_threshold is None:
+            msg = "naming enrolled speakers needs ClusteringConfig.enrolled_threshold"
+            raise ValueError(msg)
+        self._clusterer = OnlineClusterer(config, similarity)
+        self._similarity = similarity
+        self._threshold = config.enrolled_threshold
+        self._enrolled = np.array([e.embedding_sum / e.n_steps for e in enrolled])
+
+    def update(self, step: Step) -> int | None:
+        speaker = self._clusterer.update(step)
+        if speaker is None:
+            return None
+        return self.names().get(speaker, len(self._enrolled) + speaker)
+
+    def names(self) -> dict[int, int]:
+        """Online speaker -> enrolled index, for the speakers named so far."""
+        speakers, centroids = self._clusterer.centroids()
+        scores = self._similarity(centroids, self._enrolled)
+        rows, columns = linear_sum_assignment(scores, maximize=True)
+        return {
+            speakers[r]: int(c)
+            for r, c in zip(rows, columns, strict=True)
+            if scores[r, c] >= self._threshold
+        }
+
+
 def cluster_online(
-    steps: Sequence[Step], config: ClusteringConfig, *, similarity: Similarity
+    steps: Sequence[Step],
+    config: ClusteringConfig,
+    *,
+    similarity: Similarity,
+    enrolled: Sequence[EnrolledSpeaker] = (),
 ) -> list[int | None]:
-    clusterer = OnlineClusterer(config, similarity)
+    clusterer = (
+        NamingClusterer(config, similarity, enrolled)
+        if enrolled
+        else OnlineClusterer(config, similarity)
+    )
     return [clusterer.update(step) for step in steps]
 
 
@@ -124,6 +189,7 @@ def as_delayed(config: ClusteringConfig) -> ClusteringConfig:
         online_threshold=config.delayed_threshold,
         confirm_steps=config.delayed_confirm_steps,
         merge_speakers=config.delayed_merge_speakers,
+        enrolled_threshold=config.delayed_enrolled_threshold,
     )
 
 
@@ -144,8 +210,11 @@ def cluster_delayed(
     *,
     similarity: Similarity,
     step_s: float,
+    enrolled: Sequence[EnrolledSpeaker] = (),
 ) -> list[int | None]:
-    decisions = cluster_online(steps, as_delayed(config), similarity=similarity)
+    decisions = cluster_online(
+        steps, as_delayed(config), similarity=similarity, enrolled=enrolled
+    )
     return delay_labels(steps, decisions, round(config.delay_s / step_s))
 
 

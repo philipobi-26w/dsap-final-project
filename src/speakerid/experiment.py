@@ -35,7 +35,14 @@ from speakerid.diarization import (
     delay_labels,
 )
 from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
-from speakerid.evaluation import frame_labels, score_diarization, total
+from speakerid.enrolment import enrol_steps, enrolment_recording, held_out_utterances
+from speakerid.evaluation import (
+    frame_labels,
+    score_diarization,
+    score_enrolment,
+    total,
+    total_enrolment,
+)
 from speakerid.features import extract_files
 from speakerid.protocol import (
     MODES,
@@ -46,6 +53,8 @@ from speakerid.protocol import (
     DiarizerModel,
     Embedder,
     EmbeddingMethod,
+    EnrolledSpeaker,
+    EnrolmentScores,
     ExperimentConfig,
     FrameFeatures,
     Mode,
@@ -57,6 +66,7 @@ from speakerid.protocol import (
 from speakerid.streaming import embed_steps
 
 MODEL_FILE = "model.joblib"
+ENROLMENT_FILE = "enrolment.csv"
 
 
 @dataclass(frozen=True)
@@ -104,10 +114,17 @@ def _steps(
 
 
 type _Clusterer = Callable[[Sequence[Step], ClusteringConfig], list[int | None]]
-type _OnlineCache = dict[tuple[int, float, int, bool], list[int | None]]
+type _OnlineCache = dict[tuple[int, float, int, bool, float | None], list[int | None]]
 
 
-def _clusterer(mode: Mode, embedder: Embedder, cache: _OnlineCache) -> _Clusterer:
+def _clusterer(
+    mode: Mode,
+    embedder: Embedder,
+    cache: _OnlineCache,
+    enrolled: Sequence[EnrolledSpeaker] = (),
+) -> _Clusterer:
+    """Clusters steps in the given mode. Online labels are cached per
+    recording and setting; use one cache per set of enrolled speakers."""
     similarity = embedder.similarity
     embedding = embedder.config
 
@@ -119,9 +136,12 @@ def _clusterer(mode: Mode, embedder: Embedder, cache: _OnlineCache) -> _Clustere
             config.online_threshold,
             config.confirm_steps,
             config.merge_speakers,
+            config.enrolled_threshold,
         )
         if key not in cache:
-            cache[key] = cluster_online(steps, config, similarity=similarity)
+            cache[key] = cluster_online(
+                steps, config, similarity=similarity, enrolled=enrolled
+            )
         return cache[key]
 
     if mode == "online":
@@ -132,6 +152,9 @@ def _clusterer(mode: Mode, embedder: Embedder, cache: _OnlineCache) -> _Clustere
             online(steps, as_delayed(config)),
             round(config.delay_s / embedding.step_s),
         )
+    if enrolled:
+        msg = f"the {mode} mode does not use enrolled speakers"
+        raise ValueError(msg)
     shift = round((embedding.window_s - embedding.step_s) / (2 * embedding.step_s))
     cluster = cluster_offline if mode == "offline" else cluster_spectral
     return lambda steps, config: cluster(
@@ -194,13 +217,32 @@ def _score(
     cluster: _Clusterer,
     clustering: ClusteringConfig,
     hop_s: float,
+    enrolled: Sequence[str] = (),
 ) -> list[DiarizationScores]:
     return [
         score_diarization(
-            truth, frame_labels(s, cluster(s, clustering), len(truth), hop_s)
+            truth,
+            frame_labels(s, cluster(s, clustering), len(truth), hop_s),
+            enrolled,
         )
         for s, truth in zip(steps, recordings.truth, strict=True)
     ]
+
+
+def _tune(
+    candidates: Sequence[ClusteringConfig],
+    steps: list[list[Step]],
+    recordings: _Recordings,
+    cluster: _Clusterer,
+    hop_s: float,
+) -> ClusteringConfig:
+    """The candidate with the lowest pooled DER (the first of equal ones)."""
+    return min(
+        candidates,
+        key=lambda candidate: (
+            total(_score(steps, recordings, cluster, candidate, hop_s)).der
+        ),
+    )
 
 
 def _row(scores: list[DiarizationScores]) -> dict[str, float]:
@@ -216,22 +258,33 @@ def _row(scores: list[DiarizationScores]) -> dict[str, float]:
     }
 
 
-def run_diarization(config: ExperimentConfig) -> DiarizationResult:
+def _split(config: ExperimentConfig) -> SpeakerGroups:
     groups = split_speakers(config.data)
     print(
         f"{len(groups.background)} background, {len(groups.dev)} dev, "
         f"{len(groups.eval)} eval speakers",
         flush=True,
     )
+    return groups
+
+
+def _fit_ubm_if_needed(
+    background: Sequence[VoicedFrames], config: ExperimentConfig
+) -> GaussianMixture | None:
+    if not {"ubm", "plda"} & set(config.tuning.methods):
+        return None
+    print("fitting the UBM", flush=True)
+    return fit_ubm(background, config.embedding, hop_s=config.features.hop_s)
+
+
+def run_diarization(config: ExperimentConfig) -> DiarizationResult:
+    groups = _split(config)
     background = load_background(config, groups)
     dev = _recordings(groups.dev, config)
     eval_ = _recordings(groups.eval, config)
     hop_s = config.features.hop_s
 
-    ubm: GaussianMixture | None = None
-    if {"ubm", "plda"} & set(config.tuning.methods):
-        print("fitting the UBM", flush=True)
-        ubm = fit_ubm(background, config.embedding, hop_s=hop_s)
+    ubm = _fit_ubm_if_needed(background, config)
 
     dev_rows, eval_rows = [], []
     best: tuple[float, DiarizerModel] | None = None
@@ -245,12 +298,12 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
             cache: _OnlineCache = {}
             for mode in MODES:
                 cluster = _clusterer(mode, embedder, cache)
-                # min keeps the first of equal candidates.
-                clustering = min(
+                clustering = _tune(
                     _candidates(mode, method, clustering, config.tuning),
-                    key=lambda candidate: (
-                        total(_score(dev_steps, dev, cluster, candidate, hop_s)).der
-                    ),
+                    dev_steps,
+                    dev,
+                    cluster,
+                    hop_s,
                 )
                 setting = {
                     "method": method,
@@ -332,3 +385,239 @@ def load_model(run_dir: Path) -> DiarizerModel:
         msg = f"{path} not found; run `python -m speakerid evaluate` first"
         raise FileNotFoundError(msg)
     return joblib.load(path)
+
+
+def _enrolled(
+    speakers: tuple[str, ...],
+    recordings: _Recordings,
+    embedder: Embedder,
+    config: ExperimentConfig,
+) -> dict[str, EnrolledSpeaker]:
+    """Every group speaker, enrolled from held-out utterances."""
+    held_out = held_out_utterances(
+        list_utterances(speakers, config.data),
+        recordings.conversations,
+        config.enrolment.utterances_per_speaker,
+        seed=config.enrolment.seed,
+    )
+    enrolment = [enrolment_recording(s, u) for s, u in held_out.items()]
+    frames = stream_conversations(
+        enrolment, config.features, cache_dir=config.cache_dir
+    )
+    return {
+        speaker: enrol_steps(
+            speaker,
+            embed_steps(f, embedder, features=config.features, vad=config.vad),
+        )
+        for speaker, f in zip(held_out, frames, strict=True)
+    }
+
+
+def _score_named(
+    steps: list[list[Step]],
+    recordings: _Recordings,
+    cluster: _Clusterer,
+    clustering: ClusteringConfig,
+    names: Sequence[str],
+    hop_s: float,
+) -> dict[str, float]:
+    diarization, enrolment = [], []
+    for s, truth in zip(steps, recordings.truth, strict=True):
+        predicted = frame_labels(s, cluster(s, clustering), len(truth), hop_s)
+        diarization.append(score_diarization(truth, predicted, names))
+        enrolment.append(score_enrolment(truth, predicted, names))
+    named = total_enrolment(enrolment)
+    return _row(diarization) | {
+        "identification_accuracy": named.identification_accuracy,
+        "false_acceptance": named.false_acceptance,
+    }
+
+
+type _Condition = tuple[list[list[Step]], _Recordings, _Clusterer, Sequence[str]]
+
+
+def _pooled(
+    conditions: Sequence[_Condition], candidate: ClusteringConfig, hop_s: float
+) -> tuple[DiarizationScores, EnrolmentScores]:
+    """DER and naming counts pooled over several conditions (steps,
+    recordings, clusterer, enrolled names)."""
+    diarization, enrolment = [], []
+    for steps, recordings, cluster, names in conditions:
+        for s, truth in zip(steps, recordings.truth, strict=True):
+            predicted = frame_labels(s, cluster(s, candidate), len(truth), hop_s)
+            diarization.append(score_diarization(truth, predicted, names))
+            enrolment.append(score_enrolment(truth, predicted, names))
+    return total(diarization), total_enrolment(enrolment)
+
+
+def _tune_naming(
+    candidates: Sequence[ClusteringConfig],
+    conditions: Sequence[_Condition],
+    hop_s: float,
+    max_false_acceptance: float,
+) -> ClusteringConfig:
+    """Of the candidates whose pooled false acceptance stays within the limit,
+    the one with the lowest pooled DER; the strictest if none does."""
+    scored = [(c, *_pooled(conditions, c, hop_s)) for c in candidates]
+    allowed = [
+        (c, d) for c, d, e in scored if e.false_acceptance <= max_false_acceptance
+    ]
+    if not allowed:
+        return min(scored, key=lambda row: row[2].false_acceptance)[0]
+    return min(allowed, key=lambda row: row[1].der)[0]
+
+
+def _with_enrolled_threshold(
+    mode: Mode, clustering: ClusteringConfig, threshold: float
+) -> ClusteringConfig:
+    if mode == "online":
+        return replace(clustering, enrolled_threshold=threshold)
+    return replace(clustering, delayed_enrolled_threshold=threshold)
+
+
+type _Tuned = dict[tuple[EmbeddingMethod, float], ClusteringConfig]
+
+
+def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, _Tuned]:
+    """How much enrolling some of the speakers helps the online and delayed
+    modes. Per method and window, the settings for unknown voices are tuned on
+    dev without enrolment (as in ``run_diarization``); then one enrolled
+    threshold per mode is tuned on dev, pooled over every number of enrolled
+    speakers, as a deployed system would use it whoever is enrolled. Dev
+    conversations enrol dev speakers, eval conversations eval speakers.
+
+    Returns one row per group, method, window, mode and number of enrolled
+    speakers, and the tuned clustering per method and window."""
+    groups = _split(config)
+    background = load_background(config, groups)
+    recordings = {
+        "dev": (groups.dev, _recordings(groups.dev, config)),
+        "eval": (groups.eval, _recordings(groups.eval, config)),
+    }
+    rng = np.random.default_rng(config.enrolment.seed)
+    # The first n of one fixed order per group: the enrolled sets are nested.
+    orders = {
+        group: [speakers[i] for i in rng.permutation(len(speakers))]
+        for group, (speakers, _) in recordings.items()
+    }
+    ubm = _fit_ubm_if_needed(background, config)
+    hop_s = config.features.hop_s
+    rows = []
+    tuned: _Tuned = {}
+    for method, window_s in product(config.tuning.methods, config.tuning.window_s):
+        embedding = replace(config.embedding, method=method, window_s=window_s)
+        embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
+        steps = {g: _steps(r, embedder, config) for g, (_, r) in recordings.items()}
+        enrolled = {
+            g: _enrolled(speakers, r, embedder, config)
+            for g, (speakers, r) in recordings.items()
+        }
+        known = {
+            (g, n): [enrolled[g][s] for s in orders[g][:n]]
+            for g in recordings
+            for n in config.enrolment.n_enrolled
+        }
+        clustering = config.clustering
+        for mode in ("online", "delayed"):
+            # One cache per enrolled set: the online labels depend on it.
+            clusterers = {
+                key: _clusterer(mode, embedder, {}, speakers)
+                for key, speakers in known.items()
+            }
+            clustering = _tune(
+                _candidates(mode, method, clustering, config.tuning),
+                steps["dev"],
+                recordings["dev"][1],
+                _clusterer(mode, embedder, {}),
+                hop_s,
+            )
+            with_enrolment = [n for n in config.enrolment.n_enrolled if n > 0]
+            thresholds = (
+                config.tuning.plda_enrolled_thresholds
+                if method == "plda"
+                else config.tuning.thresholds
+            )
+
+            if with_enrolment:
+                clustering = _tune_naming(
+                    [_with_enrolled_threshold(mode, clustering, t) for t in thresholds],
+                    [
+                        (
+                            steps["dev"],
+                            recordings["dev"][1],
+                            clusterers["dev", n],
+                            [e.name for e in known["dev", n]],
+                        )
+                        for n in with_enrolment
+                    ],
+                    hop_s,
+                    config.enrolment.max_false_acceptance,
+                )
+            for n in config.enrolment.n_enrolled:
+                setting = {
+                    "method": method,
+                    "window_s": window_s,
+                    "mode": mode,
+                    "n_enrolled": n,
+                } | _setting(mode, clustering)
+                setting["enrolled_threshold"] = (
+                    clustering if mode == "online" else as_delayed(clustering)
+                ).enrolled_threshold
+                for group, (_, group_recordings) in recordings.items():
+                    rows.append(
+                        {"group": group}
+                        | setting
+                        | _score_named(
+                            steps[group],
+                            group_recordings,
+                            clusterers[group, n],
+                            clustering,
+                            [e.name for e in known[group, n]],
+                            hop_s,
+                        )
+                    )
+                print(
+                    f"{method:5s} {window_s:4.2f} s {mode:8s} {n:2d} enrolled: "
+                    f"dev DER {rows[-2]['der']:.3f}, eval DER {rows[-1]['der']:.3f}, "
+                    f"identified {rows[-1]['identification_accuracy']:.3f}, "
+                    f"falsely accepted {rows[-1]['false_acceptance']:.3f}",
+                    flush=True,
+                )
+        tuned[method, window_s] = clustering
+    return pd.DataFrame(rows), tuned
+
+
+def save_enrolment_result(
+    table: pd.DataFrame, tuned: _Tuned, config: ExperimentConfig
+) -> None:
+    """Writes the table and, if the run's saved model uses an evaluated method
+    and window, their tuned enrolled thresholds into the model, for the live
+    demo."""
+    output_dir = config.output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    table.to_csv(output_dir / ENROLMENT_FILE, index=False)
+    path = output_dir / MODEL_FILE
+    if not path.is_file():
+        return
+    model = load_model(output_dir)
+    embedding = model.embedder.config
+    clustering = tuned.get((embedding.method, embedding.window_s))
+    if clustering is None:
+        print(
+            f"{MODEL_FILE} uses {embedding.method} at {embedding.window_s} s, "
+            "which was not evaluated; its enrolled thresholds stay unset"
+        )
+        return
+    model = replace(
+        model,
+        clustering=replace(
+            model.clustering,
+            enrolled_threshold=clustering.enrolled_threshold,
+            delayed_enrolled_threshold=clustering.delayed_enrolled_threshold,
+        ),
+    )
+    joblib.dump(model, path)
+    print(
+        f"Enrolled thresholds {clustering.enrolled_threshold} (online), "
+        f"{clustering.delayed_enrolled_threshold} (delayed) stored in {path}"
+    )

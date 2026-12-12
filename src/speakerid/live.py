@@ -5,6 +5,7 @@ import queue
 import sys
 import threading
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -18,8 +19,8 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
-from speakerid.diarization import cluster_offline, speaker_name, speaker_stats, to_spans
-from speakerid.protocol import DiarizerModel, Span
+from speakerid.diarization import cluster_offline, speaker_stats
+from speakerid.protocol import DiarizerModel, EnrolledSpeaker, Span
 from speakerid.streaming import Diarizer
 
 BLOCK_S = 0.1
@@ -37,16 +38,13 @@ class View:
 
 
 def _snapshot(diarizer: Diarizer, names: dict[int, str] | None = None) -> View:
-    names = names or {}
-    labels = [label for label in diarizer.labels if label is not None]
-    speakers = [
-        names.get(i, speaker_name(i)) for i in range(max(labels, default=-1) + 1)
-    ]
+    names = diarizer.names | (names or {})
+    present = sorted({label for label in diarizer.labels if label is not None})
     last = diarizer.labels[-1] if diarizer.labels else None
     return View(
         spans=diarizer.spans(names),
-        speakers=speakers,
-        now_speaking=None if last is None else speakers[last],
+        speakers=[names[label] for label in present],
+        now_speaking=None if last is None else names[last],
         elapsed_s=diarizer.elapsed_s,
     )
 
@@ -126,14 +124,17 @@ def _process(
             diarizer.push(block)
 
 
-def _ask_names(speakers: int) -> dict[int, str]:
+def _ask_names(diarizer: Diarizer) -> dict[int, str]:
+    """Names for the speakers that were not enrolled."""
+    names = diarizer.names
     if not sys.stdin.isatty():
-        return {}
-    names = {}
-    for i in range(speakers):
-        default = speaker_name(i)
-        answer = input(f"Name for {default} (Enter keeps it): ").strip()
-        names[i] = answer or default
+        return names
+    enrolled = len(diarizer.enrolled_names)
+    for label in sorted({x for x in diarizer.labels if x is not None}):
+        if label >= enrolled:
+            default = names[label]
+            answer = input(f"Name for {default} (Enter keeps it): ").strip()
+            names[label] = answer or default
     return names
 
 
@@ -157,9 +158,10 @@ def run_live(
     output_dir: Path,
     recluster: bool,
     delayed: bool = False,
+    enrolled: Sequence[EnrolledSpeaker] = (),
     device: int | str | None = None,
 ) -> None:
-    diarizer = Diarizer(model, delayed=delayed)
+    diarizer = Diarizer(model, delayed=delayed, enrolled=enrolled)
     blocks: queue.Queue[NDArray[np.float32] | None] = queue.Queue()
     lock = threading.Lock()
     stop = threading.Event()
@@ -214,9 +216,10 @@ def run_live(
             similarity=model.embedder.similarity,
             centre_shift=shift,
         )
-    n_speakers = max((x for x in diarizer.labels if x is not None), default=-1) + 1
-    names = _ask_names(n_speakers)
+        # The new labels no longer match the enrolled speakers.
+        diarizer.enrolled_names = ()
+    names = _ask_names(diarizer)
     session_dir = output_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
     export(diarizer, names, session_dir)
     print(f"Session written to {session_dir}")
-    print(speaker_stats(to_spans(diarizer.steps, diarizer.labels, names)).to_string())
+    print(speaker_stats(diarizer.spans(names)).to_string())

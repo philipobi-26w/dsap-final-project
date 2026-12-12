@@ -9,9 +9,11 @@ from numpy.typing import NDArray
 
 from speakerid.change import ChangeDetector
 from speakerid.diarization import (
+    NamingClusterer,
     OnlineClusterer,
     as_delayed,
     delayed_label,
+    speaker_name,
     to_spans,
 )
 from speakerid.embedding import MIN_WINDOW_FRAMES, warper
@@ -19,6 +21,7 @@ from speakerid.features import StreamingFeatures
 from speakerid.protocol import (
     DiarizerModel,
     Embedder,
+    EnrolledSpeaker,
     FeatureConfig,
     FrameFeatures,
     Span,
@@ -155,16 +158,30 @@ def embed_steps(
 class Diarizer:
     """Audio in, speaker timeline out, one block at a time. With ``delayed``,
     a step's label is settled ``clustering.delay_s`` after the step (the
-    delayed mode), so ``labels`` trails ``steps`` by that much."""
+    delayed mode), so ``labels`` trails ``steps`` by that much. With enrolled
+    speakers, labels 0..K-1 are theirs (``NamingClusterer``)."""
 
-    def __init__(self, model: DiarizerModel, *, delayed: bool = False) -> None:
+    def __init__(
+        self,
+        model: DiarizerModel,
+        *,
+        delayed: bool = False,
+        enrolled: Sequence[EnrolledSpeaker] = (),
+    ) -> None:
         self.model = model
         self._features = StreamingFeatures(model.features)
         self._stepper = StepEmbedder(
             model.embedder, features=model.features, vad=model.vad
         )
         clustering = as_delayed(model.clustering) if delayed else model.clustering
-        self._clusterer = OnlineClusterer(clustering, model.embedder.similarity)
+        similarity = model.embedder.similarity
+        self._clusterer = (
+            NamingClusterer(clustering, similarity, enrolled)
+            if enrolled
+            else OnlineClusterer(clustering, similarity)
+        )
+        # Cleared when the labels are replaced by a re-clustering.
+        self.enrolled_names = tuple(e.name for e in enrolled)
         self._delay_steps = (
             round(model.clustering.delay_s / model.embedder.config.step_s)
             if delayed
@@ -186,8 +203,21 @@ class Diarizer:
         self._add(self._stepper.flush())
         self._settle(pending=0)
 
+    @property
+    def names(self) -> dict[int, str]:
+        """Display name of every label so far: enrolled speakers by name, the
+        others "Speaker 1", "Speaker 2", ... in order of appearance."""
+        enrolled = len(self.enrolled_names)
+        others = sorted({x for x in self.labels if x is not None and x >= enrolled})
+        return dict(enumerate(self.enrolled_names)) | {
+            label: speaker_name(i) for i, label in enumerate(others)
+        }
+
     def spans(self, names: dict[int, str] | None = None) -> list[Span]:
-        return to_spans(self.steps[: len(self.labels)], self.labels, names)
+        """``names`` adds to or overrides ``self.names``."""
+        return to_spans(
+            self.steps[: len(self.labels)], self.labels, self.names | (names or {})
+        )
 
     def _add(self, steps: Sequence[Step]) -> None:
         for step in steps:
