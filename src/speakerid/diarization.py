@@ -2,18 +2,22 @@
 
 - ``online``: leader-follower clustering, one step at a time, as the live demo
   runs it. A step joins the most similar speaker, or opens a new one once
-  ``confirm_steps`` consecutive steps resemble no known speaker.
+  ``confirm_steps`` consecutive steps resemble no known speaker; two speakers
+  whose centroids become similar are merged.
+- ``delayed``: the online clusterer, but each step is labelled with the newest
+  decision up to ``delay_s`` later: a fixed latency instead of the window's lag.
 - ``offline``: agglomerative clustering of all steps after the session ends,
   each label taken from the window centred on its step instead of the window
   that ends there, i.e. with look-ahead.
 - ``spectral``: like offline, but spectral clustering (Wang et al. 2018), which
   picks the number of speakers from the eigengap of the affinity matrix.
 
-All three compare embeddings through the embedder's similarity: cosine, or the
+All modes compare embeddings through the embedder's similarity: cosine, or the
 PLDA log-likelihood ratio.
 """
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
@@ -38,12 +42,18 @@ class OnlineClusterer:
         self._similarity = similarity
         self._sums: list[NDArray[np.float64]] = []
         self._counts: list[int] = []
+        # Speakers merged into another one are inactive; their indices are
+        # never reused, so labels already returned keep their meaning.
+        self._active: list[int] = []
         self._pending: list[NDArray[np.float64]] = []
         self._current: int | None = None
 
     @property
     def n_speakers(self) -> int:
-        return len(self._sums)
+        return len(self._active)
+
+    def _centroids(self, speakers: list[int]) -> NDArray[np.float64]:
+        return np.array([self._sums[k] / self._counts[k] for k in speakers])
 
     def update(self, step: Step) -> int | None:
         """Speaker index of the step, or None in silence."""
@@ -53,17 +63,20 @@ class OnlineClusterer:
         if embedding is None:
             # Speech with too few voiced frames to embed: keep the speaker.
             return self._current
-        if not self._sums:
+        if not self._active:
             return self._open([embedding])
-        centroids = np.array(self._sums) / np.array(self._counts)[:, np.newaxis]
-        similarity = self._similarity(embedding[np.newaxis], centroids)[0]
-        best = int(np.argmax(similarity))
-        if similarity[best] >= self.config.online_threshold:
+        similarity = self._similarity(
+            embedding[np.newaxis], self._centroids(self._active)
+        )[0]
+        best = self._active[int(np.argmax(similarity))]
+        if similarity.max() >= self.config.online_threshold:
             self._pending.clear()
             self._sums[best] = self._sums[best] + embedding
             self._counts[best] += 1
-            self._current = best
-            return best
+            self._current = (
+                self._merge_into_similar(best) if self.config.merge_speakers else best
+            )
+            return self._current
         self._pending.append(embedding)
         if len(self._pending) >= self.config.confirm_steps:
             return self._open(self._pending)
@@ -73,9 +86,28 @@ class OnlineClusterer:
     def _open(self, embeddings: list[NDArray[np.float64]]) -> int:
         self._sums.append(np.sum(embeddings, axis=0))
         self._counts.append(len(embeddings))
+        self._active.append(len(self._sums) - 1)
         self._pending = []
         self._current = len(self._sums) - 1
         return self._current
+
+    def _merge_into_similar(self, speaker: int) -> int:
+        """Merges the speaker with the most similar other one if their
+        centroids reach the threshold (a split speaker caught up), keeping the
+        lower index; returns the surviving index."""
+        others = [k for k in self._active if k != speaker]
+        if not others:
+            return speaker
+        similarity = self._similarity(
+            self._centroids([speaker]), self._centroids(others)
+        )[0]
+        if similarity.max() < self.config.online_threshold:
+            return speaker
+        keep, drop = sorted((speaker, others[int(np.argmax(similarity))]))
+        self._sums[keep] = self._sums[keep] + self._sums[drop]
+        self._counts[keep] += self._counts[drop]
+        self._active.remove(drop)
+        return keep
 
 
 def cluster_online(
@@ -83,6 +115,44 @@ def cluster_online(
 ) -> list[int | None]:
     clusterer = OnlineClusterer(config, similarity)
     return [clusterer.update(step) for step in steps]
+
+
+def as_delayed(config: ClusteringConfig) -> ClusteringConfig:
+    """The online clusterer's settings tuned for the delayed mode."""
+    return replace(
+        config,
+        online_threshold=config.delayed_threshold,
+        confirm_steps=config.delayed_confirm_steps,
+        merge_speakers=config.delayed_merge_speakers,
+    )
+
+
+def delayed_label(
+    steps: Sequence[Step], decisions: Sequence[int | None], i: int, delay_steps: int
+) -> int | None:
+    """Label of step i once ``delay_steps`` more online decisions exist: the
+    newest of them, since the window behind a decision lags the speech."""
+    if not steps[i].speech:
+        return None
+    later = decisions[i : i + delay_steps + 1]
+    return next((d for d in reversed(later) if d is not None), decisions[i])
+
+
+def cluster_delayed(
+    steps: Sequence[Step],
+    config: ClusteringConfig,
+    *,
+    similarity: Similarity,
+    step_s: float,
+) -> list[int | None]:
+    decisions = cluster_online(steps, as_delayed(config), similarity=similarity)
+    return delay_labels(steps, decisions, round(config.delay_s / step_s))
+
+
+def delay_labels(
+    steps: Sequence[Step], decisions: Sequence[int | None], delay_steps: int
+) -> list[int | None]:
+    return [delayed_label(steps, decisions, i, delay_steps) for i in range(len(steps))]
 
 
 def _agglomerative(scores: NDArray[np.float64], threshold: float) -> NDArray[np.intp]:

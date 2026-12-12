@@ -4,6 +4,7 @@ for the live demo."""
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from itertools import product
 from pathlib import Path
 
 import joblib
@@ -26,7 +27,13 @@ from speakerid.data import (
     save_groups,
     split_speakers,
 )
-from speakerid.diarization import cluster_offline, cluster_online, cluster_spectral
+from speakerid.diarization import (
+    as_delayed,
+    cluster_offline,
+    cluster_online,
+    cluster_spectral,
+    delay_labels,
+)
 from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
 from speakerid.evaluation import frame_labels, score_diarization, total
 from speakerid.features import extract_files
@@ -96,15 +103,35 @@ def _steps(
     return list(joblib.Parallel(n_jobs=-1)(tasks))
 
 
-def _clusterer(
-    mode: Mode, embedder: Embedder
-) -> Callable[[Sequence[Step], ClusteringConfig], list[int | None]]:
+type _Clusterer = Callable[[Sequence[Step], ClusteringConfig], list[int | None]]
+type _OnlineCache = dict[tuple[int, float, int, bool], list[int | None]]
+
+
+def _clusterer(mode: Mode, embedder: Embedder, cache: _OnlineCache) -> _Clusterer:
     similarity = embedder.similarity
-    if mode == "online":
-        return lambda steps, config: cluster_online(
-            steps, config, similarity=similarity
-        )
     embedding = embedder.config
+
+    # The grid runs the online clusterer with the same settings for the online
+    # and the delayed mode, so its labels are computed once per recording.
+    def online(steps: Sequence[Step], config: ClusteringConfig) -> list[int | None]:
+        key = (
+            id(steps),
+            config.online_threshold,
+            config.confirm_steps,
+            config.merge_speakers,
+        )
+        if key not in cache:
+            cache[key] = cluster_online(steps, config, similarity=similarity)
+        return cache[key]
+
+    if mode == "online":
+        return online
+    if mode == "delayed":
+        return lambda steps, config: delay_labels(
+            steps,
+            online(steps, as_delayed(config)),
+            round(config.delay_s / embedding.step_s),
+        )
     shift = round((embedding.window_s - embedding.step_s) / (2 * embedding.step_s))
     cluster = cluster_offline if mode == "offline" else cluster_spectral
     return lambda steps, config: cluster(
@@ -112,19 +139,59 @@ def _clusterer(
     )
 
 
-def _thresholds(
-    mode: Mode, method: EmbeddingMethod, tuning: TuningConfig
-) -> tuple[float, ...]:
+def _candidates(
+    mode: Mode,
+    method: EmbeddingMethod,
+    clustering: ClusteringConfig,
+    tuning: TuningConfig,
+) -> list[ClusteringConfig]:
+    """Settings tried on dev, in the order that wins ties: lower thresholds,
+    fewer confirmation steps, no merging first."""
     # Spectral clustering's threshold is a percentile whatever the scoring.
-    if method == "plda" and mode != "spectral":
-        return tuning.plda_thresholds
-    return tuning.thresholds
+    thresholds = (
+        tuning.plda_thresholds
+        if method == "plda" and mode != "spectral"
+        else tuning.thresholds
+    )
+    if mode == "offline":
+        return [replace(clustering, offline_threshold=t) for t in thresholds]
+    if mode == "spectral":
+        return [replace(clustering, spectral_threshold=t) for t in thresholds]
+    grid = product(thresholds, tuning.confirm_steps, (False, True))
+    if mode == "online":
+        return [
+            replace(clustering, online_threshold=t, confirm_steps=k, merge_speakers=m)
+            for t, k, m in grid
+        ]
+    return [
+        replace(
+            clustering,
+            delayed_threshold=t,
+            delayed_confirm_steps=k,
+            delayed_merge_speakers=m,
+        )
+        for t, k, m in grid
+    ]
+
+
+def _setting(mode: Mode, clustering: ClusteringConfig) -> dict[str, float | None]:
+    """The tuned values of a mode, for the result tables."""
+    if mode == "offline":
+        return {"threshold": clustering.offline_threshold}
+    if mode == "spectral":
+        return {"threshold": clustering.spectral_threshold}
+    online = clustering if mode == "online" else as_delayed(clustering)
+    return {
+        "threshold": online.online_threshold,
+        "confirm_steps": online.confirm_steps,
+        "merge_speakers": online.merge_speakers,
+    }
 
 
 def _score(
     steps: list[list[Step]],
     recordings: _Recordings,
-    cluster: Callable[[Sequence[Step], ClusteringConfig], list[int | None]],
+    cluster: _Clusterer,
     clustering: ClusteringConfig,
     hop_s: float,
 ) -> list[DiarizationScores]:
@@ -134,16 +201,6 @@ def _score(
         )
         for s, truth in zip(steps, recordings.truth, strict=True)
     ]
-
-
-def _with_threshold(
-    clustering: ClusteringConfig, mode: Mode, threshold: float
-) -> ClusteringConfig:
-    if mode == "online":
-        return replace(clustering, online_threshold=threshold)
-    if mode == "offline":
-        return replace(clustering, offline_threshold=threshold)
-    return replace(clustering, spectral_threshold=threshold)
 
 
 def _row(scores: list[DiarizationScores]) -> dict[str, float]:
@@ -185,34 +242,21 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
             dev_steps = _steps(dev, embedder, config)
             eval_steps = _steps(eval_, embedder, config)
             clustering = config.clustering
+            cache: _OnlineCache = {}
             for mode in MODES:
-                cluster = _clusterer(mode, embedder)
-                # Ties keep the first, i.e. lowest, threshold.
-                tuned = min(
-                    (
-                        (
-                            total(
-                                _score(
-                                    dev_steps,
-                                    dev,
-                                    cluster,
-                                    _with_threshold(clustering, mode, t),
-                                    hop_s,
-                                )
-                            ).der,
-                            t,
-                        )
-                        for t in _thresholds(mode, method, config.tuning)
+                cluster = _clusterer(mode, embedder, cache)
+                # min keeps the first of equal candidates.
+                clustering = min(
+                    _candidates(mode, method, clustering, config.tuning),
+                    key=lambda candidate: (
+                        total(_score(dev_steps, dev, cluster, candidate, hop_s)).der
                     ),
-                    key=lambda pair: pair[0],
                 )
-                clustering = _with_threshold(clustering, mode, tuned[1])
                 setting = {
                     "method": method,
                     "window_s": window_s,
                     "mode": mode,
-                    "threshold": tuned[1],
-                }
+                } | _setting(mode, clustering)
                 dev_rows.append(
                     setting | _row(_score(dev_steps, dev, cluster, clustering, hop_s))
                 )
@@ -220,9 +264,13 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
                     setting
                     | _row(_score(eval_steps, eval_, cluster, clustering, hop_s))
                 )
+                tuned = ", ".join(
+                    f"{name} {value}"
+                    for name, value in _setting(mode, clustering).items()
+                )
                 print(
-                    f"{method:5s} {window_s:4.2f} s {mode:8s} "
-                    f"threshold {tuned[1]:5.2f}: dev DER {dev_rows[-1]['der']:.3f}, "
+                    f"{method:5s} {window_s:4.2f} s {mode:8s} {tuned}: "
+                    f"dev DER {dev_rows[-1]['der']:.3f}, "
                     f"eval DER {eval_rows[-1]['der']:.3f}",
                     flush=True,
                 )

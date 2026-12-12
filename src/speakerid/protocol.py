@@ -30,7 +30,7 @@ Evaluation (``experiment.run_diarization``)
                                 Conversations, FeatureConfig -> FrameFeatures
     streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
     conversations.frame_truth   Conversation -> true speaker per frame
-    diarization.cluster_online | cluster_offline | cluster_spectral
+    diarization.cluster_online | cluster_delayed | cluster_offline | cluster_spectral
                                 Steps, ClusteringConfig, Similarity -> labels
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
@@ -250,8 +250,8 @@ type Similarity = Callable[
     [NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]
 ]
 
-type Mode = Literal["online", "offline", "spectral"]
-MODES: tuple[Mode, ...] = ("online", "offline", "spectral")
+type Mode = Literal["online", "delayed", "offline", "spectral"]
+MODES: tuple[Mode, ...] = ("online", "delayed", "offline", "spectral")
 
 
 @dataclass(frozen=True)
@@ -266,6 +266,15 @@ class ClusteringConfig:
     spectral_threshold: float = 0.95
     # Consecutive dissimilar steps needed before a new speaker is created.
     confirm_steps: int = 2
+    # Merge two online speakers once their centroids reach online_threshold.
+    merge_speakers: bool = True
+    # The delayed mode runs the online clusterer with its own tuned settings
+    # and labels each step with the newest decision up to delay_s later, i.e.
+    # with a fixed latency of delay_s.
+    delay_s: float = 0.5
+    delayed_threshold: float = 0.5
+    delayed_confirm_steps: int = 2
+    delayed_merge_speakers: bool = True
 
 
 @dataclass(frozen=True)
@@ -335,6 +344,8 @@ class TuningConfig:
     thresholds: tuple[float, ...] = tuple(i / 20 for i in range(20))  # 0 .. 0.95
     # PLDA scores are log-likelihood ratios, not cosines.
     plda_thresholds: tuple[float, ...] = tuple(float(t) for t in range(-40, 21, 3))
+    # Online and delayed modes also search these, with merging on and off.
+    confirm_steps: tuple[int, ...] = (2, 4, 6)
 
 
 # --- experiment: composition and results --------------------------------------
