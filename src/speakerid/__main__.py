@@ -67,6 +67,7 @@ def _live(args: argparse.Namespace) -> None:
         replay=args.replay,
         output_dir=args.run_dir / "sessions",
         recluster=args.recluster,
+        delayed=args.delay,
         # sounddevice takes an index as int and a name (substring) as str.
         device=int(args.device)
         if args.device and args.device.isdigit()
@@ -158,6 +159,12 @@ def main() -> None:
         "--replay", type=Path, help="replay a WAV file in real time instead of the mic"
     )
     source.add_argument("--device", help="input device name or index (default mic)")
+    live.add_argument(
+        "--delay",
+        action="store_true",
+        help="delayed mode: show each label about 0.5 s late, which removes much "
+        "of the lag after a change of speaker",
+    )
     live.add_argument(
         "--recluster",
         action="store_true",

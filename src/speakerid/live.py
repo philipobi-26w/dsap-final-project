@@ -156,9 +156,10 @@ def run_live(
     replay: Path | None,
     output_dir: Path,
     recluster: bool,
+    delayed: bool = False,
     device: int | str | None = None,
 ) -> None:
-    diarizer = Diarizer(model)
+    diarizer = Diarizer(model, delayed=delayed)
     blocks: queue.Queue[NDArray[np.float32] | None] = queue.Queue()
     lock = threading.Lock()
     stop = threading.Event()

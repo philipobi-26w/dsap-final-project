@@ -7,7 +7,12 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.typing import NDArray
 
-from speakerid.diarization import OnlineClusterer, to_spans
+from speakerid.diarization import (
+    OnlineClusterer,
+    as_delayed,
+    delayed_label,
+    to_spans,
+)
 from speakerid.embedding import MIN_WINDOW_FRAMES, warper
 from speakerid.features import StreamingFeatures
 from speakerid.protocol import (
@@ -119,15 +124,24 @@ def embed_steps(
 
 
 class Diarizer:
-    """Audio in, speaker timeline out, one block at a time."""
+    """Audio in, speaker timeline out, one block at a time. With ``delayed``,
+    a step's label is settled ``clustering.delay_s`` after the step (the
+    delayed mode), so ``labels`` trails ``steps`` by that much."""
 
-    def __init__(self, model: DiarizerModel) -> None:
+    def __init__(self, model: DiarizerModel, *, delayed: bool = False) -> None:
         self.model = model
         self._features = StreamingFeatures(model.features)
         self._stepper = StepEmbedder(
             model.embedder, features=model.features, vad=model.vad
         )
-        self._clusterer = OnlineClusterer(model.clustering, model.embedder.similarity)
+        clustering = as_delayed(model.clustering) if delayed else model.clustering
+        self._clusterer = OnlineClusterer(clustering, model.embedder.similarity)
+        self._delay_steps = (
+            round(model.clustering.delay_s / model.embedder.config.step_s)
+            if delayed
+            else 0
+        )
+        self._decisions: list[int | None] = []
         self.steps: list[Step] = []
         self.labels: list[int | None] = []
 
@@ -141,11 +155,22 @@ class Diarizer:
     def finish(self) -> None:
         self._add(self._stepper.push(self._features.flush()))
         self._add(self._stepper.flush())
+        self._settle(pending=0)
 
     def spans(self, names: dict[int, str] | None = None) -> list[Span]:
-        return to_spans(self.steps, self.labels, names)
+        return to_spans(self.steps[: len(self.labels)], self.labels, names)
 
     def _add(self, steps: Sequence[Step]) -> None:
         for step in steps:
             self.steps.append(step)
-            self.labels.append(self._clusterer.update(step))
+            self._decisions.append(self._clusterer.update(step))
+        self._settle(pending=self._delay_steps)
+
+    def _settle(self, *, pending: int) -> None:
+        """Labels every step that has ``pending`` later decisions after it."""
+        while len(self.labels) < len(self.steps) - pending:
+            self.labels.append(
+                delayed_label(
+                    self.steps, self._decisions, len(self.labels), self._delay_steps
+                )
+            )
