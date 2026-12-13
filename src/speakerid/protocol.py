@@ -202,7 +202,8 @@ class VadConfig:
     floor_quantile: float = 0.05
     history_s: float = 20.0
     # ZCR is crossings per sample, independent of scale (MathWorks' 0.2).
-    max_zcr: float = 0.2
+    # None: voiced frames need a pitch only.
+    max_zcr: float | None = 0.2
 
 
 class VadMasks(NamedTuple):

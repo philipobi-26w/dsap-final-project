@@ -53,7 +53,10 @@ def voiced(frames: FrameFeatures, config: VadConfig) -> NDArray[np.bool_]:
     # No energy condition: a trimmed training file has no silence to estimate a
     # floor from, and pitched frames are well above the noise anyway. pYIN marks
     # unvoiced frames with NaN pitch; they cannot be stacked.
-    return (frames.zcr < config.max_zcr) & np.isfinite(frames.pitch)
+    pitched = np.isfinite(frames.pitch)
+    if config.max_zcr is None:
+        return pitched
+    return (frames.zcr < config.max_zcr) & pitched
 
 
 def stack_features(

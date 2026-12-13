@@ -28,6 +28,7 @@ from speakerid.protocol import (
     Span,
     Step,
     VadConfig,
+    VadMasks,
 )
 from speakerid.vad import Vad, stack_features
 
@@ -55,8 +56,11 @@ class StepEmbedder:
         self._n_frames = 0
         self._next_end = self._step
 
-    def push(self, frames: FrameFeatures) -> list[Step]:
-        masks = self._vad.masks(frames)
+    def push(self, frames: FrameFeatures, masks: VadMasks | None = None) -> list[Step]:
+        """``masks``, if given, replace the built-in VAD's (e.g. from a VAD
+        that runs on the audio)."""
+        if masks is None:
+            masks = self._vad.masks(frames)
         self._speech = np.concatenate([self._speech, masks.speech])
         mask = masks.voiced
         if mask.any():
@@ -97,10 +101,11 @@ def embed_steps(
     *,
     features: FeatureConfig,
     vad: VadConfig,
+    masks: VadMasks | None = None,
 ) -> list[Step]:
     """Steps of a whole recording, exactly as the live stream produces them."""
     stepper = StepEmbedder(embedder, features=features, vad=vad)
-    return stepper.push(frames) + stepper.flush()
+    return stepper.push(frames, masks) + stepper.flush()
 
 
 class Diarizer:
