@@ -28,9 +28,10 @@ from speakerid.data import (
 )
 from speakerid.diarization import (
     as_delayed,
+    centre_shift,
+    cluster_delayed,
     cluster_online,
     cluster_spectral,
-    delay_labels,
     name_online,
 )
 from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
@@ -125,8 +126,8 @@ def _clusterer(mode: Mode, embedder: Embedder, cache: _OnlineCache) -> _Clustere
     similarity = embedder.similarity
     embedding = embedder.config
 
-    # The grid runs the online clusterer with the same settings for the online
-    # and the delayed mode, so its labels are computed once per recording.
+    # The grid runs the online clusterer with the same settings for several
+    # candidates, so its labels are computed once per recording and setting.
     def online(steps: Sequence[Step], config: ClusteringConfig) -> list[int | None]:
         key = (
             id(steps),
@@ -141,14 +142,11 @@ def _clusterer(mode: Mode, embedder: Embedder, cache: _OnlineCache) -> _Clustere
     if mode == "online":
         return online
     if mode == "delayed":
-        return lambda steps, config: delay_labels(
-            steps,
-            online(steps, as_delayed(config)),
-            round(config.delay_s / embedding.step_s),
+        return lambda steps, config: cluster_delayed(
+            steps, config, similarity=similarity, embedding=embedding
         )
-    shift = round((embedding.window_s - embedding.step_s) / (2 * embedding.step_s))
     return lambda steps, config: cluster_spectral(
-        steps, config, similarity=similarity, centre_shift=shift
+        steps, config, similarity=similarity, centre_shift=centre_shift(embedding)
     )
 
 
@@ -412,13 +410,15 @@ def _shown(
     enrolled: Sequence[EnrolledSpeaker],
 ) -> list[int | None]:
     """Per step, the enrolled index whose name is shown (None: no name)."""
-    config = clustering if mode == "online" else as_delayed(clustering)
+    if mode == "online":
+        config, delay = clustering, None
+    else:
+        embedding = embedder.config
+        config = as_delayed(clustering)
+        delay = (round(clustering.delay_s / embedding.step_s), centre_shift(embedding))
     named = name_online(
-        steps, config, similarity=embedder.similarity, enrolled=enrolled
+        steps, config, similarity=embedder.similarity, enrolled=enrolled, delay=delay
     )
-    if mode == "delayed":
-        delay = round(clustering.delay_s / embedder.config.step_s)
-        named = delay_labels(steps, named, delay)
     return [None if x is None else x[1] for x in named]
 
 

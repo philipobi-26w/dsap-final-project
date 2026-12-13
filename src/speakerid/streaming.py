@@ -8,9 +8,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from speakerid.diarization import (
+    DelayedClusterer,
     OnlineClusterer,
     as_delayed,
-    delayed_label,
+    centre_shift,
     enrolled_names,
     enrolment_centroids,
     speaker_name,
@@ -103,16 +104,16 @@ def embed_steps(
 
 
 class Diarizer:
-    """Audio in, speaker timeline out, one block at a time. With ``delayed``,
-    a step's label is settled ``clustering.delay_s`` after the step (the
-    delayed mode), so ``labels`` trails ``steps`` by that much. Enrolled
-    speakers are recognised by name (``names``)."""
+    """Audio in, speaker timeline out, one block at a time. With ``delay_s``
+    (the delayed mode), a step's label is settled that long after the step, so
+    ``labels`` trails ``steps`` by that much. Enrolled speakers are recognised
+    by name (``names``)."""
 
     def __init__(
         self,
         model: DiarizerModel,
         *,
-        delayed: bool = False,
+        delay_s: float | None = None,
         enrolled: Sequence[EnrolledSpeaker] = (),
     ) -> None:
         self.model = model
@@ -120,17 +121,24 @@ class Diarizer:
         self._stepper = StepEmbedder(
             model.embedder, features=model.features, vad=model.vad
         )
-        clustering = as_delayed(model.clustering) if delayed else model.clustering
-        self._clusterer = OnlineClusterer(clustering, model.embedder.similarity)
+        similarity = model.embedder.similarity
+        clustering = model.clustering
+        self._delayed: DelayedClusterer | None = None
+        if delay_s is None:
+            self._clusterer = OnlineClusterer(clustering, similarity)
+        else:
+            clustering = as_delayed(clustering)
+            embedding = model.embedder.config
+            self._delayed = DelayedClusterer(
+                clustering,
+                similarity,
+                delay_steps=round(delay_s / embedding.step_s),
+                centre_shift=centre_shift(embedding),
+            )
+            self._clusterer = self._delayed.online
         self._naming_threshold = clustering.enrolled_threshold
         # Cleared when the labels are replaced by a re-clustering.
         self.enrolled = tuple(enrolled)
-        self._delay_steps = (
-            round(model.clustering.delay_s / model.embedder.config.step_s)
-            if delayed
-            else 0
-        )
-        self._decisions: list[int | None] = []
         self.steps: list[Step] = []
         self.labels: list[int | None] = []
 
@@ -144,7 +152,8 @@ class Diarizer:
     def finish(self) -> None:
         self._add(self._stepper.push(self._features.flush()))
         self._add(self._stepper.flush())
-        self._settle(pending=0)
+        if self._delayed is not None:
+            self.labels += self._delayed.finish()
 
     def named(self) -> dict[int, str]:
         """The speakers currently recognised as enrolled ones, by name."""
@@ -179,14 +188,7 @@ class Diarizer:
     def _add(self, steps: Sequence[Step]) -> None:
         for step in steps:
             self.steps.append(step)
-            self._decisions.append(self._clusterer.update(step))
-        self._settle(pending=self._delay_steps)
-
-    def _settle(self, *, pending: int) -> None:
-        """Labels every step that has ``pending`` later decisions after it."""
-        while len(self.labels) < len(self.steps) - pending:
-            self.labels.append(
-                delayed_label(
-                    self.steps, self._decisions, len(self.labels), self._delay_steps
-                )
-            )
+            if self._delayed is None:
+                self.labels.append(self._clusterer.update(step))
+            else:
+                self.labels += self._delayed.update(step)

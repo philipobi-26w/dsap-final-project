@@ -134,7 +134,7 @@ def _live(args: argparse.Namespace) -> None:
         replay=args.replay,
         output_dir=args.run_dir / "sessions",
         recluster=args.recluster,
-        delayed=args.delay,
+        delay_s=args.delay,
         enrolled=enrolled,
         device=_device(args.device),
     )
@@ -262,9 +262,13 @@ def main() -> None:
     source.add_argument("--device", help="input device name or index (default mic)")
     live.add_argument(
         "--delay",
-        action="store_true",
-        help="delayed mode: show each label about 0.5 s late, which removes much "
-        "of the lag after a change of speaker",
+        type=float,
+        nargs="?",
+        const=defaults.clustering.delay_s,
+        metavar="SECONDS",
+        help="delayed mode: show each label this late (default "
+        f"{defaults.clustering.delay_s:g} s), assigned with the speakers as known "
+        "by then, which removes much of the lag after a change of speaker",
     )
     live.add_argument(
         "--no-enrolled",

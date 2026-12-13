@@ -19,7 +19,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
-from speakerid.diarization import cluster_spectral, speaker_stats
+from speakerid.diarization import centre_shift, cluster_spectral, speaker_stats
 from speakerid.protocol import DiarizerModel, EnrolledSpeaker, Span
 from speakerid.streaming import Diarizer
 
@@ -156,11 +156,11 @@ def run_live(
     replay: Path | None,
     output_dir: Path,
     recluster: bool,
-    delayed: bool = False,
+    delay_s: float | None = None,
     enrolled: Sequence[EnrolledSpeaker] = (),
     device: int | str | None = None,
 ) -> None:
-    diarizer = Diarizer(model, delayed=delayed, enrolled=enrolled)
+    diarizer = Diarizer(model, delay_s=delay_s, enrolled=enrolled)
     blocks: queue.Queue[NDArray[np.float32] | None] = queue.Queue()
     lock = threading.Lock()
     stop = threading.Event()
@@ -207,13 +207,11 @@ def run_live(
     worker.join()
     diarizer.finish()
     if recluster:
-        config = model.embedder.config
-        shift = round((config.window_s - config.step_s) / (2 * config.step_s))
         diarizer.labels = cluster_spectral(
             diarizer.steps,
             model.clustering,
             similarity=model.embedder.similarity,
-            centre_shift=shift,
+            centre_shift=centre_shift(model.embedder.config),
         )
         # The new labels no longer match the online speakers that were named.
         diarizer.enrolled = ()

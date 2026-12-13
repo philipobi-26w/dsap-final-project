@@ -260,9 +260,10 @@ class ClusteringConfig:
     # None: enrolled speakers are not named).
     enrolled_threshold: float | None = None
     # The delayed mode runs the online clusterer with its own tuned settings
-    # and labels each step with the newest decision up to delay_s later, i.e.
-    # with a fixed latency of delay_s.
-    delay_s: float = 0.5
+    # and labels each step delay_s later, by the speaker whose centroid by
+    # then is most similar to the window centred on the step. Beyond ~2 s a
+    # longer delay did not lower the DER further.
+    delay_s: float = 2.0
     delayed_threshold: float = 0.5
     delayed_confirm_steps: int = 2
     delayed_merge_speakers: bool = True
