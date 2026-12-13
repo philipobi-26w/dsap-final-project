@@ -375,13 +375,13 @@ about 35 minutes) and replay one eval conversation into the live window:
 
 \begin{lstlisting}[style=shell]
 uv sync
-uv run python -m speakerid evaluate --download
-uv run python -m speakerid live --replay data/runs/default/demo_conversation.wav
+uv run python scripts/evaluate.py --download
+uv run python scripts/live.py --replay data/runs/default/demo_conversation.wav
 \end{lstlisting}
 
-Without \code{--replay}, \code{live} listens to the microphone. When the
+Without \code{--replay}, \code{live.py} listens to the microphone. When the
 window is closed, the terminal asks for each speaker's name and saves the
-timeline. \Cref{sec:usage} lists all commands and options.
+timeline. \Cref{sec:usage} lists all scripts and options.
 
 % ===========================================================================
 \part{How it works}
@@ -399,8 +399,12 @@ Part~III.
 \subsection{One module per stage}
 
 The package lives in \code{src/speakerid/}. Each pipeline stage is one
-module; \code{experiment} and \code{live} compose the stages, and
-\code{protocol} holds the types they exchange.
+module; \code{training} and \code{live} compose the stages, and
+\code{protocol} holds the types they exchange. The package holds no
+command-line code: what runs it lives outside, in \code{scripts/} (the
+four commands of \cref{sec:usage}), \code{experiments/} (one script per
+side experiment, whose results and write-up go to
+\code{data/experiments/<name>/}) and \code{notebooks/} (figures).
 
 \begin{center}
   \footnotesize
@@ -418,9 +422,8 @@ module; \code{experiment} and \code{live} compose the stages, and
     \code{enrolment}     & known speakers: held-out utterances, centroids, the \code{enrolled/} folder           & \code{enrol\_steps}, \code{load\_enrolled} \\
     \code{conversations} & synthetic conversations: layout, audio, ground truth                                  & \code{build\_conversations}                \\
     \code{evaluation}    & diarization error rate; accuracy of the names shown                                   & \code{score\_diarization}                  \\
-    \code{experiment}    & pretrain, tune on dev, score eval, save the model; the enrolment experiment           & \code{run\_diarization}                    \\
-    \code{live}          & microphone or replay input, live plot, naming, export                                 & \code{run\_live}                           \\
-    \code{\_\_main\_\_}  & the command-line interface                                                            & \code{main}                                \\
+    \code{training}      & pretrain, tune on dev, score eval, save the models; the enrolment evaluation          & \code{run\_diarization}                    \\
+    \code{live}          & microphone or replay input, live plot, re-clustering, export                          & \code{run\_live}                           \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -480,7 +483,7 @@ has the same list.
     \toprule
     Stage                                      & Input                                              & Output                                       \\
     \midrule
-    \multicolumn{3}{@{}l}{\emph{Pretraining} (\code{experiment.load\_background}, \code{run\_diarization})}                                       \\
+    \multicolumn{3}{@{}l}{\emph{Pretraining} (\code{training.load\_background}, \code{run\_diarization})}                                       \\
     \code{data.split\_speakers}                & \code{DataConfig}                                  & \code{SpeakerGroups}                         \\
     \code{data.list\_utterances}               & background speaker IDs                             & \code{tuple[Utterance]}                      \\
     \code{features.extract\_files}             & utterances, \code{FeatureConfig}                   & one \code{FrameFeatures} per file            \\
@@ -496,7 +499,7 @@ has the same list.
     \code{diarization.enrolled\_names}         & online centroids, enrolled centroids               & speaker index $\to$ enrolled index           \\
     \code{diarization.to\_spans}               & steps, labels, names                               & \code{list[Span]}                            \\
     \midrule
-    \multicolumn{3}{@{}l}{\emph{Evaluation} (\code{experiment.run\_diarization})}                                                                \\
+    \multicolumn{3}{@{}l}{\emph{Evaluation} (\code{training.run\_diarization})}                                                                \\
     \code{conversations.build\_conversations}  & dev/eval utterances, \code{ConversationConfig}     & \code{tuple[Conversation]}                   \\
     \code{conversations.stream\_conversations} & conversations, \code{FeatureConfig}                & one \code{FrameFeatures} each                \\
     \code{streaming.embed\_steps}              & \code{FrameFeatures}, embedder                     & \code{list[Step]}                            \\
@@ -504,7 +507,7 @@ has the same list.
     \code{diarization.cluster\_online}, \code{\_delayed}, \code{\_spectral} & steps, \code{ClusteringConfig}, \code{Similarity} & labels \\
     \code{evaluation.score\_diarization}       & true and predicted frame labels                    & \code{DiarizationScores}                     \\
     \midrule
-    \multicolumn{3}{@{}l}{\emph{Enrolment} (\code{enrolment}; \code{experiment.run\_enrolment} measures it)}                                       \\
+    \multicolumn{3}{@{}l}{\emph{Enrolment} (\code{enrolment}; \code{training.run\_enrolment} measures it)}                                       \\
     \code{enrolment.held\_out\_utterances}     & utterances, conversations                          & utterances no conversation uses              \\
     \code{enrolment.enrol\_steps}              & name, \code{list[Step]}                            & \code{EnrolledSpeaker}                       \\
     \code{enrolment.load\_enrolled}            & WAVs of the run folder, \code{DiarizerModel}       & \code{tuple[EnrolledSpeaker]}                \\
@@ -831,16 +834,16 @@ unseen speakers and picks the settings (details in
         steps and merging off and on; spectral tries its one parameter, a
         percentile $p$, on the same 0--0.95 grid. The setting with the lowest
         dev DER is kept, and the eval conversations are scored once with it
-        (\code{experiment.run\_diarization}). The method and window with the
+        (\code{training.run\_diarization}). The method and window with the
         lowest \emph{online} dev DER are saved as \code{model.joblib} for the
         live demo, and those with the lowest \emph{delayed} dev DER as
-        \code{model-delayed.joblib} for \code{live --delay}: each with the
+        \code{model-delayed.joblib} for \code{live.py --delay}: each with the
         feature and VAD configurations, its \code{Embedder} and the tuned
         settings of all three modes.
   \item[\nodenum{23}] \textbf{\code{evaluation.score\_diarization}}
-        spreads the step labels over their frames, maps each predicted speaker
-        one to one to the true speaker it overlaps most (the Hungarian
-        algorithm finds the mapping with the largest total overlap), and counts
+        spreads the step labels over their frames, maps predicted speakers
+        one to one to true speakers so that the total overlap is largest
+        (the Hungarian algorithm, \cref{sec:assignment}), and counts
         missed, false-alarm and confused frames.
   \item[\nodenum{24}] \textbf{\code{DiarizationScores}}: these frame
         counts plus the true and predicted numbers of speakers. Summed over
@@ -854,22 +857,22 @@ unseen speakers and picks the settings (details in
 \subsection{Naming enrolled speakers}
 \label{sec:naming-overview}
 
-\code{enrol NAME --record 30} records a known person alone (or
+\code{enrol.py NAME --record 30} records a known person alone (or
 \code{--files} takes recordings) and stores the audio in the run folder.
 At the start of a live session, \code{load\_enrolled} runs every enrolment
 through the same streaming path as a session, with the model's window, and
 keeps the mean of its step embeddings, the enrolled centroid. The online
 speakers' centroids are means of the same kind of embedding, so the two can
 be compared directly. After every step, the online and the enrolled
-centroids are matched one to one (Hungarian algorithm, highest similarity
-first), and an online speaker is named if its match has a cosine similarity
+centroids are matched one to one so that the total similarity is largest
+(Hungarian algorithm), and an online speaker is named if its match has a cosine similarity
 of at least $\theta_\text{enr}$. A name belongs to a speaker, so it is shown
 on all of its steps, and the naming prompt at the end skips named speakers.
 Centroids average many steps, so the naming firms up as a person keeps
 talking. Cosine is used even with \code{plda}, whose scores were learned on
 single windows, not on averages.
 
-\code{evaluate-enrolment} measures this on the dev and eval conversations:
+\code{evaluate\_enrolment.py} measures this on the dev and eval conversations:
 every speaker is enrolled from 10 sentences that no conversation uses, and 4,
 8 or 12 of a group's 12 speakers are enrolled, in 5 random orders. It
 reports the \emph{identification accuracy} (the share of enrolled speakers'
@@ -882,7 +885,7 @@ while keeping the false acceptance at 5\,\% at most, and stored in
 \subsection{The live demo}
 \label{sec:live-overview}
 
-\code{live} loads \code{model.joblib} and builds a \code{Diarizer} from it;
+\code{live.py} loads \code{model.joblib} and builds a \code{Diarizer} from it;
 with \code{--delay} it loads \code{model-delayed.joblib} and runs the
 delayed mode. Three threads share the
 work: the audio source (a PortAudio callback, or a replay thread that
@@ -1027,9 +1030,7 @@ turn (54\,\% with the online model). The false acceptance was held at 2 to
 
 \subsection{Installation and data}
 
-The project is a \code{uv} project (Python 3.15; \code{python -m
-speakerid} restarts itself once with CPython's experimental JIT switched on,
-\code{PYTHON\_JIT=1}, which made no measurable difference here). \code{uv sync} installs
+The project is a \code{uv} project (Python 3.15). \code{uv sync} installs
 everything, including \code{sounddevice}, which ships the PortAudio library
 for macOS and Windows. The corpus is VCTK 0.92 (\SI{11.7}{GB} zip); passing
 \code{--download} once fetches it from Edinburgh DataShare, checks its MD5,
@@ -1041,21 +1042,21 @@ clustering comes from the small \code{spectralcluster} package.
 
 \subsection{The commands}
 
-The package has a command-line interface with four subcommands.
+Four scripts in \code{scripts/} run the system; each takes \code{--help}.
 
 \begin{lstlisting}[style=shell]
-uv run python -m speakerid evaluate [--download] [options]   # pretrain, tune, score, save model
-uv run python -m speakerid live [--replay FILE | --device DEV] [--delay [SECONDS]] [--recluster] [--no-enrolled] [--run-dir DIR]
-uv run python -m speakerid enrol NAME (--record SECONDS | --files WAV ...) [--device DEV] [--run-dir DIR]
-uv run python -m speakerid evaluate-enrolment [options]       # what enrolment brings
+uv run python scripts/evaluate.py [--download] [options]   # pretrain, tune, score, save models
+uv run python scripts/live.py [--replay FILE | --device DEV] [--delay [SECONDS]] [--recluster] [--no-enrolled] [--run-dir DIR]
+uv run python scripts/enrol.py NAME (--record SECONDS | --files WAV ...) [--device DEV] [--run-dir DIR]
+uv run python scripts/evaluate_enrolment.py [options]       # what enrolment brings
 \end{lstlisting}
-\code{enrol} and \code{evaluate-enrolment} are described in
-\cref{sec:naming-overview}. \code{evaluate-enrolment} takes the options of
-\code{evaluate} below plus \code{--n-enrolled} (default 4 8 12) and
+\code{enrol.py} and \code{evaluate\_enrolment.py} are described in
+\cref{sec:naming-overview}. \code{evaluate\_enrolment.py} takes the options of
+\code{evaluate.py} below plus \code{--n-enrolled} (default 4 8 12) and
 \code{--enrolment-utterances} (10), and by default compares only
 \code{ubm} and \code{plda} at $W = 1.5$ and \SI{3}{s}.
 
-\paragraph{\code{evaluate}} runs the whole experiment: it draws the speaker
+\paragraph{\code{evaluate.py}} runs the whole experiment: it draws the speaker
 groups, extracts and caches the background features, builds the dev and
 eval conversations, and for every embedding method and window length fits
 the embedder, tunes the clustering thresholds on dev and scores eval. It
@@ -1085,7 +1086,7 @@ options:
   \end{tabularx}
 \end{center}
 
-\paragraph{\code{live}} loads \code{model.joblib} (\cref{sec:model-file}) from the run directory and
+\paragraph{\code{live.py}} loads \code{model.joblib} (\cref{sec:model-file}) from the run directory and
 opens a window with the timeline. By default it listens to the default
 microphone; \code{--device} picks another input (an index or part of a name,
 as listed by \code{python -m sounddevice}); \code{--replay FILE} plays a WAV
@@ -1096,7 +1097,7 @@ demonstrate it. The evaluation writes one eval conversation as
 one, with each label \SI{2}{s} late (\code{--delay 5}: \SI{5}{s}). When the window is closed,
 the session is optionally re-clustered (\code{--recluster}), the terminal
 asks for each speaker's name (Enter keeps ``Speaker~$k$''), and the session
-is exported. Speakers enrolled with \code{enrol} are named on the timeline
+is exported. Speakers enrolled with \code{enrol.py} are named on the timeline
 from the moment they are recognised and are not asked for
 (\code{--no-enrolled} ignores them).
 
@@ -1113,9 +1114,9 @@ from the moment they are recognised and are not asked for
     \code{conversations.csv}                   & every utterance of every conversation: conversation, turn, speaker, utterance, start, end, group                                                                \\
     \code{dev.csv}, \code{eval.csv}            & one row per method, window length and mode: tuned threshold, DER, missed, false alarm, confusion (as fractions of speech time) and the mean speaker-count error \\
     \code{model.joblib}                        & the fitted \code{DiarizerModel} with the lowest online dev DER (\cref{sec:model-file})                                                                              \\
-    \code{model-delayed.joblib}                & the same for the lowest delayed dev DER, for \code{live --delay}                                                                                                \\
-    \code{enrolment.csv}                       & from \code{evaluate-enrolment}: tuned naming threshold, identification accuracy and false acceptance per group, method, window, mode and number of enrolled speakers            \\
-    \code{enrolled/<name>/*.wav}               & enrolment recordings made with \code{enrol}                                                                                                                      \\
+    \code{model-delayed.joblib}                & the same for the lowest delayed dev DER, for \code{live.py --delay}                                                                                                \\
+    \code{enrolment.csv}                       & from \code{evaluate\_enrolment.py}: tuned naming threshold, identification accuracy and false acceptance per group, method, window, mode and number of enrolled speakers            \\
+    \code{enrolled/<name>/*.wav}               & enrolment recordings made with \code{enrol.py}                                                                                                                      \\
     \code{demo\_conversation.wav}, \code{.csv} & the first eval conversation and its true turns                                                                                                                  \\
     \midrule
     \multicolumn{2}{@{}l}{\emph{per live session, in \code{<run-dir>/sessions/YYYYmmdd-HHMMSS/}}}                                                                                                                \\
@@ -1142,7 +1143,7 @@ bundles them. A variant of the default run is made with
 
 \begin{lstlisting}
 from dataclasses import replace
-from speakerid.experiment import run_diarization, save_result
+from speakerid.training import run_diarization, save_result
 from speakerid.protocol import ExperimentConfig
 
 base = ExperimentConfig()
@@ -1160,7 +1161,7 @@ result.eval                         # a pandas DataFrame, one row per setting
 The streaming part can be used on its own, for example on a recording:
 
 \begin{lstlisting}
-from speakerid.experiment import load_model
+from speakerid.training import load_model
 from speakerid.data import load_audio
 from speakerid.streaming import Diarizer
 
@@ -2751,9 +2752,9 @@ separately from the strictly causal online mode. With \SI{3}{s} windows and
 for spectral clustering after the session (\cref{tab:eval}). Longer delays
 (5 or \SI{10}{s}) were tried and gave little more (0.090, within the dev
 noise); \code{delay\_s} stays at \SI{2}{s} and can be changed per session
-with \code{live --delay SECONDS}. Since the best window differs from the
+with \code{live.py --delay SECONDS}. Since the best window differs from the
 online mode's, the delayed mode has its own saved model
-(\code{model-delayed.joblib}, \cref{sec:model-file}), which \code{live
+(\code{model-delayed.joblib}, \cref{sec:model-file}), which \code{live.py
   --delay} loads: \code{Diarizer(model, delay\_s=2.0)} then wraps its
 online clusterer in a \code{DelayedClusterer}.
 
@@ -2944,16 +2945,35 @@ inside a labelled step gets that step's speaker index, all others $-1$. Now
 the truth and the prediction are two arrays of equal length.
 
 \subsection{Mapping predicted speakers to true speakers}
+\label{sec:assignment}
 
 Before errors can be counted, each predicted speaker must be matched to a
-true speaker. \code{score\_diarization} builds the overlap matrix: entry
-$(a, k)$ counts the frames where true speaker $a$ speaks and predicted
-speaker $k$ is assigned. It then finds the one-to-one matching that
-maximises the total overlap, with the Hungarian
-algorithm~\cite{kuhn1955hungarian}
-(\code{scipy.optimize.linear\_sum\_assignment(..., maximize=True)}). A true
-speaker can be matched to at most one predicted speaker and vice versa;
-surplus predicted speakers remain unmatched. For example:
+true speaker. \code{score\_diarization} builds the overlap matrix
+$O \in \mathbb{N}^{A \times K}$ for $A$ true and $K$ predicted speakers:
+entry $O_{ak}$ counts the frames where true speaker $a$ speaks and
+predicted speaker $k$ is assigned. A matching is a 0/1 matrix $X$ with
+$X_{ak} = 1$ if $a$ and $k$ are paired, and the best one solves the
+\emph{linear assignment problem}
+\[
+  \max_{X \in \{0,1\}^{A \times K}} \; \sum_{a=1}^{A} \sum_{k=1}^{K} O_{ak} X_{ak}
+  \quad \text{subject to} \quad
+  \sum_{k} X_{ak} \le 1, \quad
+  \sum_{a} X_{ak} \le 1, \quad
+  \sum_{a,k} X_{ak} = \min(A, K).
+\]
+The first two constraints make the matching one to one; the third pairs as
+many speakers as the smaller side has. The surplus speakers of the larger
+side stay unmatched. With $n = \max(A, K)$ and $m = \min(A, K)$, there
+are $n!/(n-m)!$ matchings to try. The Hungarian algorithm~\cite{kuhn1955hungarian} solves
+the problem in $O(n^3)$. The code calls
+\code{scipy.optimize.linear\_sum\_assignment(O, maximize=True)}, which
+implements a variant of the Jonker--Volgenant shortest augmenting path
+algorithm~\cite{crouse2016assignment}. It solves the same problem and finds
+the same optimum; this guide keeps the common name ``Hungarian''. The
+optimum maximises the \emph{total}, so a speaker is not necessarily paired
+with its own best match: a greedy rule that takes the largest entry first
+can do worse. In the following example the optimum happens to pair every
+true speaker with its largest entry:
 
 \begin{center}
   \small
@@ -3031,7 +3051,7 @@ computed per conversation, since summed counts would let errors cancel.
 \label{sec:experiment}
 
 \begin{atglance}
-  \textbf{Module} \code{experiment.py}. \textbf{Config} the whole
+  \textbf{Module} \code{training.py}. \textbf{Config} the whole
   \code{ExperimentConfig}, including \code{TuningConfig} (methods, window
   lengths, threshold grids, confirmation steps). \textbf{Out} a
   \code{DiarizationResult} (groups, dev and eval tables, the best model) and
@@ -3080,7 +3100,7 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
   \item \textbf{Model selection.} The setting (method and window) with the
         lowest \emph{online} dev DER becomes the model for the live demo, and
         the one with the lowest \emph{delayed} dev DER the model for
-        \code{live --delay}: each a \code{DiarizerModel} with the feature and
+        \code{live.py --delay}: each a \code{DiarizerModel} with the feature and
         VAD configurations, the fitted embedder and the clustering
         configuration with the tuned settings of all three modes.
   \item \textbf{Inputs saved.} \code{speakers.csv}, \code{conversations.csv}
@@ -3098,14 +3118,14 @@ threshold, window or method is chosen by looking at them.
 \label{sec:model-file}
 
 \code{model.joblib} is the trained system: everything that was learned or
-chosen during \code{evaluate}, so that \code{live} can label speakers
+chosen during \code{evaluate.py}, so that \code{live.py} can label speakers
 without the corpus and without retraining. It is not a neural network and
 holds no code. It is one Python object, the frozen \code{DiarizerModel} of
 \code{protocol.py}, written to disk with \code{joblib.dump}. joblib is
 Python's \code{pickle} with efficient storage of large numpy arrays.
-\code{evaluate} writes two of them: \code{model.joblib}, the setting with
+\code{evaluate.py} writes two of them: \code{model.joblib}, the setting with
 the lowest online dev DER, and \code{model-delayed.joblib}, the one with the
-lowest delayed dev DER, which \code{live --delay} loads
+lowest delayed dev DER, which \code{live.py --delay} loads
 (\code{load\_model(run\_dir, delayed=True)}). They have the same structure.
 \code{DiarizerModel} has four fields. For the default run's
 \code{model.joblib} they hold:
@@ -3124,7 +3144,7 @@ lowest delayed dev DER, which \code{live --delay} loads
                                 & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 4032 numbers ($64 \times 63$)                                                   \\
                                 & \code{lda}         & scikit-learn's fitted LDA: a $4032 \times 4032$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
                                 & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
-    \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = 0.2$, 6 confirmation steps, no merging; the same for the delayed mode, delay \SI{2}{s}; spectral $p = 0.55$; enrolled thresholds $\theta_\text{enr} = 0.8$ (online) and 0.5 (delayed), added by \code{evaluate-enrolment} \\
+    \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = 0.2$, 6 confirmation steps, no merging; the same for the delayed mode, delay \SI{2}{s}; spectral $p = 0.55$; enrolled thresholds $\theta_\text{enr} = 0.8$ (online) and 0.5 (delayed), added by \code{evaluate\_enrolment.py} \\
     \bottomrule
   \end{tabularx}
 \end{center}
@@ -3140,12 +3160,12 @@ covariance and the mean vector of each background speaker. Only the
 projection is used at run time. With method \code{stats} there is neither
 UBM nor LDA, and the file is tiny.
 
-\paragraph{What it does.} \code{live} calls \code{load\_model} and passes
+\paragraph{What it does.} \code{scripts/live.py} calls \code{load\_model} and passes
 the object to \code{streaming.Diarizer}, which builds the whole streaming
 chain from its four fields: the feature extractor from \code{features}, the
 step embedder from \code{embedder}, \code{features} and \code{vad}, and the
 online clusterer from \code{clustering} (with the delayed settings and a
-\code{DelayedClusterer} for \code{live --delay}, and the enrolled thresholds
+\code{DelayedClusterer} for \code{live.py --delay}, and the enrolled thresholds
 for naming). The configurations make the live
 demo frame, filter and window the audio exactly as in the evaluation. The
 fitted numbers turn each window into an embedding, and the
@@ -3166,13 +3186,13 @@ its class (such as \code{EmbeddingModel} or scikit-learn's
 \code{GaussianMixture}) but not the class's code. Loading therefore needs the
 \code{speakerid} package and a compatible scikit-learn, but not speechbrain:
 the PLDA is stored as plain numpy arrays. After a change to
-these classes or to a config dataclass, run \code{evaluate} again rather
+these classes or to a config dataclass, run \code{evaluate.py} again rather
 than reuse an old file. Unpickling can run arbitrary code, so load only
 model files you made yourself. To look inside:
 
 \begin{lstlisting}
 from pathlib import Path
-from speakerid.experiment import load_model
+from speakerid.training import load_model
 
 model = load_model(Path("data/runs/default"))
 print(model.embedder.config, model.clustering)
@@ -3235,8 +3255,8 @@ of 13 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
 
 \begin{atglance}
   \textbf{Modules} \code{enrolment.py}, \code{diarization.enrolled\_names},
-  \code{experiment.run\_enrolment}; the commands \code{enrol} and
-  \code{evaluate-enrolment}. \textbf{Config} \code{EnrolmentConfig} and the
+  \code{training.run\_enrolment}; the commands \code{enrol.py} and
+  \code{evaluate\_enrolment.py}. \textbf{Config} \code{EnrolmentConfig} and the
   enrolled thresholds $\theta_\text{enr}$ of \code{ClusteringConfig}.
   \textbf{In} recordings of known speakers alone, and the online clusterer
   of a session. \textbf{Out} names for the online speakers that resemble an
@@ -3265,7 +3285,7 @@ path as a session: \code{stream\_features}, \code{embed\_steps} with the
 model's window $W$. The \code{EnrolledSpeaker} keeps the sum of its step
 embeddings and their number; its centroid is their mean, comparable with
 the online centroids, which are means of the same kind of embedding.
-\code{enrol NAME --record 30} (or \code{--files}) stores the audio in
+\code{enrol.py NAME --record 30} (or \code{--files}) stores the audio in
 \code{<run-dir>/enrolled/NAME/}; \code{load\_enrolled} embeds every folder
 with the current model, so enrolments stay valid when the model is
 refitted. Recording with the microphone of the session matters: the
@@ -3275,9 +3295,10 @@ channel changes the embeddings.
 
 Enrolment does not touch the clustering. After every step,
 \code{enrolled\_names} compares the centroids of the online speakers with the
-enrolled centroids and assigns names one to one (Hungarian algorithm,
-highest similarity first), keeping a pair only if its cosine similarity
-reaches $\theta_\text{enr}$. A name belongs to a speaker: the live timeline
+enrolled centroids and assigns names one to one. This is the assignment
+problem of \cref{sec:assignment}, with the cosine similarities of the
+centroids in place of the overlaps and the same SciPy call. A pair is kept
+only if its cosine similarity reaches $\theta_\text{enr}$. A name belongs to a speaker: the live timeline
 shows it for all of the speaker's steps, and the naming prompt at the end
 asks only about the speakers without one. Centroids average many steps, so
 the comparison is far more reliable than for a single window, and it firms
@@ -3306,13 +3327,13 @@ time each step was shown:
   \item[false acceptance] the share of everyone else's speech shown with
         some enrolled speaker's name.
 \end{description}
-\code{evaluate-enrolment} (\code{run\_enrolment}) uses the same groups and
-conversations as \code{evaluate}. Every dev and eval speaker is enrolled
+\code{evaluate\_enrolment.py} (\code{run\_enrolment}) uses the same groups and
+conversations as \code{evaluate.py}. Every dev and eval speaker is enrolled
 from 10 utterances (about \SI{30}{s}) that no conversation uses
 (\code{held\_out\_utterances}). The first $n \in \{4, 8, 12\}$ speakers of
 5 random orders of each group are enrolled, so the conversations mix
 enrolled and unknown voices in many combinations. The clustering is tuned as
-in \code{evaluate}; then $\theta_\text{enr}$ is tuned once per method and
+in \code{evaluate.py}; then $\theta_\text{enr}$ is tuned once per method and
 mode on dev, pooled over all these sets: the threshold that names the most
 enrolled speech correctly among those whose false acceptance stays within
 5\,\% (\code{EnrolmentConfig.max\_false\_acceptance}). The tuned thresholds
@@ -3380,8 +3401,8 @@ the table goes to \code{enrolment.csv}.
 \label{sec:live}
 
 \begin{atglance}
-  \textbf{Module} \code{live.py}, started by \code{python -m speakerid
-  live}. \textbf{In} a \code{DiarizerModel} from \code{model.joblib} and,
+  \textbf{Module} \code{live.py}, run by
+  \code{scripts/live.py}. \textbf{In} a \code{DiarizerModel} from \code{model.joblib} and,
   optionally, enrolled speakers. \textbf{Out} a live window with the
   timeline and talk-time bars and, after the window is closed, a session
   folder with \code{segments.csv}, \code{stats.csv} and
@@ -3453,19 +3474,19 @@ same \code{draw} function renders the exported \code{timeline.png}.
 \subsection{End of a session}
 
 Closing the window ends \code{plt.show()}. Then \code{run\_live} stops the
-audio source, lets the worker finish the queued blocks, and calls
-\code{Diarizer.finish} to process the last partial chunk and step. With
-\code{--recluster}, the online labels are replaced by
-\code{cluster\_spectral} on the session's steps (with the centre shift of the
+audio source, lets the worker finish the queued blocks, calls
+\code{Diarizer.finish} to process the last partial chunk and step, and
+returns the diarizer to the script. With \code{--recluster}, \code{recluster}
+replaces the online labels by \code{cluster\_spectral} on the session's steps (with the centre shift of the
 model's window length); the enrolled names are dropped then, because the
 new labels no longer match the online speakers that were named. If the
-terminal is interactive, it asks for a name per speaker that has none yet
+terminal is interactive, the script asks for a name per speaker that has none yet
 (Enter keeps ``Speaker $k$''), and \code{export} writes the
 spans, the statistics and the timeline to
 \code{<run-dir>/sessions/<YYYYmmdd-HHMMSS>/}.
 
 The display and microphone code is imported lazily (\code{sounddevice} only
-in microphone mode, \code{live} only by the \code{live} command), so the
+in microphone mode, \code{live} only by \code{scripts/live.py}), so the
 evaluation runs on machines without audio hardware or a display.
 
 
@@ -3522,9 +3543,18 @@ one label per step, like \code{cluster\_spectral}.
 \code{output\_dir} per variant; the feature caches are shared safely, since
 they are keyed by configuration.
 
+\paragraph{Run a side experiment.} A question that the main run does not
+answer gets its own script, \code{experiments/<name>.py}, run from the
+project root. It imports the stages from \code{speakerid} (no copies of
+pipeline code), writes its tables to \code{data/experiments/<name>/}, and a
+\code{README.md} there records the setup, the results and the findings.
+That folder is tracked, unlike the rest of \code{data/}. The package itself
+holds no such code: anything that runs the pipeline lives in
+\code{scripts/}, \code{experiments/} or \code{notebooks/}.
+
 \paragraph{Add a configuration field.} Add it with a default to the stage's
 dataclass in \code{protocol.py}, use it in the stage, add a command-line
-option in \code{\_\_main\_\_.py} if it should be reachable from the shell,
+option to the script in \code{scripts/} if it should be reachable from the shell,
 and update this guide and the README.
 
 \subsection{Known limitations and next steps}
@@ -3546,7 +3576,8 @@ and update this guide and the README.
 \label{sec:dropped}
 
 These ideas were implemented, measured on the dev and eval conversations,
-and removed again because they did not help; git history has the code.
+and removed again (or not adopted) because they did not help; git history
+has the code, \code{experiments/} the scripts that are kept.
 \begin{description}
   \item[Offline agglomerative clustering.] Average-linkage clustering of
         all steps with one global threshold. Spectral clustering was better
@@ -3598,6 +3629,17 @@ and removed again because they did not help; git history has the code.
         by its mean top-5 similarity to the speaker's last 200 step embeddings
         instead of the centroid. Worse in every setting (\code{ubm} online dev
         0.226 to 0.257--0.309) and overcounting by 1 to 3.6 speakers.
+  \item[More background files per speaker.] Fitting the scaler, LDA and
+        PLDA on 50, 200 or all ($\approx 408$) files per background speaker
+        instead of 100, the UBM unchanged (\code{experiments/background\_size.py},
+        results in \code{data/experiments/background-size/}). Measured by the
+        equal error rate of single-speaker windows of the dev and eval
+        speakers, the two saved models gain at most 0.008 (\code{ubm}
+        \SI{1.5}{s}) and nothing (\code{plda} \SI{3}{s}, already flat at 100
+        files); only \code{plda} at \SI{1.5}{s} improves clearly on dev (0.101
+        to 0.084), but hardly on eval (0.081 to 0.076). The extra files add
+        sentences, not sessions or speakers, and the between-speaker side
+        stays capped at 84 background speakers, so 100 files stay the default.
   \item[Rolling re-clustering for the delayed mode.] Re-running spectral
         clustering on all steps so far every second and showing the steps
         that are \code{delay\_s} old, with the new clusters mapped onto the
@@ -3828,8 +3870,8 @@ the default shown.
                               & \code{spectral\_threshold}             & 0.95                         & spectral p-percentile $p$ (tuned)                                    \\
                               & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker (tuned)                        \\
                               & \code{merge\_speakers}                 & \code{True}                  & merge online speakers whose centroids reach $\theta$ (tuned)         \\
-                              & \code{enrolled\_threshold}             & \code{None}                  & $\theta_\text{enr}$: centroid-to-enrolment cosine that names a speaker; \code{None} = no naming (tuned by \code{evaluate-enrolment}) \\
-                              & \code{delay\_s}                        & 2.0                          & latency of the delayed mode (\code{live --delay S} overrides it)     \\
+                              & \code{enrolled\_threshold}             & \code{None}                  & $\theta_\text{enr}$: centroid-to-enrolment cosine that names a speaker; \code{None} = no naming (tuned by \code{evaluate\_enrolment.py}) \\
+                              & \code{delay\_s}                        & 2.0                          & latency of the delayed mode (\code{live.py --delay S} overrides it)     \\
                               & \code{delayed\_threshold}, \dots       & 0.5, 2, \code{True}, \code{None} & threshold, confirmation steps, merging and enrolled threshold of the delayed mode (tuned) \\
     \midrule
     \code{ConversationConfig} & \code{n\_conversations}                & 10                           & per group (dev, eval)                                                \\
