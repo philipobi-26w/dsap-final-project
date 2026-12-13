@@ -541,9 +541,10 @@ has the same list.
         values.
   \item[Reproducibility.] Every random choice draws from a NumPy generator
         seeded from a configuration field.
-  \item[Parallelism and caching.] The expensive part is the pitch tracker.
-        Per-file work runs in parallel with joblib, and features are cached as
-        \code{.npz} files whose names hash the configuration.
+  \item[Parallelism and caching.] The expensive parts are the pitch tracker
+        and the tuning grids. Per-file and per-candidate work runs in
+        parallel with joblib, and features are cached as \code{.npz} files
+        whose names hash the configuration.
   \item[Configuration fields only for what is worth exploring.] Everything
         else is a library default or a named module constant
         (\code{CHUNK\_FRAMES}, \code{MIN\_WINDOW\_FRAMES}, \dots).
@@ -1171,6 +1172,9 @@ Because cache keys include the configuration, changing for example the hop
 length silently starts a new cache instead of reading stale features. Old
 cache folders can be deleted at any time.
 
+Only features are cached: the stages after them take seconds once the
+tuning runs on all cores, so keeping them on disk saved no time.
+
 \subsection{From Python}
 
 Every setting is a field of a frozen dataclass, and \code{ExperimentConfig}
@@ -1218,7 +1222,7 @@ diarizer.spans({0: "Alice"})                       # [Span(start_s, end_s, speak
 \end{lstlisting}
 
 \paragraph{Running in a restricted sandbox.} Feature extraction runs in
-parallel with joblib. Its default process backend (\code{loky}) needs
+parallel with joblib (\cref{sec:joblib}). Its default process backend (\code{loky}) needs
 operating-system calls that some sandboxes deny; there, wrap the call in an
 \code{if \_\_name\_\_ == "\_\_main\_\_":} block and select
 \code{joblib.parallel\_config(backend="multiprocessing")}.
@@ -1618,7 +1622,7 @@ easily.
 \subsection{Batch extraction and the cache}
 
 \code{extract\_files} computes the features of many files in parallel
-(\code{joblib.Parallel}, all cores). For each file, \code{\_extract\_file}
+(\code{joblib.Parallel}, all cores, \cref{sec:joblib}). For each file, \code{\_extract\_file}
 first looks for a cached \code{.npz}; otherwise it loads the audio, runs
 \code{stream\_features} and saves the result. The cache path is
 \code{<cache\_dir>/<h(config)>/<speaker>/<file stem>-<h(path)>.npz}, where
@@ -1810,12 +1814,8 @@ similarity by a learned score (\cref{sec:plda}).
 \subsection{Normalisation and training windows}
 
 \paragraph{Why normalise.} The 63 features come in very different units
-and ranges. On the voiced background frames of the first run (13 MFCCs and
-pitch in Hz), the zeroth MFCC (overall log energy) had mean $-247$ and
-standard deviation 96, the higher MFCCs had standard deviations between 5
-and 26, and pitch had mean \SI{168}{Hz} and standard deviation \SI{89}{Hz};
-the deltas, semitones and the voicing probability (between 0 and 1) add
-yet other scales. Everything downstream
+and ranges.
+Everything downstream
 compares vectors: window statistics are compared by angle, the UBM measures
 how far a frame lies from each Gaussian, LDA looks for directions in which
 speakers differ. Without rescaling, the features with the largest numbers
@@ -2422,7 +2422,7 @@ thresholds tried for \code{plda} are a separate grid, $-40, -37, \dots, 20$.
 \subsection{The model object}
 
 \code{EmbeddingModel} holds the fitted scaler, the centre $\bar{\vect{s}}$,
-the optional LDA, the optional UBM and, for \code{plda}, the
+the optional LDA projection, the optional UBM and, for \code{plda}, the
 \code{PldaScorer}; \code{fit\_embedder} creates and
 fits one. Its \code{embed} applies the method's raw vector (statistics or
 supervector), subtracts the centre, applies the LDA if present and divides
@@ -2431,15 +2431,15 @@ by the length:
 \begin{lstlisting}
 def embed(self, window):
     vector = self._raw(window) - self.centre
-    if self.lda is not None:
-        vector = self.lda.transform(vector[np.newaxis])[0]
+    if self.projection is not None:
+        vector = vector @ self.projection
     return vector / max(float(np.linalg.norm(vector)), 1e-12)
 \end{lstlisting}
 
 \code{similarity} brings both sets of vectors to unit length and returns
 their dot products, or for \code{plda} their LLRs.
 
-The UBM is fitted once per experiment and shared by all window lengths;
+\code{compare.py} fits the UBM once and shares it between all window lengths;
 the scaler, centre, LDA and PLDA are refitted for each window length, because the
 training windows change with it.
 
@@ -3150,9 +3150,8 @@ builds its test conversations from the model's own eval speakers.
         its threshold is a percentile), and for online and delayed also 2, 4
         or 6 confirmation steps with merging off and on. It keeps the
         setting with the lowest pooled dev DER (ties keep the first: lower
-        threshold, fewer steps, no merging). The online labels of a setting
-        are computed once and shared by the candidates that differ only in
-        other modes' settings.
+        threshold, fewer steps, no merging). The candidates are scored in
+        parallel (\code{parallel\_map}), each over all dev conversations.
   \item \textbf{Naming} (\code{enrolment=True}). \code{tune\_enrolment}
         tunes $\theta_\text{enr}$ on dev (\cref{sec:enrolment}).
 \end{enumerate}
@@ -3193,8 +3192,85 @@ window or method is chosen by looking at them.
         \code{model-delayed.joblib}, \code{speakers.csv},
         \code{conversations.csv} and the first eval conversation as
         \code{demo\_conversation.wav} and \code{.csv}. The other models are
-        not written (each is about \SI{265}{MB}).
+        not written.
 \end{enumerate}
+
+\subsection{joblib: parallel work and saved models}
+\label{sec:joblib}
+
+joblib (1.6 in \code{uv.lock}) is not listed in \code{pyproject.toml}:
+scikit-learn depends on it, so it is always installed. The package uses it
+for two unrelated things.
+
+\paragraph{Running independent tasks in parallel.} Several places do the
+same work on many independent inputs:
+\begin{itemize}
+  \item \code{features.extract\_files}: one task per background file;
+  \item \code{conversations.stream\_conversations}: one per rendered
+        conversation;
+  \item \code{testing.embed\_recordings}: the steps of one conversation;
+  \item \code{augment.py}: the degraded copies for the audio-quality
+        experiment;
+  \item \code{testing.parallel\_map}: the tuning candidates, each scored
+        over all dev conversations (\cref{sec:experiment});
+  \item \code{EmbeddingModel.fit}: the background training windows, in
+        runs of consecutive files so their order is unchanged.
+\end{itemize}
+Most follow the same pattern:
+
+\begin{lstlisting}
+tasks = (joblib.delayed(_extract_file)(u, config, cache_dir) for u in utterances)
+return tuple(joblib.Parallel(n_jobs=n_jobs)(tasks))
+\end{lstlisting}
+
+\code{joblib.delayed(f)(\dots)} does not call \code{f}; it records the
+function and its arguments as a task. \code{joblib.Parallel(n\_jobs=-1)}
+hands the tasks to one worker process per core and returns the results in
+the order of the tasks, so result $i$ belongs to input $i$ whichever worker
+finished first. Each task is a whole file or conversation, which a single
+worker streams in order, so the streaming code itself stays sequential and
+the overhead of sending work to the workers is small. Workers are processes,
+not threads, because the pYIN pitch tracker is Python code that holds the
+interpreter lock: threads would be about ten times slower. Arguments and
+results are pickled to cross between processes; numpy arrays larger than
+\SI{1}{MB} are handed over as memory-mapped files instead.
+\code{extract\_files}, \code{stream\_conversations} and the \code{augment}
+functions take \code{n\_jobs} (1 runs serially, which helps when
+debugging); \code{embed\_recordings} always uses all cores.
+\code{parallel\_map} sends its items in about two batches per core, so
+what its function holds (the dev steps and truth) is pickled once per
+batch rather than once per candidate; for the same reason
+\code{score\_recordings} takes only the truth, not the recordings with
+their features.
+
+joblib's default backend, \code{loky}, keeps its worker processes alive
+between calls, so the many \code{Parallel} calls of one run start their
+workers only once. It asks the operating system for the number of cores
+through calls that some sandboxes deny. There,
+\code{joblib.parallel\_config(backend="multiprocessing")} switches to
+Python's own \code{multiprocessing} module. On macOS it starts each worker
+by re-importing the main script, so the call must sit inside an
+\code{if \_\_name\_\_ == "\_\_main\_\_":} block.
+
+\paragraph{Saving and loading objects.} \code{joblib.dump(obj, path)}
+writes an object with Python's \code{pickle}: the name of each object's
+class and its attribute values, recursively, so a \code{DiarizerModel} is
+saved with the \code{EmbeddingModel}, scikit-learn and numpy objects inside
+it. joblib writes numpy arrays as raw binary blocks straight into the file
+rather than through pickle's own byte string, which keeps saving and loading
+a model fast. \code{training.save\_model} dumps the model;
+\code{load\_model(run\_dir, delayed=\dots)} reads one back, for
+\code{live.py}, \code{enrol.py} and \code{evaluate.py}. An
+\code{EmbeddingModel} keeps only the LDA projection matrix, not the fitted
+LDA object, whose within-speaker covariance alone would make the file
+hundreds of megabytes.
+
+Because pickle stores attribute names, a saved model only loads under code
+that defines the same classes and fields: models saved before
+\code{DiarizerModel} recorded its speaker groups are rejected by
+\code{read\_model}, and an embedder saved with the fitted LDA instead of
+the projection matrix cannot be embedded with. Retrain after such a
+change. What the files hold is the subject of the next subsection.
 
 \subsection{What is in \code{model.joblib}}
 \label{sec:model-file}
@@ -3203,8 +3279,8 @@ window or method is chosen by looking at them.
 chosen during training, so that \code{live.py} can label speakers
 without the corpus and without retraining. It is not a neural network and
 holds no code. It is one Python object, the frozen \code{DiarizerModel} of
-\code{protocol.py}, written to disk with \code{joblib.dump}. joblib is
-Python's \code{pickle} with efficient storage of large numpy arrays.
+\code{protocol.py}, written to disk with \code{joblib.dump}
+(\cref{sec:joblib}).
 \code{compare.py} writes two of them: \code{model.joblib}, the setting with
 the lowest online dev DER, and \code{model-delayed.joblib}, the one with the
 lowest delayed dev DER, which \code{live.py --delay} loads
@@ -3224,7 +3300,7 @@ lowest delayed dev DER, which \code{live.py --delay} loads
                                 & \code{scaler}      & 63 means and 63 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
                                 & \code{ubm}         & the UBM: 64 weights, $64 \times 63$ means and $64 \times 63$ diagonal variances                                                           \\
                                 & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 4032 numbers ($64 \times 63$)                                                   \\
-                                & \code{lda}         & scikit-learn's fitted LDA: a $4032 \times 4032$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
+                                & \code{projection}  & the LDA projection: one column per discriminant, 83 for 84 background speakers (the first columns of scikit-learn's \code{scalings\_}) \\
                                 & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
     \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = 0.2$, 6 confirmation steps, no merging; the same for the delayed mode, delay \SI{2}{s}; spectral $p = 0.55$; enrolled thresholds $\theta_\text{enr} = 0.8$ (online) and 0.5 (delayed), tuned with \code{--enrolment} \\
     \code{groups}               &                    & \code{SpeakerGroups}: the background, dev and eval speaker IDs, so that testing uses the model's own eval speakers \\
@@ -3237,11 +3313,11 @@ $W = \SI{3}{s}$ (so also the \code{PldaScorer}), delayed $\theta = -10$, 6
 confirmation steps, no merging, and $\theta_\text{enr} = 0.45$ for the
 delayed mode.
 
-Almost all of the file (about \SI{265}{MB} for the default run) is the
-LDA: besides the projection, scikit-learn keeps the $4032 \times 4032$ within-speaker
-covariance and the mean vector of each background speaker. Only the
-projection is used at run time. With method \code{stats} there is neither
-UBM nor LDA, and the file is tiny.
+The file takes a few MB, most of it the projection. Only the projection of
+the fitted LDA is kept: scikit-learn's LDA object also holds the
+within-speaker covariance and each background speaker's mean, which made
+the file hundreds of MB and are not needed at run time. With method
+\code{stats} there is neither UBM nor LDA, and the file is tiny.
 
 \paragraph{What it does.} \code{scripts/live.py} calls \code{load\_model} and passes
 the object to \code{streaming.Diarizer}, which builds the whole streaming

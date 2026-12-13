@@ -59,7 +59,7 @@ Three scripts separate learning from testing: `train.py` trains one model, `eval
 uv run python scripts/train.py --method plda --window-s 3 --enrolment --output-dir data/runs/plda-3s
 ```
 
-It draws the speaker groups (`speakers.csv`), extracts and caches the background features in `data/cache/`, fits the embedding on the background speakers, builds 10 dev conversations of 3 speakers and 16 turns (`conversations.csv`), and tunes the online, delayed and spectral settings on them (thresholds, plus confirmation steps and merging for online and delayed). With `--enrolment` it also tunes the naming thresholds of enrolled speakers on dev (see below). The model goes to `model.joblib` (`--model-file model-delayed.joblib` for the one `live.py --delay` loads). Nothing here looks at the eval speakers.
+It draws the speaker groups (`speakers.csv`), extracts and caches the background features in `data/cache/`, fits the embedding on the background speakers, builds 10 dev conversations of 3 speakers and 16 turns (`conversations.csv`), and tunes the online, delayed and spectral settings on them (thresholds, plus confirmation steps and merging for online and delayed). With `--enrolment` it also tunes the naming thresholds of enrolled speakers on dev (see below). The model goes to `model.joblib` (`--model-file model-delayed.joblib` for the one `live.py --delay` loads). Nothing here looks at the eval speakers. The tuning candidates are scored in parallel on all cores.
 
 ### Test a model
 
