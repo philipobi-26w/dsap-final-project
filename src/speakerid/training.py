@@ -32,7 +32,6 @@ from speakerid.testing import (
     NAMING_MODES,
     Clusterer,
     NamingConditions,
-    OnlineCache,
     clusterer,
     embed_recordings,
     score_recordings,
@@ -45,6 +44,7 @@ DELAYED_MODEL_FILE = "model-delayed.joblib"
 def load_background(
     config: ExperimentConfig, groups: SpeakerGroups
 ) -> tuple[VoicedFrames, ...]:
+    """The voiced frames of every background file: what pretraining fits on."""
     utterances = list_utterances(
         groups.background,
         config.data,
@@ -121,13 +121,12 @@ def tune_clustering(
     """``config.clustering`` with the settings of each mode tuned on these
     (dev) recordings; every mode has its own fields."""
     clustering = config.clustering
-    cache: OnlineCache = {}
     for mode in modes:
         clustering = _tune(
             _candidates(mode, embedder.config.method, clustering, config.tuning),
             steps,
             recordings,
-            clusterer(mode, embedder, cache),
+            clusterer(mode, embedder),
             config.features.hop_s,
         )
     return clustering

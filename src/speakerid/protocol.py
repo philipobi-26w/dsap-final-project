@@ -9,7 +9,6 @@ Training (``training.train``: one model per method and window)
     data.list_utterances        background speakers -> Utterances
     features.extract_files      Utterances, FeatureConfig -> FrameFeatures per file
     embedding.voiced_frames     FrameFeatures, speaker, VadConfig -> VoicedFrames
-                                (training.load_background)
     embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM ("ubm", "plda")
     embedding.fit_embedder      VoicedFrames, EmbeddingConfig -> Embedder
                                 (PLDA via speechbrain for "plda")

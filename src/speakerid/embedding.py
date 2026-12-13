@@ -151,7 +151,10 @@ class EmbeddingModel:
         self.config = config
         self.ubm = ubm
         self.scaler = StandardScaler()
-        self.lda: LinearDiscriminantAnalysis | None = None
+        # (dimension, n_speakers - 1): the LDA projection; the fitted
+        # scikit-learn object is not kept, as its within-speaker covariance
+        # alone would make the saved model hundreds of MB.
+        self.projection: NDArray[np.float64] | None = None
         self.plda: PldaScorer | None = None
         self.centre = np.zeros(0)
 
@@ -174,11 +177,13 @@ class EmbeddingModel:
         if self.config.method != "stats":
             # Shrinkage keeps the within-speaker covariance of the 2688-dimensional
             # supervectors well conditioned. "stats" uses no speaker labels.
-            self.lda = LinearDiscriminantAnalysis(solver="eigen", shrinkage="auto").fit(
+            lda = LinearDiscriminantAnalysis(solver="eigen", shrinkage="auto").fit(
                 np.array(windows) - self.centre, speakers
             )
-        if self.config.method == "plda" and self.lda is not None:
-            projected = self.lda.transform(np.array(windows) - self.centre)
+            # What the eigen solver's transform() multiplies by.
+            self.projection = lda.scalings_[:, : len(lda.explained_variance_ratio_)]
+        if self.config.method == "plda" and self.projection is not None:
+            projected = (np.array(windows) - self.centre) @ self.projection
             self.plda = fit_plda(_unit_rows(projected), speakers)
         return self
 
@@ -187,8 +192,8 @@ class EmbeddingModel:
 
     def embed(self, window: NDArray[np.float64]) -> NDArray[np.float64]:
         vector = self._raw(window) - self.centre
-        if self.lda is not None:
-            vector = self.lda.transform(vector[np.newaxis])[0]
+        if self.projection is not None:
+            vector = vector @ self.projection
         return vector / max(float(np.linalg.norm(vector)), 1e-12)
 
     def similarity(

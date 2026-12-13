@@ -48,12 +48,8 @@ from speakerid.protocol import (
     VadMasks,
 )
 from speakerid.streaming import embed_steps
-from speakerid.training import (
-    load_background,
-    load_recordings,
-    score_mode,
-    tune_clustering,
-)
+from speakerid.testing import load_recordings, score_mode
+from speakerid.training import load_background, tune_clustering
 from speakerid.vad import Vad, voiced
 
 RESULTS_DIR = Path("data/experiments/vad")

@@ -49,7 +49,10 @@ def main() -> None:
     setting = {"method": embedding.method, "window_s": embedding.window_s}
     stem = f"{args.model.stem}-{args.group}"
 
-    table = first(evaluate(model, recordings).assign(**setting), list(setting))
+    table = first(
+        evaluate(model, recordings).assign(**setting),
+        list(setting),
+    )
     table.to_csv(output_dir / f"{stem}.csv", index=False)
     print_table(f"{args.group} conversations, {args.model}:", table)
     if args.enrolment:

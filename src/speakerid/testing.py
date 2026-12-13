@@ -81,29 +81,16 @@ def embed_recordings(
 
 
 type Clusterer = Callable[[Sequence[Step], ClusteringConfig], list[int | None]]
-type OnlineCache = dict[tuple[int, float, int, bool], list[int | None]]
 
 
-def clusterer(mode: Mode, embedder: Embedder, cache: OnlineCache) -> Clusterer:
+def clusterer(mode: Mode, embedder: Embedder) -> Clusterer:
     """The mode's clustering of one recording's steps."""
     similarity = embedder.similarity
     embedding = embedder.config
-
-    # Tuning runs the online clusterer with the same settings for several
-    # candidates, so its labels are computed once per recording and setting.
-    def online(steps: Sequence[Step], config: ClusteringConfig) -> list[int | None]:
-        key = (
-            id(steps),
-            config.online_threshold,
-            config.confirm_steps,
-            config.merge_speakers,
-        )
-        if key not in cache:
-            cache[key] = cluster_online(steps, config, similarity=similarity)
-        return cache[key]
-
     if mode == "online":
-        return online
+        return lambda steps, config: cluster_online(
+            steps, config, similarity=similarity
+        )
     if mode == "delayed":
         return lambda steps, config: cluster_delayed(
             steps, config, similarity=similarity, embedding=embedding
@@ -164,7 +151,7 @@ def score_mode(
 ) -> dict[str, float | None]:
     """The mode's tuned settings, and its DER (with its parts) and speaker-count
     error pooled over the recordings."""
-    cluster = clusterer(mode, embedder, {})
+    cluster = clusterer(mode, embedder)
     return mode_setting(mode, clustering) | _row(
         score_recordings(steps, recordings, cluster, clustering, hop_s)
     )
@@ -179,7 +166,10 @@ def evaluate(
     """One row per mode: the model's settings, and the DER (with its parts) and
     speaker-count error pooled over the recordings."""
     steps = embed_recordings(
-        recordings, model.embedder, features=model.features, vad=model.vad
+        recordings,
+        model.embedder,
+        features=model.features,
+        vad=model.vad,
     )
     return pd.DataFrame(
         [
@@ -272,7 +262,10 @@ class NamingConditions:
     ) -> None:
         self.recordings = recordings
         self.steps = embed_recordings(
-            recordings, model.embedder, features=model.features, vad=model.vad
+            recordings,
+            model.embedder,
+            features=model.features,
+            vad=model.vad,
         )
         self.enrolled = enrol_group(speakers, recordings, model, config)
         self.sets = enrolled_sets(speakers, config.enrolment)
