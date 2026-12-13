@@ -108,7 +108,8 @@
   works: the modules and the data they exchange, what each stage does and
   why, the results, and how to run everything. Part~III goes into depth:
   every stage with its mathematics and its key code, then how to change and
-  extend the code. Each part assumes only the parts before it; references to
+  extend the code. Part~IV relates the pipeline, the UBM, PLDA and the
+  clustering to published systems. Each part assumes only the parts before it; references to
   later sections only point to more detail. The reader is assumed to know
   Python and basic signal processing (sampling, windowing, the FFT); the
   speech-specific and machine-learning methods are introduced where they are
@@ -151,6 +152,8 @@ harder than the textbook one:
         only the audio heard so far (plus a few tens of milliseconds of
         look-ahead), not the rest of the recording.
 \end{itemize}
+Systems for this online, open-set task have been published since the late
+2000s; Part~\ref{part:related} relates our design to them.
 
 The project started as a Python port of the MathWorks example \emph{Speaker
   Identification Using Pitch and MFCC}~\cite{mathworks2026speakerid}, which
@@ -3606,6 +3609,179 @@ and removed again because they did not help; git history has the code.
         matched the delayed mode within 0.005 at every delay: the remaining
         gap to spectral clustering is the latency.
 \end{description}
+
+% ===========================================================================
+\part{Related work}
+\label{part:related}
+
+This part places the design in the literature. For the structure of the
+pipeline, the \code{ubm} embedding, PLDA scoring and the clustering, it
+names published systems that made the same choice and says where ours
+differs; \cref{tab:related} is the summary. It assumes Parts~I to~III.
+Error rates of other systems are quoted as their authors report them. They
+were measured on other data (broadcast news, parliament speeches, telephone
+calls, meetings) and cannot be compared with ours on synthetic VCTK
+conversations.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Design choices of \code{speakerid} and the closest published
+    precedents.}
+  \label{tab:related}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{0.27\linewidth}@{}}
+    \toprule
+    Choice                                                         & Here                                                     & Precedent                                                       \\
+    \midrule
+    Speech detection, then short-window embeddings, then clustering & VAD, a step every \SI{0.25}{s}, three clustering modes  & \cite{anguera2012diarization,park2022review,sell2014plda,landini2022vbx} \\
+    Online and open set: new speakers created at run time          & online mode, \code{live}                                 & \cite{markov2007online,geiger2010online}                        \\
+    A fixed latency in exchange for better labels                  & delayed mode, \SI{2}{s}                                  & \cite{coria2021overlap,markov2007online}                        \\
+    GMM--UBM with MAP adaptation                                   & \code{ubm}: supervector of each window, then LDA         & \cite{reynolds2000adapted,campbell2006supervector,geiger2010online,castaldo2008stream} \\
+    PLDA scores, fitted on other speakers                          & \code{plda} on the background speakers                   & \cite{sell2014plda,landini2022vbx}                              \\
+    One pass, a threshold instead of a speaker count               & leader-follower clusterer                                & \cite{hartigan1975clustering,markov2008novelty}                 \\
+    Speaker count from the eigenvalues                             & spectral mode after the session                          & \cite{ning2006spectral,wang2018spectral,park2020autotuning}     \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ---------------------------------------------------------------------------
+\section{The pipeline: online, open-set diarization}
+\label{sec:related-pipeline}
+
+Most diarization systems share one structure~\cite{anguera2012diarization,
+  park2022review}: find the speech, cut it into short segments, describe each
+segment by a vector that captures the voice, and cluster the vectors, since
+the speakers are not known. Until about 2017 the vectors came from
+statistical models trained on many speakers (GMM supervectors,
+i-vectors~\cite{dehak2011ivector}); today they come from neural networks,
+but the structure has stayed the same. \code{speakerid} is this structure
+with classical vectors (\cref{sec:brief}).
+
+Most of these systems are offline: they cluster once the whole recording is
+available. Online systems for our task were built from the late 2000s on.
+Markov and Nakamura~\cite{markov2007online} combine voice activity
+detection, novel-speaker detection, speaker generation and speaker
+identification into a system that runs faster than real time, with a
+latency of at most \SI{3}{s}, on European Parliament speeches. Geiger et
+al.~\cite{geiger2010online} call the task \emph{open-set online
+  diarization}, as we do: speaker models are created at run time, when a new
+voice occurs, each adapted from a UBM by MAP, so that little speech is
+needed per speaker (broadcast news). Our pipeline has the same modules: the
+adaptive VAD (\cref{sec:vad}), the confirmation rule as the detector of new
+speakers, opening a speaker, and assigning each step to the most similar
+speaker (\cref{sec:diarization}). It differs in two ways.
+\begin{itemize}
+  \item Those systems keep one GMM per speaker and score a segment by its
+        likelihood under each model. Ours maps every window into one fixed
+        embedding space and keeps only a centroid per speaker. One similarity
+        function then serves all three modes and both scores (cosine and
+        PLDA), and naming enrolled speakers is a comparison of centroids
+        (\cref{sec:enrolment}).
+  \item They decide on segments of a few seconds; ours decides every
+        \SI{0.25}{s}, on overlapping windows.
+\end{itemize}
+
+\paragraph{Latency.} An online decision has less information than an
+offline one. Coria et al.~\cite{coria2021overlap} make this explicit in a
+neural online system: local diarization runs on a rolling buffer that is
+updated every \SI{500}{ms}, and the latency can be set between
+\SI{0.5}{s} and \SI{5}{s}; they study its effect on three meeting and
+conversation corpora (AMI, DIHARD, VoxConverse). The delayed mode
+(\cref{sec:delayed}) brings the same trade-off to the classical pipeline:
+a fixed latency of \SI{2}{s}, during which the speakers' centroids improve
+and the window centred on the step becomes available. The three modes
+span the trade-off: online (the window lag, about \SI{1}{s} after a change
+of speaker), delayed (\SI{2}{s}) and spectral (after the session).
+
+% ---------------------------------------------------------------------------
+\section{The \code{ubm} embedding}
+\label{sec:related-ubm}
+
+GMM--UBM with MAP adaptation is the classic method of text-independent
+speaker verification~\cite{reynolds2000adapted}, and stacking the adapted
+means into a supervector turns a voice model into a vector that can be
+compared with others~\cite{campbell2006supervector}. In online
+diarization, Geiger et al.~\cite{geiger2010online} adapt the UBM to each
+speaker. Castaldo et al.~\cite{castaldo2008stream} go a step further: a
+model of the speaker space, learned from many speakers, reduces the
+statistics of short sliding windows to a few \emph{speaker factors}
+(eigenvoices), and a conversation is segmented as a stream from these
+factors. I-vectors~\cite{dehak2011ivector} generalised this factor
+analysis, and i-vectors of short segments were the standard diarization
+embedding before neural networks~\cite{sell2014plda}.
+
+The \code{ubm} method belongs to this line: a MAP supervector of each
+window, reduced to the speaker directions learned from the background
+speakers. It reduces by LDA, with the speaker labels, instead of by an
+unsupervised factor analysis; that needs only scikit-learn and directly
+keeps the directions in which speakers differ most relative to the
+variation within a speaker. As in this literature, modelling the sounds
+of speech pays off: \code{ubm} beats the window statistics with and without
+LDA in every mode (\cref{tab:headline}).
+
+% ---------------------------------------------------------------------------
+\section{PLDA scoring}
+\label{sec:related-plda}
+
+PLDA~\cite{prince2007plda} became the standard way of scoring i-vectors and
+later neural embeddings. Sell and Garcia-Romero~\cite{sell2014plda} use it
+for diarization: i-vectors of short, overlapping segments, scored by PLDA
+and clustered agglomeratively. On telephone conversations (CALLHOME), PLDA
+scoring beat cosine scoring, and calibrating the PLDA scores without labels
+gave the threshold at which clustering stops. VBx~\cite{landini2022vbx}
+extracts an embedding every \SI{0.25}{s} from windows of \SI{1.5}{s}, our
+default step and window, and scores them with a PLDA trained on other
+corpora, on recordings of \SI{4}{s} to several minutes; the authors observe
+that the mismatch with the short windows does not seem to hurt.
+
+Both support our setup: PLDA fitted on the background speakers' windows and
+applied to speakers it has never heard. Our results agree with Sell and
+Garcia-Romero: on the same embedding, PLDA is better than cosine in the
+delayed mode (eval DER 0.107 against 0.177) and with spectral clustering
+(0.069 against 0.079), and equal online (0.277 against 0.280,
+\cref{tab:eval}). Two differences: a speaker is scored through the PLDA
+score of its normalised mean embedding, an approximation
+(\cref{sec:plda}), and the threshold is tuned on the dev conversations
+instead of calibrated.
+
+% ---------------------------------------------------------------------------
+\section{Clustering}
+\label{sec:related-clustering}
+
+\paragraph{Leader-follower.} The online clusterer is the \emph{leader
+  algorithm}~\cite{hartigan1975clustering}: a single pass over the data, in
+which each point joins the nearest cluster if it is within a threshold and
+otherwise starts a new one. It needs no number of clusters, only the
+threshold. In the \emph{follower} variant used here, each cluster's centre
+follows its members as their running mean. Geiger et al.\ describe their
+online system as based on the same leader-follower idea, with a GMM per
+speaker instead of a cluster of segments~\cite{geiger2010online}.
+
+The weak point is the threshold that decides when a voice is new. Markov and
+Nakamura~\cite{markov2008novelty} found that its best value depended on
+the speakers' gender and on the number of speakers registered so far, and
+fixed it with normalised likelihood ratios and one threshold per gender
+(up to 35\,\% relative reduction of the DER). Our counterparts are tuning
+$\theta$, the confirmation steps and merging on the dev conversations
+(\cref{sec:diarization}), and PLDA, whose log-likelihood ratios have a
+natural threshold of 0. The speaker-count errors of the online mode in
+\cref{tab:eval} show how sensitive this decision remains.
+
+\paragraph{Spectral clustering.} Ning et al.~\cite{ning2006spectral}
+first applied spectral clustering to diarization, with the number of
+speakers estimated from the eigenvalues. It was as accurate as
+hierarchical clustering and much faster. Wang et al.~\cite{wang2018spectral}
+added the refinement of the affinity matrix that our spectral mode uses.
+Our own first offline mode, agglomerative clustering with one global
+threshold, overcounted speakers; spectral clustering fixed this
+(speaker-count error 0.0 to 0.1 with \code{ubm} and \code{plda} at
+\SI{3}{s}, \cref{tab:eval}). Park et al.~\cite{park2020autotuning} go
+further and choose both the p-percentile and the number of speakers from
+the normalised maximum eigengap, without a dev set (17\,\% relative
+improvement on CALLHOME). Our only tuned spectral parameter is $p$, and the
+one outlier of the full run, \code{lda} at \SI{1.5}{s} (eval DER 0.527
+against 0.268 on dev, a wrong eigengap), is the kind of failure this
+method targets: the natural next step for the spectral mode.
 
 % ===========================================================================
 \appendix
