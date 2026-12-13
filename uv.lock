@@ -2096,6 +2096,26 @@ wheels = [
 ]
 
 [[package]]
+name = "pyroomacoustics"
+version = "0.11.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+    { name = "scipy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e5/82/c5bde41c4c4d2b2d497a3d86e6ca25e51ea40c3f316ca233c0d2b86af425/pyroomacoustics-0.11.0.tar.gz", hash = "sha256:a0e84e28f80acc006a2a8a72e7ee6c563008d33b4cd01a9b9d7af46d9b9b04fd", size = 608096, upload-time = "2026-12-11T22:49:18.496Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/72/97/d838beea137c897317ffe19141acd680a8acd8ba1bf7d483a517384649ab/pyroomacoustics-0.11.0-cp314-cp314-macosx_10_15_universal2.whl", hash = "sha256:4a09ca2218c09a7a9607f03589880e3a7ca52c5493249c1a5860e16b7d18f99d", size = 1298140, upload-time = "2026-12-11T22:49:09.242Z" },
+    { url = "https://files.pythonhosted.org/packages/79/b7/db470a7faeaae24ccab5e2dd75ae0155f67fe4afeaba510bb3feb35216a6/pyroomacoustics-0.11.0-cp314-cp314-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:64a3fcf8a3da5dab8f270d08474c8d1d0b092e43786e1fb522256c6bde87dec7", size = 1413511, upload-time = "2026-12-11T22:49:10.379Z" },
+    { url = "https://files.pythonhosted.org/packages/ed/5c/0cb4a388c7a3e05e3ebab43ddd297187604f3e5baaf57f6ce324568957fa/pyroomacoustics-0.11.0-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:015d05349989ce2e0c7f9785166325dddc5d6749a12e24a71305596001ce3c2a", size = 1429783, upload-time = "2026-12-11T22:49:11.55Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/2e/ac34957065385e250fdd8decd2628b16a9e5541910b352503b561cd388a3/pyroomacoustics-0.11.0-cp314-cp314-win_amd64.whl", hash = "sha256:789ecf92c91bbfed03ba8d2ef82de5767f226f94b53003e2f12719da3a04239f", size = 1013374, upload-time = "2026-12-11T22:49:12.804Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/ba/ba322749aead070a42994603dc1fabfcaf5dc6990850990bbeaf3d67d947/pyroomacoustics-0.11.0-cp315-cp315-macosx_10_15_universal2.whl", hash = "sha256:ac790f1bdf50e3d8fab80c6b9c5c0c7ffef4db994fce51ef3c21107b1fba1ea6", size = 1297881, upload-time = "2026-12-11T22:49:13.948Z" },
+    { url = "https://files.pythonhosted.org/packages/5c/d8/24c22b424de5da7147307e859f6472f84f2f28f4b241c228115f9647673f/pyroomacoustics-0.11.0-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:46d617025a36507fa2c94ea7169f893f23ea42f7a2951dcbea15ad2296fbdfb4", size = 1411070, upload-time = "2026-12-11T22:49:15.059Z" },
+    { url = "https://files.pythonhosted.org/packages/f9/2d/83e1f02a7c35149ff50db0c45fbc49840a6c5eb1eceb88fe90e10d16988f/pyroomacoustics-0.11.0-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:320196fe68ffb988ab624399a7bc5f8bd42c0ae9e6de523841bdf977abfc4d8f", size = 1430489, upload-time = "2026-12-11T22:49:16.211Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/87/7bc8d315b7bbdd3bf036a5455f47a9b9fa9f157460c2cbb85a00af6a65df/pyroomacoustics-0.11.0-cp315-cp315-win_amd64.whl", hash = "sha256:a6798f6dd281a94a2a2d3e9fd0a767d7271894cea95af88982ec378108f7aebe", size = 1013308, upload-time = "2026-12-11T22:49:17.316Z" },
+]
+
+[[package]]
 name = "python-dateutil"
 version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2627,6 +2647,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pandas" },
     { name = "pooch" },
+    { name = "pyroomacoustics" },
     { name = "scikit-learn" },
     { name = "scipy" },
     { name = "sounddevice" },
@@ -2650,6 +2671,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "pandas", specifier = ">=3.1.1" },
     { name = "pooch", specifier = ">=1.9.0" },
+    { name = "pyroomacoustics", specifier = ">=0.11.0" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "sounddevice", specifier = ">=0.5.6" },

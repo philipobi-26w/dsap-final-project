@@ -42,6 +42,14 @@ Evaluation (``training.run_diarization``)
                                 (training.score_mode)
                                 => DiarizationResult
 
+Worse audio (``augment``; the audio-quality experiment)
+    augment.degrade_conversation
+                                Conversation, Degradation, NoisePool -> audio
+                                (a simulated room, noise, a laptop microphone)
+    augment.stream_degraded     Conversations, Degradation -> FrameFeatures
+    augment.extract_augmented   background Utterances, AugmentConfig
+                                -> FrameFeatures of degraded copies
+
 Enrolment (``enrolment``; ``training.run_enrolment`` measures it)
     enrolment.held_out_utterances
                                 Utterances, Conversations -> unused Utterances
@@ -97,6 +105,45 @@ class SpeakerGroups:
     background: tuple[str, ...]
     dev: tuple[str, ...]
     eval: tuple[str, ...]
+
+
+# --- augment: worse audio on purpose ------------------------------------------
+
+
+@dataclass(frozen=True)
+class Degradation:
+    """The acoustic path of one recording: room, background noise, microphone."""
+
+    # Reverberation time of a simulated shoebox room; None: no room.
+    rt60_s: float | None = None
+    # Distance of each talker from the microphone.
+    distance_m: tuple[float, float] = (1.0, 2.5)
+    # Speech-to-noise ratio of the background noise; None: no noise.
+    snr_db: float | None = None
+    # Band-limited, coloured, compressed and hissing, like a laptop microphone.
+    laptop: bool = False
+
+
+@dataclass(frozen=True)
+class NoisePool:
+    """Where background noise comes from; the pretraining and test pools are
+    disjoint."""
+
+    clips: tuple[Path, ...]  # environmental sounds (ESC-50)
+    babble: tuple[Utterance, ...] = ()  # utterances summed into babble
+
+
+@dataclass(frozen=True)
+class AugmentConfig:
+    """Degraded copies of the background files for pretraining, each with a
+    random room, noise and microphone drawn from these ranges."""
+
+    esc50_root: Path = Path("data/ESC-50")
+    copies: int = 1
+    rt60_s: tuple[float, float] = (0.2, 0.9)
+    distance_m: tuple[float, float] = (0.5, 3.0)
+    snr_db: tuple[float, float] = (5.0, 20.0)
+    seed: int = 0
 
 
 # --- features: per-frame MFCC, pitch, ZCR, energy -----------------------------
