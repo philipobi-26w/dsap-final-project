@@ -88,7 +88,7 @@ For `ubm` and `plda` at 1.5 and 3 s (`--methods`, `--window-s`), this enrols 4, 
 - `identification_accuracy`: the share of enrolled speakers' speech that carries their own name;
 - `false_acceptance`: the share of unknown speakers' speech wrongly given an enrolled name.
 
-Result (eval, 4 enrolled): in the delayed mode 89 % (`ubm`) or 70 % (`plda`) of enrolled speech gets the right name, while 6 % or 4 % of unknown speech gets a wrong one. With 8 enrolled the wrong names rise to 18 % / 12 %: the threshold tuned on 12 dev speakers does not always transfer. Online, names come later (about 50 % / 40 % right). See the guide's enrolment section.
+Result (eval, 4 enrolled): with the delayed model (`plda`, 3 s) 94 % of enrolled speech gets the right name, while 4.5 % of unknown speech gets a wrong one (`ubm` at 1.5 s: 89 % / 6 %). With 8 enrolled the wrong names rise to 12 % (18 %): the threshold tuned on 12 dev speakers does not always transfer. Online, names come later (about 54 % right with the online model). See the guide's enrolment section.
 
 ### Enrol yourself
 
