@@ -52,13 +52,8 @@ from speakerid.protocol import (
     Step,
     VoicedFrames,
 )
-from speakerid.training import (
-    embed_recordings,
-    load_background,
-    load_recordings,
-    score_mode,
-    tune_clustering,
-)
+from speakerid.testing import embed_recordings, load_recordings, score_mode
+from speakerid.training import load_background, tune_clustering
 
 RESULTS_DIR = Path("data/experiments/audio-quality")
 EXAMPLES_DIR = Path("data/scratch/audio-quality")
@@ -227,7 +222,9 @@ def main() -> None:
             embedding = replace(config.embedding, method=method, window_s=window_s)
             embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
             steps = {
-                key: embed_recordings(r, embedder, config)
+                key: embed_recordings(
+                    r, embedder, features=config.features, vad=config.vad
+                )
                 for key, r in recordings.items()
             }
             dev_keys = [("dev", c) for c in CONDITIONS]

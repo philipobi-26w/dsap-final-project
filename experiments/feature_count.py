@@ -31,12 +31,8 @@ from speakerid.protocol import (
     Utterance,
     VoicedFrames,
 )
-from speakerid.training import (
-    embed_recordings,
-    load_recordings,
-    score_mode,
-    tune_clustering,
-)
+from speakerid.testing import embed_recordings, load_recordings, score_mode
+from speakerid.training import tune_clustering
 
 RESULTS_DIR = Path("data/experiments/feature-count")
 
@@ -180,7 +176,7 @@ def main() -> None:
                 continue
 
             steps = {
-                name: embed_recordings(r, embedder, run)
+                name: embed_recordings(r, embedder, features=run.features, vad=run.vad)
                 for name, r in sliced_recordings.items()
             }
             clustering = tune_clustering(

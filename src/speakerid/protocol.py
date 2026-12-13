@@ -3,18 +3,22 @@
 Every stage imports its inputs and outputs from here, so this file is the
 whole interface of the pipeline. The data flow, as ``stage: input -> output``:
 
-Pretraining (``training.load_background`` and ``run_diarization``)
+Training (``training.train``: one model per method and window)
     data.split_speakers         DataConfig -> SpeakerGroups
                                 (background: VCTK)
     data.list_utterances        background speakers -> Utterances
     features.extract_files      Utterances, FeatureConfig -> FrameFeatures per file
     embedding.voiced_frames     FrameFeatures, speaker, VadConfig -> VoicedFrames
+                                (training.load_background)
     embedding.fit_ubm           VoicedFrames, EmbeddingConfig -> UBM ("ubm", "plda")
     embedding.fit_embedder      VoicedFrames, EmbeddingConfig -> Embedder
                                 (PLDA via speechbrain for "plda")
-                                => DiarizerModel (+ tuned ClusteringConfig)
+    training.tune_clustering    dev Steps, Recordings -> ClusteringConfig
+                                (each mode's settings, lowest dev DER)
+    training.tune_enrolment     DiarizerModel, dev Recordings -> naming thresholds
+                                => DiarizerModel
 
-Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
+Streaming (``streaming.Diarizer``; the live demo and the testing share it)
     features.StreamingFeatures  audio blocks -> FrameFeatures (causal chunks)
     vad.Vad                     FrameFeatures -> VadMasks (speech, voiced)
     streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
@@ -24,23 +28,22 @@ Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
                                 (on top of the clustering, which it leaves alone)
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
 
-Evaluation (``training.run_diarization``)
+Testing (``testing.evaluate``: a trained model on a group's conversations;
+the dev conversations tune the model, the eval ones are reported)
     conversations.build_conversations
                                 dev/eval Utterances, ConversationConfig
                                 -> Conversations
     conversations.stream_conversations
                                 Conversations, FeatureConfig -> FrameFeatures
     conversations.frame_truth   Conversation -> true speaker per frame
-                                => Recordings (training.load_recordings)
+                                => Recordings (testing.load_recordings)
     streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
-                                (training.embed_recordings)
+                                (testing.embed_recordings)
     diarization.cluster_online | cluster_delayed | cluster_spectral
                                 Steps, ClusteringConfig, Similarity -> labels
-                                (training.tune_modes picks the settings on dev)
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
-                                (training.score_mode)
-                                => DiarizationResult
+                                (testing.score_mode) => one row per mode
 
 Worse audio (``augment``; the audio-quality experiment)
     augment.degrade_conversation
@@ -50,14 +53,16 @@ Worse audio (``augment``; the audio-quality experiment)
     augment.extract_augmented   background Utterances, AugmentConfig
                                 -> FrameFeatures of degraded copies
 
-Enrolment (``enrolment``; ``training.run_enrolment`` measures it)
+Enrolment (``enrolment``; ``training.tune_enrolment`` tunes the naming
+thresholds, ``testing.evaluate_enrolment`` measures them)
     enrolment.held_out_utterances
                                 Utterances, Conversations -> unused Utterances
     enrolment.enrol_steps       name, Steps -> EnrolledSpeaker
     enrolment.load_enrolled     run folder WAVs, DiarizerModel -> EnrolledSpeakers
     evaluation.score_enrolment  labels, truth, enrolled names -> EnrolmentScores
 
-``ExperimentConfig`` composes all stage configs.
+``ExperimentConfig`` composes all stage configs; ``scripts/compare.py`` trains
+and tests a model for every method and window of ``TuningConfig``.
 """
 
 from collections.abc import Callable
@@ -66,7 +71,6 @@ from pathlib import Path
 from typing import Literal, NamedTuple, Protocol
 
 import numpy as np
-import pandas as pd
 from numpy.typing import NDArray
 
 # --- data: corpus and speaker groups ------------------------------------------
@@ -335,12 +339,15 @@ class EnrolledSpeaker:
 
 @dataclass(frozen=True)
 class DiarizerModel:
-    """Everything the live demo needs; ``training`` fits and saves it."""
+    """Everything the live demo needs; ``training.train`` fits it."""
 
     features: FeatureConfig
     vad: VadConfig
     embedder: Embedder
     clustering: ClusteringConfig
+    # The speakers it was pretrained (background) and tuned (dev) on; testing
+    # takes its eval speakers from here, so it never meets a voice it has seen.
+    groups: SpeakerGroups
 
 
 # --- conversations: synthetic multi-speaker recordings ------------------------
@@ -404,7 +411,8 @@ class DiarizationScores:
 
 @dataclass(frozen=True)
 class TuningConfig:
-    # Grid searched on dev conversations for every method and window length.
+    # The methods and window lengths that scripts/compare.py trains a model
+    # for; training searches the rest on dev conversations for each of them.
     methods: tuple[EmbeddingMethod, ...] = EMBEDDING_METHODS
     window_s: tuple[float, ...] = (0.75, 1.5, 3.0)
     thresholds: tuple[float, ...] = tuple(i / 20 for i in range(20))  # 0 .. 0.95
@@ -464,16 +472,3 @@ class ExperimentConfig:
     enrolment: EnrolmentConfig = EnrolmentConfig()
     output_dir: Path = Path("data/runs/default")
     cache_dir: Path | None = Path("data/cache")
-
-
-@dataclass(frozen=True)
-class DiarizationResult:
-    groups: SpeakerGroups
-    # One row per method, window length and mode, with the tuned threshold.
-    dev: pd.DataFrame
-    eval: pd.DataFrame
-    # The settings with the lowest online and the lowest delayed dev DER, ready
-    # for the live demo (``live`` and ``live --delay``); they may differ in
-    # method and window length.
-    model: DiarizerModel
-    delayed_model: DiarizerModel
