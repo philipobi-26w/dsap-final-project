@@ -71,6 +71,7 @@ It writes these files:
 
 - `dev.csv`, `eval.csv`: DER, missed / false alarm / confusion rates and the mean speaker-count error, per method, window length and mode.
 - `model.joblib`: the setting with the lowest online dev DER, which `live` loads.
+- `model-delayed.joblib`: the setting with the lowest delayed dev DER (it may use another method and window), which `live --delay` loads.
 - `conversations.csv`: the layout of every conversation.
 - `demo_conversation.wav` + `.csv`: one eval conversation and its true turns, for trying `live --replay`.
 
@@ -82,7 +83,7 @@ Use `--speakers-per-conversation` and `--n-conversations` to vary the task.
 uv run python -m speakerid evaluate-enrolment --output-dir data/runs/default
 ```
 
-For `ubm` and `plda` at 1.5 s (`--methods`, `--window-s`), this enrols 4, 8 or all 12 speakers of each group (`--n-enrolled`, drawn from 5 random orders) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. Enrolment does not change the clustering or the DER. The naming threshold is tuned on dev, pooled over all enrolled sets: the one naming the most enrolled speech correctly among those that name at most 5 % of unknown speech wrongly. It is also stored in the run's `model.joblib` for `live`. Results go to `enrolment.csv`:
+For `ubm` and `plda` at 1.5 and 3 s (`--methods`, `--window-s`), this enrols 4, 8 or all 12 speakers of each group (`--n-enrolled`, drawn from 5 random orders) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. Enrolment does not change the clustering or the DER. The naming threshold is tuned on dev, pooled over all enrolled sets: the one naming the most enrolled speech correctly among those that name at most 5 % of unknown speech wrongly. It is also stored in the run's `model.joblib` and `model-delayed.joblib` for `live`. Results go to `enrolment.csv`:
 
 - `identification_accuracy`: the share of enrolled speakers' speech that carries their own name;
 - `false_acceptance`: the share of unknown speakers' speech wrongly given an enrolled name.

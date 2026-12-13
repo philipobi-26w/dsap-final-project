@@ -67,6 +67,7 @@ from speakerid.protocol import (
 from speakerid.streaming import embed_steps
 
 MODEL_FILE = "model.joblib"
+DELAYED_MODEL_FILE = "model-delayed.joblib"
 ENROLMENT_FILE = "enrolment.csv"
 
 
@@ -268,7 +269,8 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
     ubm = _fit_ubm_if_needed(background, config)
 
     dev_rows, eval_rows = [], []
-    best: tuple[float, DiarizerModel] | None = None
+    # Per mode that the live demo runs: (dev DER, model) of the best setting.
+    best: dict[Mode, tuple[float, DiarizerModel]] = {}
     for method in config.tuning.methods:
         for window_s in config.tuning.window_s:
             embedding = replace(config.embedding, method=method, window_s=window_s)
@@ -308,17 +310,18 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
                     f"eval DER {eval_rows[-1]['der']:.3f}",
                     flush=True,
                 )
-            online_dev_der = dev_rows[-len(MODES)]["der"]
-            if best is None or online_dev_der < best[0]:
-                model = DiarizerModel(
-                    features=config.features,
-                    vad=config.vad,
-                    embedder=embedder,
-                    clustering=clustering,
-                )
-                best = (online_dev_der, model)
+            model = DiarizerModel(
+                features=config.features,
+                vad=config.vad,
+                embedder=embedder,
+                clustering=clustering,
+            )
+            for mode in ("online", "delayed"):
+                der = dev_rows[-len(MODES) + MODES.index(mode)]["der"]
+                if mode not in best or der < best[mode][0]:
+                    best[mode] = (der, model)
 
-    if best is None:
+    if not best:
         msg = "config.tuning has no method or window length to try"
         raise ValueError(msg)
     _save_inputs(config, groups, dev, eval_)
@@ -326,7 +329,8 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
         groups=groups,
         dev=pd.DataFrame(dev_rows),
         eval=pd.DataFrame(eval_rows),
-        model=best[1],
+        model=best["online"][1],
+        delayed_model=best["delayed"][1],
     )
 
 
@@ -358,10 +362,13 @@ def save_result(result: DiarizationResult, output_dir: Path) -> None:
     result.dev.to_csv(output_dir / "dev.csv", index=False)
     result.eval.to_csv(output_dir / "eval.csv", index=False)
     joblib.dump(result.model, output_dir / MODEL_FILE)
+    joblib.dump(result.delayed_model, output_dir / DELAYED_MODEL_FILE)
 
 
-def load_model(run_dir: Path) -> DiarizerModel:
-    path = run_dir / MODEL_FILE
+def load_model(run_dir: Path, *, delayed: bool = False) -> DiarizerModel:
+    """The run's model for the online mode, or with ``delayed`` the one for the
+    delayed mode."""
+    path = run_dir / (DELAYED_MODEL_FILE if delayed else MODEL_FILE)
     if not path.is_file():
         msg = f"{path} not found; run `python -m speakerid evaluate` first"
         raise FileNotFoundError(msg)
@@ -565,34 +572,35 @@ def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, _Tuned]:
 def save_enrolment_result(
     table: pd.DataFrame, tuned: _Tuned, config: ExperimentConfig
 ) -> None:
-    """Writes the table and, if the run's saved model uses an evaluated method
-    and window, their tuned enrolled thresholds into the model, for the live
-    demo."""
+    """Writes the table and, for each of the run's saved models whose method
+    and window were evaluated, their tuned enrolled thresholds into the
+    model, for the live demo."""
     output_dir = config.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
     table.to_csv(output_dir / ENROLMENT_FILE, index=False)
-    path = output_dir / MODEL_FILE
-    if not path.is_file():
-        return
-    model = load_model(output_dir)
-    embedding = model.embedder.config
-    clustering = tuned.get((embedding.method, embedding.window_s))
-    if clustering is None:
-        print(
-            f"{MODEL_FILE} uses {embedding.method} at {embedding.window_s} s, "
-            "which was not evaluated; its enrolled thresholds stay unset"
+    for name in (MODEL_FILE, DELAYED_MODEL_FILE):
+        path = output_dir / name
+        if not path.is_file():
+            continue
+        model: DiarizerModel = joblib.load(path)
+        embedding = model.embedder.config
+        clustering = tuned.get((embedding.method, embedding.window_s))
+        if clustering is None:
+            print(
+                f"{name} uses {embedding.method} at {embedding.window_s} s, "
+                "which was not evaluated; its enrolled thresholds stay unset"
+            )
+            continue
+        model = replace(
+            model,
+            clustering=replace(
+                model.clustering,
+                enrolled_threshold=clustering.enrolled_threshold,
+                delayed_enrolled_threshold=clustering.delayed_enrolled_threshold,
+            ),
         )
-        return
-    model = replace(
-        model,
-        clustering=replace(
-            model.clustering,
-            enrolled_threshold=clustering.enrolled_threshold,
-            delayed_enrolled_threshold=clustering.delayed_enrolled_threshold,
-        ),
-    )
-    joblib.dump(model, path)
-    print(
-        f"Enrolled thresholds {clustering.enrolled_threshold} (online), "
-        f"{clustering.delayed_enrolled_threshold} (delayed) stored in {path}"
-    )
+        joblib.dump(model, path)
+        print(
+            f"Enrolled thresholds {clustering.enrolled_threshold} (online), "
+            f"{clustering.delayed_enrolled_threshold} (delayed) stored in {path}"
+        )

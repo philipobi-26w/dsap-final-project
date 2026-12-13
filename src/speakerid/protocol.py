@@ -409,5 +409,8 @@ class DiarizationResult:
     # One row per method, window length and mode, with the tuned threshold.
     dev: pd.DataFrame
     eval: pd.DataFrame
-    # The setting with the lowest online dev DER, ready for the live demo.
+    # The settings with the lowest online and the lowest delayed dev DER, ready
+    # for the live demo (``live`` and ``live --delay``); they may differ in
+    # method and window length.
     model: DiarizerModel
+    delayed_model: DiarizerModel

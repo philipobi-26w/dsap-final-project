@@ -68,7 +68,7 @@ def _evaluate(args: argparse.Namespace) -> None:
     with pd.option_context("display.float_format", "{:.3f}".format):
         print("\nEval conversations (thresholds tuned on dev):")
         print(result.eval.to_string(index=False))
-    print(f"\nResults and model written to {config.output_dir}")
+    print(f"\nResults and models written to {config.output_dir}")
 
 
 def _evaluate_enrolment(args: argparse.Namespace) -> None:
@@ -125,7 +125,8 @@ def _live(args: argparse.Namespace) -> None:
     # Imported here: evaluate needs neither matplotlib's GUI nor PortAudio.
     from speakerid.live import run_live
 
-    model = load_model(args.run_dir)
+    # The delayed mode has its own model (method and window tuned for it).
+    model = load_model(args.run_dir, delayed=args.delay is not None)
     enrolled = () if args.no_enrolled else load_enrolled(args.run_dir, model)
     if enrolled:
         print("Enrolled: " + ", ".join(e.name for e in enrolled))
@@ -221,7 +222,7 @@ def main() -> None:
     )
     enrolment.set_defaults(run=_evaluate_enrolment)
     _add_experiment_arguments(
-        enrolment, defaults, methods=("ubm", "plda"), window_s=(1.5,)
+        enrolment, defaults, methods=("ubm", "plda"), window_s=(1.5, 3.0)
     )
     enrolment.add_argument(
         "--n-enrolled",
