@@ -2,9 +2,11 @@
 
 import hashlib
 from collections.abc import Sequence
+from functools import cache
 from pathlib import Path
 
 import joblib
+import librosa
 import numpy as np
 import pandas as pd
 import soundfile as sf
@@ -100,16 +102,40 @@ def render(conversation: Conversation, sample_rate: int) -> NDArray[np.float32]:
     return signal
 
 
+# VCTK files keep up to ~1 s of near-silence (breath, room) before and after
+# the sentence, 35-40 dB below the speech. The truth starts and ends where the
+# file comes within this much of its loudest frame, about where a person
+# labelling the recording would put the boundaries.
+TRUTH_TOP_DB = 30.0
+# Frames of the trimming (30 ms / 10 ms at 16 kHz).
+TRIM_RATE = 16_000
+TRIM_FRAME, TRIM_HOP = 480, 160
+
+
+@cache
+def speech_span(path: Path) -> tuple[float, float]:
+    """Start and end (s) of the sentence within an utterance's file."""
+    audio = load_audio(path, TRIM_RATE)
+    _, (start, end) = librosa.effects.trim(
+        audio, top_db=TRUTH_TOP_DB, frame_length=TRIM_FRAME, hop_length=TRIM_HOP
+    )
+    return start / TRIM_RATE, end / TRIM_RATE
+
+
 def frame_truth(
     conversation: Conversation, n_frames: int, hop_s: float
 ) -> NDArray[np.str_]:
-    """True speaker of every frame, "" in pauses."""
+    """True speaker of every frame, "" in pauses and in the silence at both
+    ends of each file."""
     # Frame i is centred at i * hop (librosa's center=True framing).
     centres = np.arange(n_frames) * hop_s
     width = max(len(s.utterance.speaker) for s in conversation.segments)
     speaker = np.full(n_frames, "", dtype=f"<U{width}")
     for segment in conversation.segments:
-        inside = (centres >= segment.start_s) & (centres < segment.end_s)
+        first, last = speech_span(segment.utterance.path)
+        inside = (centres >= segment.start_s + first) & (
+            centres < min(segment.start_s + last, segment.end_s)
+        )
         speaker[inside] = segment.utterance.speaker
     return speaker
 
