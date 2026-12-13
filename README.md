@@ -35,7 +35,7 @@ uv sync
 Pass `--download` once to fetch the corpus:
 
 ```bash
-uv run python scripts/evaluate.py --download
+uv run python scripts/compare.py --download
 ```
 
 This downloads `VCTK-Corpus-0.92.zip` (11.7 GB) from [Edinburgh DataShare](https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928) with [pooch](https://www.fatiando.org/pooch/) and checks its MD5. Only the chosen microphone is unpacked into `data/VCTK-Corpus-0.92/`, and the zip is deleted afterwards. If the corpus is already there, the flag does nothing.
@@ -51,39 +51,46 @@ unzip VCTK-Corpus-0.92.zip -x '*_mic1.flac' -d data/VCTK-Corpus-0.92
 
 ## Running
 
-### Evaluate and fit the model
+Three scripts separate learning from testing: `train.py` trains one model, `evaluate.py` tests one model, and `compare.py` does both for a grid of methods and window lengths.
+
+### Train one model
 
 ```bash
-uv run python scripts/evaluate.py --output-dir data/runs/default
+uv run python scripts/train.py --method plda --window-s 3 --enrolment --output-dir data/runs/plda-3s
 ```
 
-The run does the following:
+It draws the speaker groups (`speakers.csv`), extracts and caches the background features in `data/cache/`, fits the embedding on the background speakers, builds 10 dev conversations of 3 speakers and 16 turns (`conversations.csv`), and tunes the online, delayed and spectral settings on them (thresholds, plus confirmation steps and merging for online and delayed). With `--enrolment` it also tunes the naming thresholds of enrolled speakers on dev (see below). The model goes to `model.joblib` (`--model-file model-delayed.joblib` for the one `live.py --delay` loads). Nothing here looks at the eval speakers.
 
-1. Draws the speaker groups and writes them to `speakers.csv`.
-2. Extracts and caches the background features in `data/cache/`.
-3. Builds 10 dev and 10 eval conversations, each with 3 speakers and 16 turns.
-4. For every method (`--methods`) and window length:
-   - fits the embedding
-   - tunes the online, delayed and spectral settings on dev (thresholds, plus confirmation steps and merging for online and delayed)
-   - scores eval
+### Test a model
 
-It writes these files:
+```bash
+uv run python scripts/evaluate.py --model data/runs/plda-3s/model.joblib --enrolment
+```
 
-- `dev.csv`, `eval.csv`: DER, missed / false alarm / confusion rates and the mean speaker-count error, per method, window length and mode.
-- `model.joblib`: the setting with the lowest online dev DER, which `live.py` loads.
-- `model-delayed.joblib`: the setting with the lowest delayed dev DER (it may use another method and window), which `live.py --delay` loads.
-- `conversations.csv`: the layout of every conversation.
-- `demo_conversation.wav` + `.csv`: one eval conversation and its true turns, for trying `live.py --replay`.
+It builds conversations of the model's own eval speakers (stored in the model, so they can't overlap its training speakers; `--group dev` for its dev speakers) and writes `model-eval.csv` next to the model: DER, missed / false alarm / confusion rates and the mean speaker-count error per mode. `--enrolment` adds `model-eval-enrolment.csv` (naming, see below), and the eval group also gets `demo_conversation.wav` + `.csv`, one conversation and its true turns, for trying `live.py --replay`. Nothing is tuned here.
+
+### Compare methods and windows
+
+```bash
+uv run python scripts/compare.py --output-dir data/runs/default
+```
+
+For every method (`--methods`) and window length (`--window-s`), it trains a model as `train.py` does (sharing the background features and the UBM) and tests it on dev and eval as `evaluate.py` does. It writes:
+
+- `dev.csv`, `eval.csv`: one row per method, window length and mode.
+- `model.joblib`: the model with the lowest online dev DER, which `live.py` loads.
+- `model-delayed.joblib`: the one with the lowest delayed dev DER (it may use another method and window), which `live.py --delay` loads.
+- `speakers.csv`, `conversations.csv`, `demo_conversation.wav` + `.csv` as above.
 
 Use `--speakers-per-conversation` and `--n-conversations` to vary the task.
 
 ### Measure what enrolment brings
 
 ```bash
-uv run python scripts/evaluate_enrolment.py --output-dir data/runs/default
+uv run python scripts/compare.py --enrolment --output-dir data/runs/default
 ```
 
-For `ubm` and `plda` at 1.5 and 3 s (`--methods`, `--window-s`), this enrols 4, 8 or all 12 speakers of each group (`--n-enrolled`, drawn from 5 random orders) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. Enrolment does not change the clustering or the DER. The naming threshold is tuned on dev, pooled over all enrolled sets: the one naming the most enrolled speech correctly among those that name at most 5 % of unknown speech wrongly. It is also stored in the run's `model.joblib` and `model-delayed.joblib` for `live.py`. Results go to `enrolment.csv`:
+With `--enrolment`, this enrols 4, 8 or all 12 speakers of each group (`--n-enrolled`, drawn from 5 random orders) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. Enrolment does not change the clustering or the DER. Training tunes the naming threshold on dev, pooled over all enrolled sets: the one naming the most enrolled speech correctly among those that name at most 5 % of unknown speech wrongly. It is stored in every model, so the saved ones name enrolled speakers in `live.py`. Results for both groups go to `enrolment.csv`:
 
 - `identification_accuracy`: the share of enrolled speakers' speech that carries their own name;
 - `false_acceptance`: the share of unknown speakers' speech wrongly given an enrolled name.
@@ -97,7 +104,7 @@ uv run python scripts/enrol.py Alice --record 30                 # 30 s from the
 uv run python scripts/enrol.py Bob --files bob1.wav bob2.wav     # recordings of Bob alone
 ```
 
-The audio is stored in `<run-dir>/enrolled/<name>/`, so enrolling again adds to it. It is embedded with the run's model when `live.py` starts, so enrolments survive a new `evaluate.py`. Read or talk for at least 10–30 s, with the microphone you will use for the session. `live.py` recognises enrolled speakers by name (`--no-enrolled` to ignore them); the naming prompt at the end only asks about the others.
+The audio is stored in `<run-dir>/enrolled/<name>/`, so enrolling again adds to it. It is embedded with the run's model when `live.py` starts, so enrolments survive a new `compare.py` or `train.py`. Read or talk for at least 10–30 s, with the microphone you will use for the session. `live.py` recognises enrolled speakers by name (`--no-enrolled` to ignore them); the naming prompt at the end only asks about the others.
 
 ### Live demo
 
@@ -122,18 +129,27 @@ Use `--device` to pick another input device (see `python -m sounddevice`).
 
 ```python
 from dataclasses import replace
-from speakerid.training import run_diarization
+from speakerid.data import split_speakers
 from speakerid.protocol import ExperimentConfig
+from speakerid.testing import evaluate, load_recordings
+from speakerid.training import load_background, train
 
 base = ExperimentConfig()
-result = run_diarization(replace(base, tuning=replace(base.tuning, methods=("lda",))))
-result.eval
+config = replace(base, embedding=replace(base.embedding, method="ubm", window_s=1.5))
+groups = split_speakers(config.data)
+model = train(
+    config,
+    groups,
+    background=load_background(config, groups),
+    dev=load_recordings(groups.dev, config),
+)
+evaluate(model, load_recordings(groups.eval, config))  # one row per mode
 ```
 
 ## Project layout
 
 - `src/speakerid/`: the pipeline only, i.e. its stages and helpers that compose them. No command-line code.
-- `scripts/`: what runs the system: `evaluate.py`, `evaluate_enrolment.py`, `enrol.py`, `live.py` (each with `--help`). Their output goes to a run folder, `data/runs/<run>/`.
+- `scripts/`: what runs the system: `train.py`, `evaluate.py`, `compare.py`, `enrol.py`, `live.py` (each with `--help`). Their output goes to a run folder, `data/runs/<run>/`.
 - `experiments/`: one script per side experiment, run from the project root (`uv run python experiments/<name>.py`). Its results, and a `README.md` with setup and findings, go to `data/experiments/<name>/`, which is tracked.
 - `notebooks/`: figures for the slides and the guide.
 
@@ -151,7 +167,8 @@ result.eval
 | `enrolment` | Enrolled speakers: held-out utterances, centroids from recordings, the `enrolled/` folder of a run |
 | `conversations` | Synthetic conversations: building, rendering, streamed features, frame ground truth |
 | `evaluation` | DER with the optimal speaker mapping; identification accuracy and false acceptance of enrolled names |
-| `training` | Composes the stages, tunes on dev, scores eval, saves results and the models; the enrolment evaluation |
+| `training` | Trains one model: fits the embedding on background speakers, tunes its clustering and naming thresholds on dev; saves and loads models |
+| `testing` | Tests a trained model on a group's conversations: DER per mode, naming of enrolled speakers |
 | `live` | Microphone / replay input, the live matplotlib window, re-clustering and export |
 
 `docs/guide.tex` is a guide to the code, from the big picture to the details of every stage. It includes the figures in `proposal/figures/`. Build it from the project root with Docker (no local TeX needed):

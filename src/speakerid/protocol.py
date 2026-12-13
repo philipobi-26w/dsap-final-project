@@ -313,7 +313,7 @@ class ClusteringConfig:
     # Merge two online speakers once their centroids reach online_threshold.
     merge_speakers: bool = True
     # Cosine similarity between a speaker's centroid and an enrolment needed
-    # to name the speaker after the enrolled one (tuned by evaluate-enrolment;
+    # to name the speaker after the enrolled one (training.tune_enrolment;
     # None: enrolled speakers are not named).
     enrolled_threshold: float | None = None
     # The delayed mode runs the online clusterer with its own tuned settings
