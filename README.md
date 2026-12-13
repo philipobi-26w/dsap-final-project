@@ -18,7 +18,7 @@ It uses only classical DSP and machine learning. The frame features start from M
 3. **Clustering unknown speakers** (`diarization`):
    - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once a few consecutive steps (2, 4 or 6, tuned) resemble no known one, and merges two speakers whose centroids become similar (also tuned on or off).
    - **Enrolled speakers:** speakers enrolled beforehand (`enrol`, below) are named on the timeline. The clustering itself is unchanged; after every step, each online speaker whose centroid has a cosine similarity of at least the tuned threshold with an enrolment (one to one) takes that name, for all of its steps. Everyone else stays *Speaker k*.
-   - **Delayed:** the online clusterer, but each step is labelled with the newest decision up to 0.5 s later. The timeline trails the audio by a fixed 0.5 s, and changes of speaker show up with less lag. `live --delay` shows it.
+   - **Delayed:** the online clusterer runs as above, but each step is labelled 2 s later (`delay_s`), by the speaker whose centroid by then is most similar to the window centred on the step. The timeline trails the audio by a fixed 2 s; in return, changes of speaker show up without the window's lag and early, shaky decisions are corrected. Delays beyond 2 s did not help further. `live --delay [SECONDS]` shows it.
    - **Spectral:** re-clustering after the session ends with spectral clustering ([spectralcluster](https://github.com/wq2012/SpectralCluster), Wang et al. 2018), which picks the number of speakers from the eigengap of the affinity matrix. Each label comes from the window centred on its step, i.e. with look-ahead.
 4. **Evaluation on synthetic conversations.** Utterances of unseen speakers are concatenated into turns with pauses. The diarization error rate (DER) is computed on 10 ms frames, without a collar: missed speech + false alarm + speaker confusion, divided by speech time. Clusters are mapped to true speakers one to one. Thresholds and window lengths are tuned on **dev** speakers' conversations, and the results are reported on **eval** speakers' conversations.
 
@@ -87,7 +87,7 @@ For `ubm` and `plda` at 1.5 s (`--methods`, `--window-s`), this enrols 4, 8 or a
 - `identification_accuracy`: the share of enrolled speakers' speech that carries their own name;
 - `false_acceptance`: the share of unknown speakers' speech wrongly given an enrolled name.
 
-Result (eval, 4 enrolled): in the delayed mode 87 % (`ubm`) or 66 % (`plda`) of enrolled speech gets the right name, while 7 % or 4 % of unknown speech gets a wrong one. With 8 enrolled the wrong names rise to 20 % / 11 %: the threshold tuned on 12 dev speakers does not always transfer. Online, names come later (about 50 % / 40 % right). See the guide's enrolment section.
+Result (eval, 4 enrolled): in the delayed mode 89 % (`ubm`) or 70 % (`plda`) of enrolled speech gets the right name, while 6 % or 4 % of unknown speech gets a wrong one. With 8 enrolled the wrong names rise to 18 % / 12 %: the threshold tuned on 12 dev speakers does not always transfer. Online, names come later (about 50 % / 40 % right). See the guide's enrolment section.
 
 ### Enrol yourself
 
@@ -107,7 +107,7 @@ uv run python -m speakerid live --replay data/runs/default/demo_conversation.wav
 
 The window shows a timeline per speaker, who is speaking now, and talk time, share and turn counts.
 
-With `--delay`, labels appear 0.5 s late but switch sooner after a change of speaker (the delayed mode, with its own tuned settings).
+With `--delay`, labels appear 2 s late (or `--delay 5` for 5 s) but are assigned with the speakers as known by then, so they switch at the right moment after a change of speaker (the delayed mode, with its own tuned settings).
 
 When you close the window:
 
