@@ -1,5 +1,6 @@
 # data and caches
-data/
+data/*
+!data/experiments/
 .venv/
 __pycache__/
 .ruff_cache/
