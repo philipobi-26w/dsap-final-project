@@ -3563,6 +3563,18 @@ and update this guide and the README.
   \item Only simulated conversations have been evaluated. Real recordings
         of group conversations, labelled by hand, are needed to measure the
         effect of a real room and microphone.
+  \item On simulated bad audio (\code{experiments/audio\_quality.py},
+        results in \code{data/experiments/audio-quality/}) the VAD fails
+        before the embedding does. With ESC-50 noise~\cite{piczak2015esc}
+        at \SI{15}{dB}, a room of RT60 \SI{0.7}{s} or a simulated laptop
+        microphone, 16--45\,\% of the speech is missed and the eval DER of
+        the delayed model rises from 0.107 to 0.43--0.66. A noise floor
+        replaces the digital silence the margin was tuned on, and a
+        high-pass plus hiss pushes the zero-crossing rate of most voiced
+        frames over 0.2. A voicing rule without the ZCR threshold (e.g.\
+        pYIN's voicing probability) and a speech decision that copes with a
+        noise floor are the next step; both can be retested on the cached
+        features.
   \item Online confusion is high right after speaker changes, because the
         window lags behind. Shorter windows react faster but embed worse.
   \item Only 3 speakers per conversation have been tested; the
@@ -3640,6 +3652,27 @@ has the code, \code{experiments/} the scripts that are kept.
         to 0.084), but hardly on eval (0.081 to 0.076). The extra files add
         sentences, not sessions or speakers, and the between-speaker side
         stays capped at 84 background speakers, so 100 files stay the default.
+  \item[Other numbers of MFCCs and deltas.] 13, 20, 30 or 40 MFCCs (from
+        40 mel bands) with no deltas, $\Delta$, or $\Delta$ and
+        $\Delta\Delta$, sliced from one extraction
+        (\code{experiments/feature\_count.py}). 13 and 20 MFCCs are equally
+        good; 30 or 40 roughly double the \code{ubm} and \code{plda} window
+        EERs (\code{plda} \SI{1.5}{s} 0.081 to 0.17--0.21, delayed eval DER
+        0.107 to 0.18--0.24), because the top cepstra of 40 bands describe
+        frame-to-frame ripple and fill the UBM supervector with noise.
+        Deltas lower the \code{plda} EER by about 0.01 per block and do
+        nothing for the other methods. The default (20, $\Delta$,
+        $\Delta\Delta$) stays; 13 with both deltas is as good and smaller.
+  \item[Pretraining on degraded copies (not adopted yet).] One degraded
+        copy of every background file (simulated room, ESC-50 noise, babble
+        or coloured noise, laptop microphone) next to the clean one, as in
+        Kaldi's x-vector recipe. On degraded test conversations the delayed
+        \code{plda} \SI{3}{s} model's confusion falls by 0.04--0.05 in all
+        five conditions, at no cost on clean audio (DER 0.116 both); at
+        \SI{1.5}{s}, for \code{ubm} and for spectral clustering it does not
+        help, and clean \code{plda} \SI{1.5}{s} gets worse (EER 0.174 to
+        0.216). Since missed speech dominates on bad audio, the VAD comes
+        first; the real recordings decide about augmentation.
   \item[Rolling re-clustering for the delayed mode.] Re-running spectral
         clustering on all steps so far every second and showing the steps
         that are \code{delay\_s} old, with the new clusters mapped onto the
