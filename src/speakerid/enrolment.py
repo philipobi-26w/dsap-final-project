@@ -1,6 +1,6 @@
-"""Enrolment: known voices, summed into centroids that seed the online
-clusterer, so it names those speakers from their first step. Unknown voices
-still open new speakers (open set).
+"""Enrolment: known voices, summed into centroids that name the online
+speakers resembling them (``diarization.enrolled_names``). The clustering is
+unchanged, so unknown voices still open new speakers (open set).
 
 Enrolment recordings go through the same streaming path and window as the live
 steps, so a centroid averages exactly the kind of embedding it is compared with.

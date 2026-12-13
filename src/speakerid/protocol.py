@@ -20,7 +20,8 @@ Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
     streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
                                 (one embedding per step over a sliding window)
     diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
-                                (NamingClusterer: enrolled ones named, first)
+    diarization.enrolled_names  online centroids, enrolments -> names
+                                (on top of the clustering, which it leaves alone)
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
 
 Evaluation (``experiment.run_diarization``)
