@@ -1,6 +1,6 @@
 # More background files per speaker
 
-**Date:** 2026-12-13 · **Code:** commit `df1a753` (run on the MacBook Pro) · **Files:** `background_size.py` (script), `background_size.csv` (results)
+**Date:** 2026-12-13 · **Code:** commit `df1a753` (run on the MacBook Pro) · **Script:** `experiments/background_size.py` (run from the project root) · **Results:** `background_size.csv`
 
 ## Question
 

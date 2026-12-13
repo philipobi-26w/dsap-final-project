@@ -17,8 +17,8 @@ It uses only classical DSP and machine learning. The frame features start from M
    - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
 3. **Clustering unknown speakers** (`diarization`):
    - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once a few consecutive steps (2, 4 or 6, tuned) resemble no known one, and merges two speakers whose centroids become similar (also tuned on or off).
-   - **Enrolled speakers:** speakers enrolled beforehand (`enrol`, below) are named on the timeline. The clustering itself is unchanged; after every step, each online speaker whose centroid has a cosine similarity of at least the tuned threshold with an enrolment (one to one) takes that name, for all of its steps. Everyone else stays *Speaker k*.
-   - **Delayed:** the online clusterer runs as above, but each step is labelled 2 s later (`delay_s`), by the speaker whose centroid by then is most similar to the window centred on the step. The timeline trails the audio by a fixed 2 s; in return, changes of speaker show up without the window's lag and early, shaky decisions are corrected. Delays beyond 2 s did not help further. `live --delay [SECONDS]` shows it.
+   - **Enrolled speakers:** speakers enrolled beforehand (`enrol.py`, below) are named on the timeline. The clustering itself is unchanged; after every step, each online speaker whose centroid has a cosine similarity of at least the tuned threshold with an enrolment (one to one) takes that name, for all of its steps. Everyone else stays *Speaker k*.
+   - **Delayed:** the online clusterer runs as above, but each step is labelled 2 s later (`delay_s`), by the speaker whose centroid by then is most similar to the window centred on the step. The timeline trails the audio by a fixed 2 s; in return, changes of speaker show up without the window's lag and early, shaky decisions are corrected. Delays beyond 2 s did not help further. `live.py --delay [SECONDS]` shows it.
    - **Spectral:** re-clustering after the session ends with spectral clustering ([spectralcluster](https://github.com/wq2012/SpectralCluster), Wang et al. 2018), which picks the number of speakers from the eigengap of the affinity matrix. Each label comes from the window centred on its step, i.e. with look-ahead.
 4. **Evaluation on synthetic conversations.** Utterances of unseen speakers are concatenated into turns with pauses. The diarization error rate (DER) is computed on 10 ms frames, without a collar: missed speech + false alarm + speaker confusion, divided by speech time. Clusters are mapped to true speakers one to one. Thresholds and window lengths are tuned on **dev** speakers' conversations, and the results are reported on **eval** speakers' conversations.
 
@@ -35,7 +35,7 @@ uv sync
 Pass `--download` once to fetch the corpus:
 
 ```bash
-uv run python -m speakerid evaluate --download
+uv run python scripts/evaluate.py --download
 ```
 
 This downloads `VCTK-Corpus-0.92.zip` (11.7 GB) from [Edinburgh DataShare](https://datashare.ed.ac.uk/items/30e7453c-9ea8-48b4-8e18-f96d0dc62928) with [pooch](https://www.fatiando.org/pooch/) and checks its MD5. Only the chosen microphone is unpacked into `data/VCTK-Corpus-0.92/`, and the zip is deleted afterwards. If the corpus is already there, the flag does nothing.
@@ -54,7 +54,7 @@ unzip VCTK-Corpus-0.92.zip -x '*_mic1.flac' -d data/VCTK-Corpus-0.92
 ### Evaluate and fit the model
 
 ```bash
-uv run python -m speakerid evaluate --output-dir data/runs/default
+uv run python scripts/evaluate.py --output-dir data/runs/default
 ```
 
 The run does the following:
@@ -70,20 +70,20 @@ The run does the following:
 It writes these files:
 
 - `dev.csv`, `eval.csv`: DER, missed / false alarm / confusion rates and the mean speaker-count error, per method, window length and mode.
-- `model.joblib`: the setting with the lowest online dev DER, which `live` loads.
-- `model-delayed.joblib`: the setting with the lowest delayed dev DER (it may use another method and window), which `live --delay` loads.
+- `model.joblib`: the setting with the lowest online dev DER, which `live.py` loads.
+- `model-delayed.joblib`: the setting with the lowest delayed dev DER (it may use another method and window), which `live.py --delay` loads.
 - `conversations.csv`: the layout of every conversation.
-- `demo_conversation.wav` + `.csv`: one eval conversation and its true turns, for trying `live --replay`.
+- `demo_conversation.wav` + `.csv`: one eval conversation and its true turns, for trying `live.py --replay`.
 
 Use `--speakers-per-conversation` and `--n-conversations` to vary the task.
 
 ### Measure what enrolment brings
 
 ```bash
-uv run python -m speakerid evaluate-enrolment --output-dir data/runs/default
+uv run python scripts/evaluate_enrolment.py --output-dir data/runs/default
 ```
 
-For `ubm` and `plda` at 1.5 and 3 s (`--methods`, `--window-s`), this enrols 4, 8 or all 12 speakers of each group (`--n-enrolled`, drawn from 5 random orders) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. Enrolment does not change the clustering or the DER. The naming threshold is tuned on dev, pooled over all enrolled sets: the one naming the most enrolled speech correctly among those that name at most 5 % of unknown speech wrongly. It is also stored in the run's `model.joblib` and `model-delayed.joblib` for `live`. Results go to `enrolment.csv`:
+For `ubm` and `plda` at 1.5 and 3 s (`--methods`, `--window-s`), this enrols 4, 8 or all 12 speakers of each group (`--n-enrolled`, drawn from 5 random orders) from 10 of their utterances that no conversation uses (`--enrolment-utterances`). Conversations then mix enrolled and unknown voices. Enrolment does not change the clustering or the DER. The naming threshold is tuned on dev, pooled over all enrolled sets: the one naming the most enrolled speech correctly among those that name at most 5 % of unknown speech wrongly. It is also stored in the run's `model.joblib` and `model-delayed.joblib` for `live.py`. Results go to `enrolment.csv`:
 
 - `identification_accuracy`: the share of enrolled speakers' speech that carries their own name;
 - `false_acceptance`: the share of unknown speakers' speech wrongly given an enrolled name.
@@ -93,17 +93,17 @@ Result (eval, 4 enrolled): with the delayed model (`plda`, 3 s) 94 % of enrolled
 ### Enrol yourself
 
 ```bash
-uv run python -m speakerid enrol Alice --record 30                 # 30 s from the microphone
-uv run python -m speakerid enrol Bob --files bob1.wav bob2.wav     # recordings of Bob alone
+uv run python scripts/enrol.py Alice --record 30                 # 30 s from the microphone
+uv run python scripts/enrol.py Bob --files bob1.wav bob2.wav     # recordings of Bob alone
 ```
 
-The audio is stored in `<run-dir>/enrolled/<name>/`, so enrolling again adds to it. It is embedded with the run's model when `live` starts, so enrolments survive a new `evaluate`. Read or talk for at least 10–30 s, with the microphone you will use for the session. `live` recognises enrolled speakers by name (`--no-enrolled` to ignore them); the naming prompt at the end only asks about the others.
+The audio is stored in `<run-dir>/enrolled/<name>/`, so enrolling again adds to it. It is embedded with the run's model when `live.py` starts, so enrolments survive a new `evaluate.py`. Read or talk for at least 10–30 s, with the microphone you will use for the session. `live.py` recognises enrolled speakers by name (`--no-enrolled` to ignore them); the naming prompt at the end only asks about the others.
 
 ### Live demo
 
 ```bash
-uv run python -m speakerid live --run-dir data/runs/default            # microphone
-uv run python -m speakerid live --replay data/runs/default/demo_conversation.wav
+uv run python scripts/live.py --run-dir data/runs/default            # microphone
+uv run python scripts/live.py --replay data/runs/default/demo_conversation.wav
 ```
 
 The window shows a timeline per speaker, who is speaking now, and talk time, share and turn counts.
@@ -122,13 +122,20 @@ Use `--device` to pick another input device (see `python -m sounddevice`).
 
 ```python
 from dataclasses import replace
-from speakerid.experiment import run_diarization
+from speakerid.training import run_diarization
 from speakerid.protocol import ExperimentConfig
 
 base = ExperimentConfig()
 result = run_diarization(replace(base, tuning=replace(base.tuning, methods=("lda",))))
 result.eval
 ```
+
+## Project layout
+
+- `src/speakerid/`: the pipeline only, i.e. its stages and helpers that compose them. No command-line code.
+- `scripts/`: what runs the system: `evaluate.py`, `evaluate_enrolment.py`, `enrol.py`, `live.py` (each with `--help`). Their output goes to a run folder, `data/runs/<run>/`.
+- `experiments/`: one script per side experiment, run from the project root (`uv run python experiments/<name>.py`). Its results, and a `README.md` with setup and findings, go to `data/experiments/<name>/`, which is tracked.
+- `notebooks/`: figures for the slides and the guide.
 
 ## Package layout (`src/speakerid/`)
 
@@ -144,8 +151,8 @@ result.eval
 | `enrolment` | Enrolled speakers: held-out utterances, centroids from recordings, the `enrolled/` folder of a run |
 | `conversations` | Synthetic conversations: building, rendering, streamed features, frame ground truth |
 | `evaluation` | DER with the optimal speaker mapping; identification accuracy and false acceptance of enrolled names |
-| `experiment` | Composes the stages, tunes on dev, scores eval, saves results and the model; the enrolment experiment |
-| `live` | Microphone / replay input, the live matplotlib window, naming and export |
+| `training` | Composes the stages, tunes on dev, scores eval, saves results and the models; the enrolment evaluation |
+| `live` | Microphone / replay input, the live matplotlib window, re-clustering and export |
 
 `docs/guide.tex` is a guide to the code, from the big picture to the details of every stage. It includes the figures in `proposal/figures/`. Build it from the project root with Docker (no local TeX needed):
 

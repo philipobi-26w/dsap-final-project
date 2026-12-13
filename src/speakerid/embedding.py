@@ -161,7 +161,7 @@ class EmbeddingModel:
         self.scaler = _fit_scaler(background)
         windows, speakers = [], []
         for file in background:
-            for window in _file_windows(
+            for window in file_windows(
                 file,
                 _file_rows(file, self.scaler),
                 window_frames=round(self.config.window_s / hop_s),
@@ -210,7 +210,7 @@ class EmbeddingModel:
         return window_stats(window)
 
 
-def _file_windows(
+def file_windows(
     file: VoicedFrames, rows: NDArray[np.float64], *, window_frames: int
 ) -> list[NDArray[np.float64]]:
     """Windows of ``window_frames`` frames of time, half overlapping, holding the

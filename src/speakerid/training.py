@@ -370,7 +370,7 @@ def load_model(run_dir: Path, *, delayed: bool = False) -> DiarizerModel:
     delayed mode."""
     path = run_dir / (DELAYED_MODEL_FILE if delayed else MODEL_FILE)
     if not path.is_file():
-        msg = f"{path} not found; run `python -m speakerid evaluate` first"
+        msg = f"{path} not found; run `scripts/evaluate.py` first"
         raise FileNotFoundError(msg)
     return joblib.load(path)
 

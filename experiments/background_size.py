@@ -6,18 +6,27 @@ reports the EER of single-speaker windows of the dev and eval speakers
 (pairs from the same file are left out).
 """
 
-import sys
 import time
+from collections.abc import Sequence
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_curve
 
 from speakerid.data import list_utterances, split_speakers
-from speakerid.embedding import _file_windows, fit_embedder, fit_ubm, voiced_frames
+from speakerid.embedding import (
+    EmbeddingModel,
+    file_windows,
+    fit_embedder,
+    fit_ubm,
+    voiced_frames,
+)
 from speakerid.features import extract_files
-from speakerid.protocol import ExperimentConfig
+from speakerid.protocol import ExperimentConfig, SpeakerGroups, Utterance, VoicedFrames
+
+RESULTS_DIR = Path("data/experiments/background-size")
 
 TEST_FILES = 20
 SIZES = (50, 100, 200, None)
@@ -25,7 +34,9 @@ METHODS = ("lda", "ubm", "plda")
 WINDOWS_S = (1.5, 3.0)
 
 
-def voiced(utterances, config):
+def voiced(
+    utterances: tuple[Utterance, ...], config: ExperimentConfig
+) -> list[VoicedFrames]:
     frames = extract_files(utterances, config.features, cache_dir=config.cache_dir)
     return [
         voiced_frames(f, u.speaker, config.vad)
@@ -33,24 +44,32 @@ def voiced(utterances, config):
     ]
 
 
-def nested_background(config, groups):
+def nested_background(
+    config: ExperimentConfig, groups: SpeakerGroups
+) -> dict[str, list[Utterance]]:
     base = list_utterances(groups.background, config.data, files_per_speaker=100)
     every = list_utterances(groups.background, config.data)
     rng = np.random.default_rng(1)
     chosen = {s: [u for u in base if u.speaker == s] for s in groups.background}
     taken = {u.path for u in base}
-    rest = {s: [u for u in every if u.speaker == s and u.path not in taken] for s in chosen}
+    rest = {
+        s: [u for u in every if u.speaker == s and u.path not in taken] for s in chosen
+    }
     for s in rest:
         rng.shuffle(rest[s])
     ordered = {s: chosen[s] + rest[s] for s in chosen}  # first 100 = default set
     return ordered
 
 
-def eer(embedder, test, window_frames):
+def eer(
+    embedder: EmbeddingModel, test: Sequence[VoicedFrames], window_frames: int
+) -> tuple[float, int]:
     vectors, speakers, files = [], [], []
     for i, file in enumerate(test):
-        rows = embedder.normalise(file.features) if len(file.features) else file.features
-        for window in _file_windows(file, rows, window_frames=window_frames):
+        rows = (
+            embedder.normalise(file.features) if len(file.features) else file.features
+        )
+        for window in file_windows(file, rows, window_frames=window_frames):
             vectors.append(embedder.embed(window))
             speakers.append(file.speaker)
             files.append(i)
@@ -66,7 +85,8 @@ def eer(embedder, test, window_frames):
     return float((fpr[i] + fnr[i]) / 2), len(vectors)
 
 
-def main():
+def main() -> None:
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     config = ExperimentConfig()
     groups = split_speakers(config.data)
     ordered = nested_background(config, groups)
@@ -90,7 +110,9 @@ def main():
     rows = []
     for size in SIZES:
         background = [
-            by_path[u.path] for s in ordered for u in (ordered[s] if size is None else ordered[s][:size])
+            by_path[u.path]
+            for s in ordered
+            for u in (ordered[s] if size is None else ordered[s][:size])
         ]
         for window_s in WINDOWS_S:
             for method in METHODS:
@@ -110,9 +132,11 @@ def main():
                 row["fit_s"] = round(time.time() - t)
                 rows.append(row)
                 print(row, flush=True)
-                pd.DataFrame(rows).to_csv("data/experiments/background-size/background_size.csv", index=False)
+                pd.DataFrame(rows).to_csv(
+                    RESULTS_DIR / "background_size.csv", index=False
+                )
     print(pd.DataFrame(rows).to_string(), flush=True)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

@@ -51,4 +51,4 @@ select = ["E", "F", "I", "UP", "B", "SIM", "ANN", "FBT"]
 "*.ipynb" = ["E402", "B018", "ANN"]
 
 [tool.ty.src]
-include = ["src"]
+include = ["src", "scripts", "experiments"]

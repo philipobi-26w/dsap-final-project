@@ -1,13 +1,12 @@
 """Live demo: who speaks when, from the microphone or a WAV file replayed in
-real time. Close the window to stop; then name the speakers and export."""
+real time, shown in a window until it is closed; then re-labelling and
+export of the session."""
 
 import queue
-import sys
 import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -124,19 +123,6 @@ def _process(
             diarizer.push(block)
 
 
-def _ask_names(diarizer: Diarizer) -> dict[int, str]:
-    """Names for the speakers that were not enrolled."""
-    names = diarizer.names
-    if not sys.stdin.isatty():
-        return names
-    named = diarizer.named()
-    for label, default in names.items():
-        if label not in named:
-            answer = input(f"Name for {default} (Enter keeps it): ").strip()
-            names[label] = answer or default
-    return names
-
-
 def export(diarizer: Diarizer, names: dict[int, str], output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     spans = diarizer.spans(names)
@@ -154,12 +140,11 @@ def run_live(
     model: DiarizerModel,
     *,
     replay: Path | None,
-    output_dir: Path,
-    recluster: bool,
     delay_s: float | None = None,
     enrolled: Sequence[EnrolledSpeaker] = (),
     device: int | str | None = None,
-) -> None:
+) -> Diarizer:
+    """Runs the session until the window is closed; returns its diarizer."""
     diarizer = Diarizer(model, delay_s=delay_s, enrolled=enrolled)
     blocks: queue.Queue[NDArray[np.float32] | None] = queue.Queue()
     lock = threading.Lock()
@@ -206,17 +191,16 @@ def run_live(
         blocks.put(None)
     worker.join()
     diarizer.finish()
-    if recluster:
-        diarizer.labels = cluster_spectral(
-            diarizer.steps,
-            model.clustering,
-            similarity=model.embedder.similarity,
-            centre_shift=centre_shift(model.embedder.config),
-        )
-        # The new labels no longer match the online speakers that were named.
-        diarizer.enrolled = ()
-    names = _ask_names(diarizer)
-    session_dir = output_dir / datetime.now().strftime("%Y%m%d-%H%M%S")
-    export(diarizer, names, session_dir)
-    print(f"Session written to {session_dir}")
-    print(speaker_stats(diarizer.spans(names)).to_string())
+    return diarizer
+
+
+def recluster(diarizer: Diarizer, model: DiarizerModel) -> None:
+    """Re-labels the whole session with spectral clustering."""
+    diarizer.labels = cluster_spectral(
+        diarizer.steps,
+        model.clustering,
+        similarity=model.embedder.similarity,
+        centre_shift=centre_shift(model.embedder.config),
+    )
+    # The new labels no longer match the online speakers that were named.
+    diarizer.enrolled = ()
