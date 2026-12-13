@@ -156,10 +156,10 @@ class FeatureConfig:
     sample_rate: int = 16_000
     frame_length_s: float = 0.030
     hop_s: float = 0.010
-    # 20 MFCCs from 40 mel bands, the usual speaker-recognition setup, instead
-    # of MathWorks' 13 (an ASR setup): the higher coefficients describe the
-    # vocal tract's fine spectral detail.
-    n_mfcc: int = 20
+    # 13 MFCCs from 40 mel bands, as MathWorks uses: 20 were no better, and
+    # 30 or 40 clearly worse for the UBM embeddings (data/experiments/
+    # feature-count); fewer dimensions keep the supervector small.
+    n_mfcc: int = 13
     n_mels: int = 40
     # 0: MFCCs only, 1: + delta, 2: + delta and delta-delta.
     delta_order: int = 2
