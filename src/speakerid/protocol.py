@@ -3,7 +3,7 @@
 Every stage imports its inputs and outputs from here, so this file is the
 whole interface of the pipeline. The data flow, as ``stage: input -> output``:
 
-Pretraining (``experiment.load_background`` and ``run_diarization``)
+Pretraining (``training.load_background`` and ``run_diarization``)
     data.split_speakers         DataConfig -> SpeakerGroups
                                 (background: VCTK)
     data.list_utterances        background speakers -> Utterances
@@ -24,21 +24,25 @@ Streaming (``streaming.Diarizer``; the live demo and the evaluation share it)
                                 (on top of the clustering, which it leaves alone)
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
 
-Evaluation (``experiment.run_diarization``)
+Evaluation (``training.run_diarization``)
     conversations.build_conversations
                                 dev/eval Utterances, ConversationConfig
                                 -> Conversations
     conversations.stream_conversations
                                 Conversations, FeatureConfig -> FrameFeatures
-    streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
     conversations.frame_truth   Conversation -> true speaker per frame
+                                => Recordings (training.load_recordings)
+    streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
+                                (training.embed_recordings)
     diarization.cluster_online | cluster_delayed | cluster_spectral
                                 Steps, ClusteringConfig, Similarity -> labels
+                                (training.tune_modes picks the settings on dev)
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
+                                (training.score_mode)
                                 => DiarizationResult
 
-Enrolment (``enrolment``; ``experiment.run_enrolment`` measures it)
+Enrolment (``enrolment``; ``training.run_enrolment`` measures it)
     enrolment.held_out_utterances
                                 Utterances, Conversations -> unused Utterances
     enrolment.enrol_steps       name, Steps -> EnrolledSpeaker
@@ -283,7 +287,7 @@ class EnrolledSpeaker:
 
 @dataclass(frozen=True)
 class DiarizerModel:
-    """Everything the live demo needs; ``experiment`` fits and saves it."""
+    """Everything the live demo needs; ``training`` fits and saves it."""
 
     features: FeatureConfig
     vad: VadConfig
@@ -319,6 +323,16 @@ class Conversation:
     conversation_id: str
     segments: tuple[Segment, ...]
     duration_s: float
+
+
+@dataclass(frozen=True)
+class Recordings:
+    """Conversations of one speaker group, streamed to features, with the true
+    speaker of every frame ("" in pauses)."""
+
+    conversations: tuple[Conversation, ...]
+    frames: tuple[FrameFeatures, ...]
+    truth: tuple[NDArray[np.str_], ...]
 
 
 # --- evaluation: diarization error rate ---------------------------------------

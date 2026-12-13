@@ -1,5 +1,6 @@
-"""Diarization error rate (DER) on the 10 ms frame grid, without a collar, and
-how well enrolled speakers are named."""
+"""Diarization error rate (DER) on the 10 ms frame grid, without a collar, how
+well enrolled speakers are named, and the equal error rate (EER) of
+same-speaker decisions on single windows."""
 
 from collections.abc import Sequence
 from functools import reduce
@@ -7,8 +8,16 @@ from functools import reduce
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
+from sklearn.metrics import roc_curve
 
-from speakerid.protocol import DiarizationScores, EnrolmentScores, Step
+from speakerid.embedding import file_windows
+from speakerid.protocol import (
+    DiarizationScores,
+    Embedder,
+    EnrolmentScores,
+    Step,
+    VoicedFrames,
+)
 
 
 def frame_labels(
@@ -88,3 +97,36 @@ def total_enrolment(scores: Sequence[EnrolmentScores]) -> EnrolmentScores:
         unknown_speech=sum(s.unknown_speech for s in scores),
         unknown_as_enrolled=sum(s.unknown_as_enrolled for s in scores),
     )
+
+
+def equal_error_rate(scores: NDArray[np.float64], same: NDArray[np.bool_]) -> float:
+    """Where false acceptance and false rejection of same-speaker pairs meet."""
+    fpr, tpr, _ = roc_curve(same, scores)
+    fnr = 1 - tpr
+    i = np.argmin(np.abs(fnr - fpr))
+    return float((fpr[i] + fnr[i]) / 2)
+
+
+def window_eer(
+    embedder: Embedder, files: Sequence[VoicedFrames], *, window_frames: int
+) -> tuple[float, int]:
+    """EER of all pairs of single-speaker windows cut from the files
+    (``file_windows``) except pairs from the same file, and the number of
+    windows."""
+    vectors, speakers, sources = [], [], []
+    for i, file in enumerate(files):
+        if len(file.features) == 0:
+            continue
+        rows = embedder.normalise(file.features)
+        for window in file_windows(file, rows, window_frames=window_frames):
+            vectors.append(embedder.embed(window))
+            speakers.append(file.speaker)
+            sources.append(i)
+    embeddings = np.array(vectors)
+    speaker, source = np.array(speakers), np.array(sources)
+    scores = embedder.similarity(embeddings, embeddings)
+    keep = np.triu(np.ones_like(scores, dtype=bool), k=1) & (
+        source[:, None] != source[None, :]
+    )
+    same = (speaker[:, None] == speaker[None, :])[keep]
+    return equal_error_rate(scores[keep], same), len(embeddings)

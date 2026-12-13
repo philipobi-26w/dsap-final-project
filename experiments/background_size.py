@@ -7,22 +7,15 @@ reports the EER of single-speaker windows of the dev and eval speakers
 """
 
 import time
-from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_curve
 
 from speakerid.data import list_utterances, split_speakers
-from speakerid.embedding import (
-    EmbeddingModel,
-    file_windows,
-    fit_embedder,
-    fit_ubm,
-    voiced_frames,
-)
+from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
+from speakerid.evaluation import window_eer
 from speakerid.features import extract_files
 from speakerid.protocol import ExperimentConfig, SpeakerGroups, Utterance, VoicedFrames
 
@@ -59,30 +52,6 @@ def nested_background(
         rng.shuffle(rest[s])
     ordered = {s: chosen[s] + rest[s] for s in chosen}  # first 100 = default set
     return ordered
-
-
-def eer(
-    embedder: EmbeddingModel, test: Sequence[VoicedFrames], window_frames: int
-) -> tuple[float, int]:
-    vectors, speakers, files = [], [], []
-    for i, file in enumerate(test):
-        rows = (
-            embedder.normalise(file.features) if len(file.features) else file.features
-        )
-        for window in file_windows(file, rows, window_frames=window_frames):
-            vectors.append(embedder.embed(window))
-            speakers.append(file.speaker)
-            files.append(i)
-    vectors = np.array(vectors)
-    speakers, files = np.array(speakers), np.array(files)
-    scores = embedder.similarity(vectors, vectors)
-    upper = np.triu(np.ones_like(scores, dtype=bool), k=1)
-    keep = upper & (files[:, None] != files[None, :])
-    same = (speakers[:, None] == speakers[None, :])[keep]
-    fpr, tpr, _ = roc_curve(same, scores[keep])
-    fnr = 1 - tpr
-    i = np.argmin(np.abs(fnr - fpr))
-    return float((fpr[i] + fnr[i]) / 2), len(vectors)
 
 
 def main() -> None:
@@ -126,8 +95,8 @@ def main() -> None:
                     "method": method,
                 }
                 for name, test in tests.items():
-                    row[f"eer_{name}"], row[f"n_{name}"] = eer(
-                        embedder, test, round(window_s / hop_s)
+                    row[f"eer_{name}"], row[f"n_{name}"] = window_eer(
+                        embedder, test, window_frames=round(window_s / hop_s)
                     )
                 row["fit_s"] = round(time.time() - t)
                 rows.append(row)

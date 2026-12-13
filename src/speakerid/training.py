@@ -3,7 +3,7 @@ conversations, report the DER on eval conversations, and save the best setting
 for the live demo."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
@@ -11,7 +11,6 @@ import joblib
 import numpy as np
 import pandas as pd
 import soundfile as sf
-from numpy.typing import NDArray
 from sklearn.mixture import GaussianMixture
 
 from speakerid.conversations import (
@@ -47,7 +46,6 @@ from speakerid.features import extract_files
 from speakerid.protocol import (
     MODES,
     ClusteringConfig,
-    Conversation,
     DiarizationResult,
     DiarizationScores,
     DiarizerModel,
@@ -57,8 +55,8 @@ from speakerid.protocol import (
     EnrolmentConfig,
     EnrolmentScores,
     ExperimentConfig,
-    FrameFeatures,
     Mode,
+    Recordings,
     SpeakerGroups,
     Step,
     TuningConfig,
@@ -69,13 +67,6 @@ from speakerid.streaming import embed_steps
 MODEL_FILE = "model.joblib"
 DELAYED_MODEL_FILE = "model-delayed.joblib"
 ENROLMENT_FILE = "enrolment.csv"
-
-
-@dataclass(frozen=True)
-class _Recordings:
-    conversations: tuple[Conversation, ...]
-    frames: tuple[FrameFeatures, ...]
-    truth: tuple[NDArray[np.str_], ...]
 
 
 def load_background(
@@ -93,7 +84,8 @@ def load_background(
     )
 
 
-def _recordings(speakers: tuple[str, ...], config: ExperimentConfig) -> _Recordings:
+def load_recordings(speakers: tuple[str, ...], config: ExperimentConfig) -> Recordings:
+    """The group's synthetic conversations, streamed to features."""
     conversations = build_conversations(
         list_utterances(speakers, config.data), config.conversations
     )
@@ -104,12 +96,13 @@ def _recordings(speakers: tuple[str, ...], config: ExperimentConfig) -> _Recordi
         frame_truth(c, f.n_frames, config.features.hop_s)
         for c, f in zip(conversations, frames, strict=True)
     )
-    return _Recordings(conversations, frames, truth)
+    return Recordings(conversations, frames, truth)
 
 
-def _steps(
-    recordings: _Recordings, embedder: Embedder, config: ExperimentConfig
+def embed_recordings(
+    recordings: Recordings, embedder: Embedder, config: ExperimentConfig
 ) -> list[list[Step]]:
+    """The steps of every recording, as the live stream produces them."""
     tasks = (
         joblib.delayed(embed_steps)(
             frames, embedder, features=config.features, vad=config.vad
@@ -198,7 +191,7 @@ def _setting(mode: Mode, clustering: ClusteringConfig) -> dict[str, float | None
 
 def _score(
     steps: list[list[Step]],
-    recordings: _Recordings,
+    recordings: Recordings,
     cluster: _Clusterer,
     clustering: ClusteringConfig,
     hop_s: float,
@@ -214,7 +207,7 @@ def _score(
 def _tune(
     candidates: Sequence[ClusteringConfig],
     steps: list[list[Step]],
-    recordings: _Recordings,
+    recordings: Recordings,
     cluster: _Clusterer,
     hop_s: float,
 ) -> ClusteringConfig:
@@ -240,6 +233,46 @@ def _row(scores: list[DiarizationScores]) -> dict[str, float]:
     }
 
 
+def tune_clustering(
+    embedder: Embedder,
+    steps: list[list[Step]],
+    recordings: Recordings,
+    config: ExperimentConfig,
+    *,
+    modes: Sequence[Mode] = MODES,
+) -> ClusteringConfig:
+    """``config.clustering`` with the settings of each mode tuned on these
+    (dev) recordings; every mode has its own fields."""
+    clustering = config.clustering
+    cache: _OnlineCache = {}
+    for mode in modes:
+        clustering = _tune(
+            _candidates(mode, embedder.config.method, clustering, config.tuning),
+            steps,
+            recordings,
+            _clusterer(mode, embedder, cache),
+            config.features.hop_s,
+        )
+    return clustering
+
+
+def score_mode(
+    mode: Mode,
+    embedder: Embedder,
+    steps: list[list[Step]],
+    recordings: Recordings,
+    clustering: ClusteringConfig,
+    *,
+    hop_s: float,
+) -> dict[str, float | None]:
+    """The mode's tuned settings, and its DER (with its parts) and speaker-count
+    error pooled over the recordings."""
+    cluster = _clusterer(mode, embedder, {})
+    return _setting(mode, clustering) | _row(
+        _score(steps, recordings, cluster, clustering, hop_s)
+    )
+
+
 def _split(config: ExperimentConfig) -> SpeakerGroups:
     groups = split_speakers(config.data)
     print(
@@ -262,8 +295,8 @@ def _fit_ubm_if_needed(
 def run_diarization(config: ExperimentConfig) -> DiarizationResult:
     groups = _split(config)
     background = load_background(config, groups)
-    dev = _recordings(groups.dev, config)
-    eval_ = _recordings(groups.eval, config)
+    dev = load_recordings(groups.dev, config)
+    eval_ = load_recordings(groups.eval, config)
     hop_s = config.features.hop_s
 
     ubm = _fit_ubm_if_needed(background, config)
@@ -275,30 +308,22 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
         for window_s in config.tuning.window_s:
             embedding = replace(config.embedding, method=method, window_s=window_s)
             embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
-            dev_steps = _steps(dev, embedder, config)
-            eval_steps = _steps(eval_, embedder, config)
-            clustering = config.clustering
-            cache: _OnlineCache = {}
+            dev_steps = embed_recordings(dev, embedder, config)
+            eval_steps = embed_recordings(eval_, embedder, config)
+            clustering = tune_clustering(embedder, dev_steps, dev, config)
             for mode in MODES:
-                cluster = _clusterer(mode, embedder, cache)
-                clustering = _tune(
-                    _candidates(mode, method, clustering, config.tuning),
-                    dev_steps,
-                    dev,
-                    cluster,
-                    hop_s,
-                )
-                setting = {
-                    "method": method,
-                    "window_s": window_s,
-                    "mode": mode,
-                } | _setting(mode, clustering)
+                setting = {"method": method, "window_s": window_s, "mode": mode}
                 dev_rows.append(
-                    setting | _row(_score(dev_steps, dev, cluster, clustering, hop_s))
+                    setting
+                    | score_mode(
+                        mode, embedder, dev_steps, dev, clustering, hop_s=hop_s
+                    )
                 )
                 eval_rows.append(
                     setting
-                    | _row(_score(eval_steps, eval_, cluster, clustering, hop_s))
+                    | score_mode(
+                        mode, embedder, eval_steps, eval_, clustering, hop_s=hop_s
+                    )
                 )
                 tuned = ", ".join(
                     f"{name} {value}"
@@ -337,8 +362,8 @@ def run_diarization(config: ExperimentConfig) -> DiarizationResult:
 def _save_inputs(
     config: ExperimentConfig,
     groups: SpeakerGroups,
-    dev: _Recordings,
-    eval_: _Recordings,
+    dev: Recordings,
+    eval_: Recordings,
 ) -> None:
     output_dir = config.output_dir
     save_groups(groups, output_dir / "speakers.csv")
@@ -377,7 +402,7 @@ def load_model(run_dir: Path, *, delayed: bool = False) -> DiarizerModel:
 
 def _enrolled(
     speakers: tuple[str, ...],
-    recordings: _Recordings,
+    recordings: Recordings,
     embedder: Embedder,
     config: ExperimentConfig,
 ) -> dict[str, EnrolledSpeaker]:
@@ -429,7 +454,7 @@ def _shown(
     return [None if x is None else x[1] for x in named]
 
 
-type _Condition = tuple[list[list[Step]], _Recordings, list[EnrolledSpeaker]]
+type _Condition = tuple[list[list[Step]], Recordings, list[EnrolledSpeaker]]
 
 
 def _naming(
@@ -482,8 +507,8 @@ def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, _Tuned]:
     groups = _split(config)
     background = load_background(config, groups)
     recordings = {
-        "dev": (groups.dev, _recordings(groups.dev, config)),
-        "eval": (groups.eval, _recordings(groups.eval, config)),
+        "dev": (groups.dev, load_recordings(groups.dev, config)),
+        "eval": (groups.eval, load_recordings(groups.eval, config)),
     }
     rng = np.random.default_rng(config.enrolment.seed)
     sets = {
@@ -497,7 +522,9 @@ def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, _Tuned]:
     for method, window_s in product(config.tuning.methods, config.tuning.window_s):
         embedding = replace(config.embedding, method=method, window_s=window_s)
         embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
-        steps = {g: _steps(r, embedder, config) for g, (_, r) in recordings.items()}
+        steps = {
+            g: embed_recordings(r, embedder, config) for g, (_, r) in recordings.items()
+        }
         enrolled = {
             g: _enrolled(speakers, r, embedder, config)
             for g, (speakers, r) in recordings.items()
@@ -512,15 +539,14 @@ def run_enrolment(config: ExperimentConfig) -> tuple[pd.DataFrame, _Tuned]:
                 )
         dev = [c for (g, _), cs in conditions.items() if g == "dev" for c in cs]
 
-        clustering = config.clustering
+        clustering = tune_clustering(
+            embedder,
+            steps["dev"],
+            recordings["dev"][1],
+            config,
+            modes=("online", "delayed"),
+        )
         for mode in ("online", "delayed"):
-            clustering = _tune(
-                _candidates(mode, method, clustering, config.tuning),
-                steps["dev"],
-                recordings["dev"][1],
-                _clusterer(mode, embedder, {}),
-                hop_s,
-            )
             scored = [
                 (
                     candidate,
