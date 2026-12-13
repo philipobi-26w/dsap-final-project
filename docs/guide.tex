@@ -248,9 +248,11 @@ The same embeddings can be turned into speaker labels in three
         always looks back $W$ seconds, so right after a change of speaker it
         still holds mostly the previous voice, and the timeline switches about a
         second late.
-  \item[Delayed.] The same decisions, but the display trails the audio by a
-        fixed \SI{0.5}{s}, and each step may take the label decided up to half a
-        second later. A change then shows up earlier relative to the speech.
+  \item[Delayed.] The same online grouping, but the display trails the audio
+        by a fixed \SI{2}{s}: each step is labelled only then, with the speaker
+        it resembles most by that time, judged from a window centred on the
+        step. A change of speaker then shows up where it happened, and early,
+        shaky decisions are corrected.
   \item[Spectral.] After the session, all steps are grouped again at once
         (spectral clustering), which also estimates how many people spoke, and
         each step may look ahead. This gives the cleanest saved timeline but is
@@ -303,7 +305,7 @@ fraction of the speech time that is attributed wrongly. It has three parts:
 speaker). Since the system's ``Speaker~1'' is whoever spoke first, each
 found speaker is first matched to the true speaker it overlaps most.
 
-\Cref{tab:headline} shows the full run of 12 December 2026 on the eval
+\Cref{tab:headline} shows the full run of 13 December 2026 on the eval
 conversations, for the window length each method and mode chose on the dev
 conversations.
 
@@ -311,8 +313,8 @@ conversations.
   \centering
   \small
   \caption{Eval DER (lower is better) of the setting with the lowest dev DER,
-    per method and mode. Online and delayed chose $W = \SI{1.5}{s}$ for
-    every method, spectral $W = \SI{3}{s}$. Missed speech is
+    per method and mode. Online chose $W = \SI{1.5}{s}$ for every method,
+    delayed and spectral $W = \SI{3}{s}$. Missed speech is
     about 2\,\% and false alarm 2.4\,\% in every cell; the rest is speaker
     confusion.}
   \label{tab:headline}
@@ -320,37 +322,38 @@ conversations.
     \toprule
     Method                                          & Online        & Delayed       & Spectral      \\
     \midrule
-    \code{stats}: window statistics, no pretraining & 0.47          & 0.44          & 0.36          \\
-    \code{lda}: statistics projected by LDA         & 0.39          & 0.33          & 0.11          \\
-    \code{ubm}: deviations from the average voice + LDA & 0.28      & 0.22          & 0.08          \\
-    \code{plda}: \code{ubm} with a learned score    & \textbf{0.28} & \textbf{0.22} & \textbf{0.07} \\
+    \code{stats}: window statistics, no pretraining & 0.47          & 0.35          & 0.36          \\
+    \code{lda}: statistics projected by LDA         & 0.39          & 0.28          & 0.11          \\
+    \code{ubm}: deviations from the average voice + LDA & 0.28      & 0.18          & 0.08          \\
+    \code{plda}: \code{ubm} with a learned score    & \textbf{0.28} & \textbf{0.11} & \textbf{0.07} \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 Learning from other speakers clearly helps, and describing a voice sound
 class by sound class (\code{ubm}, \code{plda}) is best; the learned score
-adds most when the whole session is grouped again. Half a second of delay
-removes about a fifth of the online error, and re-grouping afterwards with
-spectral clustering cuts it to a quarter. Almost all of the remaining online
-error is the late switch after a change of speaker. \Cref{fig:demo} shows
+adds most when the speakers are known from more than the past. Two seconds
+of delay cut the online error by 60\,\% with \code{plda}, and re-grouping
+afterwards with spectral clustering cuts it to a quarter. Almost all of the
+remaining online error is the late switch after a change of speaker. \Cref{fig:demo} shows
 what the result looks like on one eval conversation.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{demo_timeline.pdf}
-  \caption{One eval conversation: the true speakers (top), the online and
-    delayed labels of the saved model (\code{ubm}, $W = \SI{1.5}{s}$), and
-    the spectral re-clustering of the same steps (bottom). Colours of
+  \caption{One eval conversation: the true speakers (top), the online labels
+    of the saved online model (\code{ubm}, $W = \SI{1.5}{s}$), the delayed
+    labels of the saved delayed model (\code{plda}, $W = \SI{3}{s}$), and the
+    spectral re-clustering of the online model's steps (bottom). Colours of
     different rows are not related, since the system does not know the
     speakers' identities.}
   \label{fig:demo}
 \end{figure}
 
 Naming works well in the delayed mode: with 4 of the 12 eval speakers
-enrolled, 87\,\% of their speech was shown with their own name, while 7\,\%
-of the other speakers' speech was wrongly given an enrolled name. Online,
-the names often come too late for short turns (about 50\,\%).
+enrolled, 94\,\% of their speech was shown with their own name, while
+4.5\,\% of the other speakers' speech was wrongly given an enrolled name.
+Online, the names often come too late for short turns (about 50\,\%).
 
 \paragraph{Limits.} The conversations are simulated from clean studio
 recordings, with exact silence between sentences, each speaker recorded in a
@@ -767,9 +770,11 @@ and the evaluation both run this path.
         or 6, tuned) is a new speaker opened from them, so that one odd window (a
         cough, a window straddling two voices) does not create a speaker. If
         enabled (tuned), two speakers whose centroids become similar are merged.
-        Silence gets no speaker. The \emph{delayed} mode runs the same
-        clusterer with its own tuned settings and labels each step with the
-        newest decision made up to \SI{0.5}{s} later. \code{cluster\_spectral}
+        Silence gets no speaker. The \emph{delayed} mode
+        (\code{DelayedClusterer}) runs the same clusterer with its own tuned
+        settings but shows none of its decisions: \SI{2}{s} after a step, it
+        labels the step with the speaker whose centroid by then is most similar
+        to the window centred on the step. \code{cluster\_spectral}
         instead clusters all embeddings of a session at its end, from the
         matrix of all their pairwise similarities: spectral clustering keeps
         each step's strongest affinities, takes the eigenvectors of the
@@ -825,8 +830,10 @@ unseen speakers and picks the settings (details in
         dev DER is kept, and the eval conversations are scored once with it
         (\code{experiment.run\_diarization}). The method and window with the
         lowest \emph{online} dev DER are saved as \code{model.joblib} for the
-        live demo: the feature and VAD configurations, the \code{Embedder} and
-        the tuned settings of all three modes.
+        live demo, and those with the lowest \emph{delayed} dev DER as
+        \code{model-delayed.joblib} for \code{live --delay}: each with the
+        feature and VAD configurations, its \code{Embedder} and the tuned
+        settings of all three modes.
   \item[\nodenum{23}] \textbf{\code{evaluation.score\_diarization}}
         spreads the step labels over their frames, maps each predicted speaker
         one to one to the true speaker it overlaps most (the Hungarian
@@ -867,13 +874,14 @@ speech shown with their own name) and the \emph{false acceptance} (the share
 of everyone else's speech shown with an enrolled name). $\theta_\text{enr}$
 is tuned on dev as the value that names the most enrolled speech correctly
 while keeping the false acceptance at 5\,\% at most, and stored in
-\code{model.joblib}.
+\code{model.joblib} and \code{model-delayed.joblib}.
 
 \subsection{The live demo}
 \label{sec:live-overview}
 
-\code{live} loads \code{model.joblib} and builds a \code{Diarizer} from it
-(online by default, delayed with \code{--delay}). Three threads share the
+\code{live} loads \code{model.joblib} and builds a \code{Diarizer} from it;
+with \code{--delay} it loads \code{model-delayed.joblib} and runs the
+delayed mode. Three threads share the
 work: the audio source (a PortAudio callback, or a replay thread that
 releases a \SI{100}{ms} block every \SI{100}{ms}) puts blocks into a queue;
 a worker thread pushes them into the \code{Diarizer}; and the main thread
@@ -893,9 +901,10 @@ statistics, cluster centroids), so they are small classes rather than
 functions. \Cref{fig:ownership} shows how they nest. \code{DiarizerModel}
 bundles everything a session needs: the feature and VAD configurations, the
 fitted embedder and the tuned clustering configuration. It is what
-\code{model.joblib} contains. The \code{Diarizer} records the online
-decision of every step; in the delayed mode it settles a step's label only
-once two later decisions exist. Its \code{names} combine the enrolled names
+\code{model.joblib} (or \code{model-delayed.joblib}) contains. In the
+online mode the \code{Diarizer} shows each step's online decision at once;
+in the delayed mode a \code{DelayedClusterer} wraps the online clusterer and
+settles a step's label \code{delay\_s} later. Its \code{names} combine the enrolled names
 found so far with ``Speaker~$k$'' for everyone else.
 
 \begin{figure}[htbp]
@@ -936,10 +945,10 @@ found so far with ``Speaker~$k$'' for everyone else.
 \section{What the evaluation shows}
 \label{sec:results}
 
-The full run of 12 December 2026 used the defaults: 84 background speakers
+The full run of 13 December 2026 used the defaults: 84 background speakers
 with 100 files each, 10 dev and 10 eval conversations of 3 speakers (about
 \SI{110}{s} each), steps of \SI{0.25}{s}, windows of 0.75, 1.5 and
-\SI{3}{s}, and a delay of \SI{0.5}{s}. \Cref{fig:dermethod} shows the eval
+\SI{3}{s}, and a delay of \SI{2}{s}. \Cref{fig:dermethod} shows the eval
 DER and its parts for the window each method and mode chose on dev, and
 \cref{fig:derwindow} the eval DER for every window. The numbers of every
 cell are in \cref{tab:eval}.
@@ -969,11 +978,18 @@ cell are in \cref{tab:eval}.
         matters little online, where each step is compared with a few
         centroids, and most in re-clustering, where all pairs of steps are
         compared.
-  \item Online, the window length hardly matters for \code{plda} (0.27 to
-        0.28): longer windows embed more reliably but react later to a change
-        of speaker. The delayed mode cuts the online DER by 0.05 to 0.06 for
-        every method and window, because most online confusion is the late
-        switch after a change.
+  \item Online, the window length hardly matters for \code{plda} (0.28):
+        longer windows embed more reliably but react later to a change of
+        speaker. The delayed mode removes that trade-off, since it judges each
+        step from a window centred on it, with the speakers as known
+        \SI{2}{s} later: it is best with \SI{3}{s} windows and cuts the online
+        DER from 0.28 to 0.11 with \code{plda} (0.18 with \code{ubm}), close
+        to spectral clustering after the session (0.07).
+  \item Longer delays hardly help: on cached steps, 5 or \SI{10}{s} instead
+        of \SI{2}{s} lowered the \code{plda} eval DER at \SI{3}{s} from 0.107
+        to 0.090, within the noise on dev. Labelling every step with the
+        session's final centroids reached 0.060, so the remaining gap to
+        spectral clustering is the latency, not the clustering method.
   \item Spectral clustering is best with long windows, which it can
         centre on each step. It picks the number of speakers from the
         eigengap and gets it right almost always with the pretrained
@@ -985,20 +1001,22 @@ cell are in \cref{tab:eval}.
         noise; differences of a few points should not be over-interpreted.
 \end{itemize}
 
-\paragraph{The saved model.} The lowest online dev DER was \code{ubm} at
+\paragraph{The saved models.} The lowest online dev DER was \code{ubm} at
 $W = \SI{1.5}{s}$ (0.226, just ahead of \code{plda} at 0.229), so
-\code{model.joblib} holds that embedder, with online and delayed thresholds
-$\theta = 0.2$, 6 confirmation steps and no merging, and the spectral
-percentile $p = 0.55$.
+\code{model.joblib} holds that embedder, with the online threshold
+$\theta = 0.2$, 6 confirmation steps and no merging. The lowest delayed dev
+DER was \code{plda} at $W = \SI{3}{s}$ (0.081), so
+\code{model-delayed.joblib} holds that one, with $\theta = -10$, 6
+confirmation steps, no merging and a delay of \SI{2}{s}.
 
-\paragraph{Naming.} With \code{ubm} in the delayed mode and 4 of 12
-speakers enrolled, 87\,\% of the enrolled speakers' eval speech got the right
-name and 7\,\% of the others' speech an enrolled name ($\theta_\text{enr} =
-0.5$). Online, names often come too late for a short turn (54\,\%). The
-false acceptance was held at 4 to 6\,\% on dev but reached 11 to 20\,\% on
-eval with 8 speakers enrolled: with 12 speakers per group, a single pair of
-similar voices decides it. \code{plda} named fewer people correctly but kept
-the false acceptance closer to the target (\cref{tab:enrolment}).
+\paragraph{Naming.} With the delayed model (\code{plda}, $W = \SI{3}{s}$)
+and 4 of 12 speakers enrolled, 94\,\% of the enrolled speakers' eval speech
+got the right name and 4.5\,\% of the others' speech an enrolled name
+($\theta_\text{enr} = 0.45$). Online, names often come too late for a short
+turn (54\,\% with the online model). The false acceptance was held at 2 to
+6\,\% on dev but reached 12 to 18\,\% on eval with 8 speakers enrolled: with
+12 speakers per group, a single pair of similar voices decides it
+(\cref{tab:enrolment}).
 
 % ---------------------------------------------------------------------------
 \section{Using it}
@@ -1024,7 +1042,7 @@ The package has a command-line interface with four subcommands.
 
 \begin{lstlisting}[style=shell]
 uv run python -m speakerid evaluate [--download] [options]   # pretrain, tune, score, save model
-uv run python -m speakerid live [--replay FILE | --device DEV] [--delay] [--recluster] [--no-enrolled] [--run-dir DIR]
+uv run python -m speakerid live [--replay FILE | --device DEV] [--delay [SECONDS]] [--recluster] [--no-enrolled] [--run-dir DIR]
 uv run python -m speakerid enrol NAME (--record SECONDS | --files WAV ...) [--device DEV] [--run-dir DIR]
 uv run python -m speakerid evaluate-enrolment [options]       # what enrolment brings
 \end{lstlisting}
@@ -1032,13 +1050,13 @@ uv run python -m speakerid evaluate-enrolment [options]       # what enrolment b
 \cref{sec:naming-overview}. \code{evaluate-enrolment} takes the options of
 \code{evaluate} below plus \code{--n-enrolled} (default 4 8 12) and
 \code{--enrolment-utterances} (10), and by default compares only
-\code{ubm} and \code{plda} at $W = \SI{1.5}{s}$.
+\code{ubm} and \code{plda} at $W = 1.5$ and \SI{3}{s}.
 
 \paragraph{\code{evaluate}} runs the whole experiment: it draws the speaker
 groups, extracts and caches the background features, builds the dev and
 eval conversations, and for every embedding method and window length fits
 the embedder, tunes the clustering thresholds on dev and scores eval. It
-finishes by saving the best model for the live demo. A full run takes about
+finishes by saving the best models for the live demo (online and delayed). A full run takes about
 35 minutes on a laptop, mostly spent extracting the features of the 8\,400
 background files the first time; later runs read them from the cache. Its
 options:
@@ -1070,8 +1088,9 @@ microphone; \code{--device} picks another input (an index or part of a name,
 as listed by \code{python -m sounddevice}); \code{--replay FILE} plays a WAV
 file into the system at real-time speed instead, which is the safe way to
 demonstrate it. The evaluation writes one eval conversation as
-\code{demo\_conversation.wav} for this purpose. \code{--delay} shows the
-delayed mode instead of the online one. When the window is closed,
+\code{demo\_conversation.wav} for this purpose. \code{--delay} loads
+\code{model-delayed.joblib} and shows the delayed mode instead of the online
+one, with each label \SI{2}{s} late (\code{--delay 5}: \SI{5}{s}). When the window is closed,
 the session is optionally re-clustered (\code{--recluster}), the terminal
 asks for each speaker's name (Enter keeps ``Speaker~$k$''), and the session
 is exported. Speakers enrolled with \code{enrol} are named on the timeline
@@ -1091,6 +1110,7 @@ from the moment they are recognised and are not asked for
     \code{conversations.csv}                   & every utterance of every conversation: conversation, turn, speaker, utterance, start, end, group                                                                \\
     \code{dev.csv}, \code{eval.csv}            & one row per method, window length and mode: tuned threshold, DER, missed, false alarm, confusion (as fractions of speech time) and the mean speaker-count error \\
     \code{model.joblib}                        & the fitted \code{DiarizerModel} with the lowest online dev DER (\cref{sec:model-file})                                                                              \\
+    \code{model-delayed.joblib}                & the same for the lowest delayed dev DER, for \code{live --delay}                                                                                                \\
     \code{enrolment.csv}                       & from \code{evaluate-enrolment}: tuned naming threshold, identification accuracy and false acceptance per group, method, window, mode and number of enrolled speakers            \\
     \code{enrolled/<name>/*.wav}               & enrolment recordings made with \code{enrol}                                                                                                                      \\
     \code{demo\_conversation.wav}, \code{.csv} & the first eval conversation and its true turns                                                                                                                  \\
@@ -2411,7 +2431,7 @@ class StepEmbedder:
     def flush(self) -> list[Step]
 def embed_steps(frames, embedder, *, features, vad) -> list[Step]
 class Diarizer:
-    def __init__(self, model: DiarizerModel, *, delayed: bool = False,
+    def __init__(self, model: DiarizerModel, *, delay_s: float | None = None,
                  enrolled: Sequence[EnrolledSpeaker] = ())
     def push(self, samples) -> None;  def finish(self) -> None
     def named(self) -> dict[int, str]          # enrolled speakers recognised so far
@@ -2493,11 +2513,11 @@ previous step slightly.
 frames of a recording and flushes; the evaluation uses it on the features of
 each rendered conversation. \code{Diarizer} is the live counterpart: it owns
 a \code{StreamingFeatures}, a \code{StepEmbedder} and an
-\code{OnlineClusterer}, and appends every new step and its online decision
-to \code{steps} and a list of decisions. \code{\_settle} turns decisions
-into \code{labels}: at once in the online mode, and in the delayed mode
-(\cref{sec:delayed}) once \code{delay\_s}$/\Delta$ later decisions exist,
-so \code{labels} then trails \code{steps} by two steps:
+\code{OnlineClusterer} (in the delayed mode, a \code{DelayedClusterer}
+around one, \cref{sec:delayed}), and appends every new step to
+\code{steps} and its label to \code{labels}: at once in the online mode, and
+in the delayed mode once \code{delay\_s}$/\Delta$ more steps have arrived,
+so \code{labels} then trails \code{steps} by 8 steps:
 
 \begin{lstlisting}
 def push(self, samples):
@@ -2505,13 +2525,15 @@ def push(self, samples):
 def finish(self):
     self._add(self._stepper.push(self._features.flush()))
     self._add(self._stepper.flush())
-    self._settle(pending=0)                   # label the last delayed steps
+    if self._delayed is not None:
+        self.labels += self._delayed.finish()   # label the last delayed steps
 \end{lstlisting}
 
 Since every stage works on the fixed frame grid, the two paths are
 equivalent: pushing the demo conversation through a \code{Diarizer} in
 \SI{100}{ms} blocks produces the same steps, bit-identical embeddings and
-the same labels as \code{embed\_steps} followed by \code{cluster\_online}.
+the same labels as \code{embed\_steps} followed by \code{cluster\_online}
+(or \code{cluster\_delayed}).
 
 \subsection{Latency}
 \label{sec:latency}
@@ -2532,8 +2554,9 @@ speaker; with $W = \SI{1.5}{s}$ the timeline switches about a second after
 the true change. A longer window gives more reliable embeddings but reacts
 more slowly: this is the central trade-off the evaluation measures when it
 tunes $W$ (\cref{sec:experiment}). The delayed mode
-(\cref{sec:delayed}) trades a fixed display latency of \SI{0.5}{s} for
-much of this lag.
+(\cref{sec:delayed}) trades a fixed display latency of \SI{2}{s} for this
+lag: it judges each step from the window centred on it, so it can use long
+windows without reacting late.
 
 % ---------------------------------------------------------------------------
 \Needspace{10\baselineskip}
@@ -2544,7 +2567,7 @@ much of this lag.
   \textbf{Module} \code{diarization.py}. \textbf{Config}
   \code{ClusteringConfig}: online threshold $\theta$, confirmation steps,
   merging; the same three for the delayed mode and its delay
-  (\SI{0.5}{s}); the spectral percentile $p$; the enrolled thresholds.
+  (\SI{2}{s}); the spectral percentile $p$; the enrolled thresholds.
   \textbf{In} \code{Step}s and the embedder's \code{similarity}.
   \textbf{Out} one label per step (speaker index or \code{None}), then spans
   and talk-time statistics. \textbf{Role} nodes \nodenum{14}--\nodenum{16}.
@@ -2555,9 +2578,13 @@ class OnlineClusterer:
     def __init__(self, config: ClusteringConfig, similarity: Similarity) -> None
     def update(self, step: Step) -> int | None
 def cluster_online(steps, config, *, similarity) -> list[int | None]
-def cluster_delayed(steps, config, *, similarity, step_s: float) -> list[int | None]
-def delay_labels(steps, decisions, delay_steps: int) -> list[int | None]
+class DelayedClusterer:
+    def __init__(self, config, similarity, *, delay_steps: int, centre_shift: int) -> None
+    def update(self, step: Step) -> list[int | None]   # labels settled by this step
+    def finish(self) -> list[int | None]
+def cluster_delayed(steps, config, *, similarity, embedding) -> list[int | None]
 def as_delayed(config) -> ClusteringConfig       # the delayed mode's online settings
+def centre_shift(config: EmbeddingConfig) -> int  # steps from a step to its centred window
 def cluster_spectral(steps, config, *, similarity, centre_shift: int) -> list[int | None]
 def to_spans(steps, labels, names=None) -> list[Span]
 def speaker_stats(spans) -> pd.DataFrame          # speaker, seconds, turns, share
@@ -2684,26 +2711,48 @@ benefit. The tuning tries merging on and off.
 \label{sec:delayed}
 
 The online label of step $i$ comes from the window \emph{ending} at step
-$i$, which after a change of speaker still holds mostly the previous one.
-The delayed mode runs the same online clusterer (with its own tuned
-threshold, confirmation steps and merging, \code{as\_delayed}) but labels
-each speech step with the newest decision among the steps $i, \dots, i + d$,
-where $d = \code{delay\_s} / \Delta = 2$:
+$i$, which after a change of speaker still holds mostly the previous one,
+and from the speakers as they were known at that moment. The delayed mode
+(\code{DelayedClusterer}) runs the same online clusterer (with its own
+tuned threshold, confirmation steps and merging, \code{as\_delayed}) but
+shows none of its decisions. Instead, once $d = \code{delay\_s} / \Delta$
+more steps have arrived ($d = 8$ for \SI{2}{s}), it labels step $i$ with the
+speaker whose centroid \emph{at that time} is most similar to the embedding
+of the window \emph{centred} on step $i$, i.e.\ of step $i + s$ with
+$s = \code{centre\_shift} = \operatorname{round}((W - \Delta) / 2\Delta)$
+(6 steps for $W = \SI{3}{s}$, at most $d$):
 \begin{lstlisting}
-def delayed_label(steps, decisions, i, delay_steps):
-    if not steps[i].speech:
+def _label(self, i, speakers, centroids):        # called d steps after step i
+    if not self._steps[i].speech:
         return None
-    later = decisions[i : i + delay_steps + 1]
-    return next((d for d in reversed(later) if d is not None), decisions[i])
+    centred = min(i + self._shift, len(self._steps) - 1)
+    embedding = self._steps[centred].embedding
+    if embedding is not None and speakers:
+        scores = self._similarity(embedding[np.newaxis], centroids)[0]
+        self._previous = speakers[int(np.argmax(scores))]
+    return self._previous                        # no embedding: previous speaker
 \end{lstlisting}
-Step $i$'s label is thus known \SI{0.5}{s} after the step ends: the display
-trails the audio by a fixed half second, but a change of speaker appears up
-to half a second sooner relative to the speech. The delayed mode uses no
-information later than $t + \SI{0.5}{s}$, so it is still a real-time
-system, reported separately from the strictly causal online mode. In the
-live demo \code{live --delay} shows it: \code{Diarizer(model, delayed=True)}
-keeps the online decisions and settles each step's label once
-$d$ later decisions exist.
+Two things help. The centred window holds the step's own speaker rather
+than the previous one, so a change of speaker shows up where it happened,
+even with long windows; and the centroids \SI{2}{s} later have seen more of
+each voice, so early, shaky decisions are corrected. What it cannot fix is
+the clustering itself: a speaker the online clusterer split in two, or two
+voices it merged, stay so. At the end of a recording, \code{finish} labels
+the last $d$ steps with the final centroids.
+
+Step $i$'s label is known \code{delay\_s} after the step ends: the display
+trails the audio by a fixed \SI{2}{s}, and no information later than
+$t + \SI{2}{s}$ is used, so it is still a real-time system, reported
+separately from the strictly causal online mode. With \SI{3}{s} windows and
+\code{plda} it reaches an eval DER of 0.107, against 0.28 online and 0.069
+for spectral clustering after the session (\cref{tab:eval}). Longer delays
+(5 or \SI{10}{s}) were tried and gave little more (0.090, within the dev
+noise); \code{delay\_s} stays at \SI{2}{s} and can be changed per session
+with \code{live --delay SECONDS}. Since the best window differs from the
+online mode's, the delayed mode has its own saved model
+(\code{model-delayed.joblib}, \cref{sec:model-file}), which \code{live
+  --delay} loads: \code{Diarizer(model, delay\_s=2.0)} then wraps its
+online clusterer in a \code{DelayedClusterer}.
 
 \subsection{Spectral clustering}
 
@@ -3023,21 +3072,23 @@ def load_background(config, groups) -> tuple[VoicedFrames, ...]
                 the dev and eval tables, with the tuned threshold and, for online
                 and delayed, \code{confirm\_steps} and \code{merge\_speakers}.
                 The online labels of a setting are computed once and shared by
-                the online and the delayed mode.
+                the candidates that differ only in other modes' settings.
         \end{enumerate}
   \item \textbf{Model selection.} The setting (method and window) with the
-        lowest \emph{online} dev DER becomes the model for the live demo: a
-        \code{DiarizerModel} with the feature and VAD configurations, the
-        fitted embedder and the clustering configuration with the tuned
-        settings of all three modes.
+        lowest \emph{online} dev DER becomes the model for the live demo, and
+        the one with the lowest \emph{delayed} dev DER the model for
+        \code{live --delay}: each a \code{DiarizerModel} with the feature and
+        VAD configurations, the fitted embedder and the clustering
+        configuration with the tuned settings of all three modes.
   \item \textbf{Inputs saved.} \code{speakers.csv}, \code{conversations.csv}
         and the first eval conversation as \code{demo\_conversation.wav} and
         \code{.csv}.
 \end{enumerate}
 
-\code{save\_result} then writes \code{dev.csv}, \code{eval.csv} and
-\code{model.joblib} (the \code{DiarizerModel}, pickled with joblib);
-\code{load\_model} reads it back. Eval conversations influence nothing: no
+\code{save\_result} then writes \code{dev.csv}, \code{eval.csv},
+\code{model.joblib} and \code{model-delayed.joblib} (the
+\code{DiarizerModel}s, pickled with joblib); \code{load\_model} reads them
+back. Eval conversations influence nothing: no
 threshold, window or method is chosen by looking at them.
 
 \subsection{What is in \code{model.joblib}}
@@ -3049,7 +3100,12 @@ without the corpus and without retraining. It is not a neural network and
 holds no code. It is one Python object, the frozen \code{DiarizerModel} of
 \code{protocol.py}, written to disk with \code{joblib.dump}. joblib is
 Python's \code{pickle} with efficient storage of large numpy arrays.
-\code{DiarizerModel} has four fields. For the default run they hold:
+\code{evaluate} writes two of them: \code{model.joblib}, the setting with
+the lowest online dev DER, and \code{model-delayed.joblib}, the one with the
+lowest delayed dev DER, which \code{live --delay} loads
+(\code{load\_model(run\_dir, delayed=True)}). They have the same structure.
+\code{DiarizerModel} has four fields. For the default run's
+\code{model.joblib} they hold:
 
 \begin{center}
   \footnotesize
@@ -3065,10 +3121,15 @@ Python's \code{pickle} with efficient storage of large numpy arrays.
                                 & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 4032 numbers ($64 \times 63$)                                                   \\
                                 & \code{lda}         & scikit-learn's fitted LDA: a $4032 \times 4032$ projection, of which the first 83 columns are used (84 background speakers minus one)      \\
                                 & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
-    \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = 0.2$, 6 confirmation steps, no merging; the same for the delayed mode, delay \SI{0.5}{s}; spectral $p = 0.55$; enrolled thresholds $\theta_\text{enr} = 0.8$ (online) and 0.5 (delayed), added by \code{evaluate-enrolment} \\
+    \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = 0.2$, 6 confirmation steps, no merging; the same for the delayed mode, delay \SI{2}{s}; spectral $p = 0.55$; enrolled thresholds $\theta_\text{enr} = 0.8$ (online) and 0.5 (delayed), added by \code{evaluate-enrolment} \\
     \bottomrule
   \end{tabularx}
 \end{center}
+
+\code{model-delayed.joblib} holds the \code{plda} embedder with
+$W = \SI{3}{s}$ (so also the \code{PldaScorer}), delayed $\theta = -10$, 6
+confirmation steps, no merging, and $\theta_\text{enr} = 0.45$ for the
+delayed mode.
 
 Almost all of the file (about \SI{265}{MB} for the default run) is the
 LDA: besides the projection, scikit-learn keeps the $4032 \times 4032$ within-speaker
@@ -3080,10 +3141,11 @@ UBM nor LDA, and the file is tiny.
 the object to \code{streaming.Diarizer}, which builds the whole streaming
 chain from its four fields: the feature extractor from \code{features}, the
 step embedder from \code{embedder}, \code{features} and \code{vad}, and the
-online clusterer from \code{clustering} (with the delayed settings for
-\code{live --delay}, and the enrolled thresholds for naming). The configurations make the live
+online clusterer from \code{clustering} (with the delayed settings and a
+\code{DelayedClusterer} for \code{live --delay}, and the enrolled thresholds
+for naming). The configurations make the live
 demo frame, filter and window the audio exactly as in the evaluation. The
-fitted numbers turn each \SI{1.5}{s} window into an embedding, and the
+fitted numbers turn each window into an embedding, and the
 thresholds decide when a window opens a new speaker.
 
 \paragraph{What it does not contain.} No audio and no list of known
@@ -3122,7 +3184,7 @@ and mode with its tuned \code{threshold} (and for online and delayed
 its parts \code{missed}, \code{false\_alarm} and \code{confusion} as
 fractions of the speech time, and the mean \code{speaker\_count\_error}.
 \Cref{tab:eval} lists the eval DER and speaker-count error of the full run
-of 12 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
+of 13 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
 \cref{sec:results} discusses it.
 
 \begin{table}[htbp]
@@ -3132,7 +3194,7 @@ of 12 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
   \caption{Eval DER and speaker-count error (Cnt) per method, window length
     $W$ and mode (84 background speakers with 100 files each; 10 dev and 10
     eval conversations of 3 speakers; $\Delta = \SI{0.25}{s}$, delay
-    \SI{0.5}{s}). Every cell has its own threshold (and confirmation steps
+    \SI{2}{s}). Every cell has its own threshold (and confirmation steps
     and merging) tuned on dev; the window chosen on dev per method and mode
     is in bold. Missed speech is 1.6 to 2.5\,\% and false alarm 2.4\,\%
     throughout; the rest is confusion.}
@@ -3143,21 +3205,21 @@ of 12 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
     \cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(l){7-8}
     Method & $W$ (s) & DER & Cnt & DER & Cnt & DER & Cnt \\
     \midrule
-    stats & 0.75 & 0.460 & 0.7 & 0.433 & 0.7 & 0.358 & 0.8 \\
-    stats & 1.5 & \textbf{0.465} & 1.1 & \textbf{0.439} & 1.1 & 0.403 & 0.7 \\
-    stats & 3 & 0.465 & 0.8 & 0.432 & 1.0 & \textbf{0.356} & 1.1 \\
+    stats & 0.75 & 0.460 & 0.7 & 0.444 & 0.7 & 0.358 & 0.8 \\
+    stats & 1.5 & \textbf{0.465} & 1.1 & 0.434 & 1.1 & 0.403 & 0.7 \\
+    stats & 3 & 0.465 & 0.8 & \textbf{0.350} & 0.8 & \textbf{0.356} & 1.1 \\
     \midrule
-    lda & 0.75 & 0.371 & 0.5 & 0.326 & 0.5 & 0.307 & 1.0 \\
-    lda & 1.5 & \textbf{0.386} & 1.1 & \textbf{0.328} & 1.1 & 0.527 & 1.7 \\
-    lda & 3 & 0.421 & 1.0 & 0.353 & 1.3 & \textbf{0.106} & 0.2 \\
+    lda & 0.75 & 0.371 & 0.5 & 0.294 & 1.3 & 0.307 & 1.0 \\
+    lda & 1.5 & \textbf{0.386} & 1.1 & 0.324 & 1.1 & 0.527 & 1.7 \\
+    lda & 3 & 0.421 & 1.0 & \textbf{0.281} & 1.3 & \textbf{0.106} & 0.2 \\
     \midrule
-    ubm & 0.75 & 0.308 & 0.8 & 0.253 & 0.8 & 0.170 & 0.3 \\
-    ubm & 1.5 & \textbf{0.280} & 0.4 & \textbf{0.222} & 0.4 & 0.183 & 0.3 \\
-    ubm & 3 & 0.327 & 0.8 & 0.268 & 0.8 & \textbf{0.079} & 0.1 \\
+    ubm & 0.75 & 0.308 & 0.8 & 0.268 & 0.8 & 0.170 & 0.3 \\
+    ubm & 1.5 & \textbf{0.280} & 0.4 & 0.200 & 0.4 & 0.183 & 0.3 \\
+    ubm & 3 & 0.327 & 0.8 & \textbf{0.177} & 1.5 & \textbf{0.079} & 0.1 \\
     \midrule
-    plda & 0.75 & 0.270 & 0.4 & 0.210 & 0.4 & 0.161 & 0.2 \\
-    plda & 1.5 & \textbf{0.277} & 0.4 & \textbf{0.220} & 1.7 & 0.106 & 0.0 \\
-    plda & 3 & 0.279 & 0.0 & 0.214 & 0.0 & \textbf{0.069} & 0.0 \\
+    plda & 0.75 & 0.280 & 0.5 & 0.243 & 0.5 & 0.160 & 0.2 \\
+    plda & 1.5 & \textbf{0.277} & 0.4 & 0.200 & 0.4 & 0.106 & 0.0 \\
+    plda & 3 & 0.279 & 0.0 & \textbf{0.107} & 0.0 & \textbf{0.069} & 0.0 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -3251,34 +3313,45 @@ in \code{evaluate}; then $\theta_\text{enr}$ is tuned once per method and
 mode on dev, pooled over all these sets: the threshold that names the most
 enrolled speech correctly among those whose false acceptance stays within
 5\,\% (\code{EnrolmentConfig.max\_false\_acceptance}). The tuned thresholds
-of the saved model's method and window are written into \code{model.joblib}
-for the live demo; the table goes to \code{enrolment.csv}.
+of each saved model's method and window are written into \code{model.joblib}
+and \code{model-delayed.joblib} for the live demo (by default \code{ubm} and
+\code{plda} at $W = 1.5$ and \SI{3}{s} are evaluated, which covers both);
+the table goes to \code{enrolment.csv}.
 
 \begin{table}[htbp]
   \centering
   \small
-  \caption{Naming with $n$ of 12 speakers per group enrolled
-    ($W = \SI{1.5}{s}$; pooled over 5 random orders; ID = identification
-    accuracy, FA = false acceptance; with $n = 12$ there are no unknown
-    speakers). The DER is that of \cref{tab:eval}.}
+  \caption{Naming with $n$ of 12 speakers per group enrolled (pooled over 5
+    random orders; ID = identification accuracy, FA = false acceptance; with
+    $n = 12$ there are no unknown speakers). \code{plda} at \SI{3}{s}
+    delayed is the delayed model's setting, \code{ubm} at \SI{1.5}{s}
+    online the online model's. The DER is that of
+    \cref{tab:eval}.}
   \label{tab:enrolment}
-  \begin{tabular}{@{}l l c c cc cc@{}}
+  \begin{tabular}{@{}l c l c c cc cc@{}}
     \toprule
-           &         &                     &     & \multicolumn{2}{c}{Dev} & \multicolumn{2}{c@{}}{Eval} \\
-    \cmidrule(lr){5-6} \cmidrule(l){7-8}
-    Method & Mode    & $\theta_\text{enr}$ & $n$ & ID   & FA   & ID   & FA   \\
+           &         &         &                     &     & \multicolumn{2}{c}{Dev} & \multicolumn{2}{c@{}}{Eval} \\
+    \cmidrule(lr){6-7} \cmidrule(l){8-9}
+    Method & $W$ (s) & Mode    & $\theta_\text{enr}$ & $n$ & ID   & FA   & ID   & FA   \\
     \midrule
-    ubm    & delayed & 0.5                 & 4   & 0.85 & 0.04 & 0.87 & 0.07 \\
-           &         &                     & 8   & 0.84 & 0.06 & 0.81 & 0.20 \\
-           &         &                     & 12  & 0.85 & --   & 0.78 & --   \\
-    ubm    & online  & 0.8                 & 4   & 0.53 & 0.04 & 0.54 & 0.06 \\
-           &         &                     & 8   & 0.53 & 0.06 & 0.53 & 0.16 \\
+    plda   & 3   & delayed & 0.45 & 4 & 0.94 & 0.02 & 0.94 & 0.04 \\
+           &     &         &     & 8 & 0.94 & 0.06 & 0.93 & 0.12 \\
+           &     &         &     & 12 & 0.94 & --   & 0.92 & --   \\
+    ubm    & 3   & delayed & 0.45 & 4 & 0.89 & 0.02 & 0.86 & 0.04 \\
+           &     &         &     & 8 & 0.89 & 0.05 & 0.86 & 0.12 \\
+           &     &         &     & 12 & 0.90 & --   & 0.85 & --   \\
     \midrule
-    plda   & delayed & 0.75                & 4   & 0.69 & 0.04 & 0.66 & 0.04 \\
-           &         &                     & 8   & 0.69 & 0.05 & 0.65 & 0.11 \\
-           &         &                     & 12  & 0.72 & --   & 0.64 & --   \\
-    plda   & online  & 0.85                & 4   & 0.38 & 0.04 & 0.39 & 0.04 \\
-           &         &                     & 8   & 0.38 & 0.05 & 0.40 & 0.11 \\
+    ubm    & 1.5 & delayed & 0.5 & 4 & 0.88 & 0.02 & 0.89 & 0.06 \\
+           &     &         &     & 8 & 0.88 & 0.03 & 0.84 & 0.18 \\
+           &     &         &     & 12 & 0.89 & --   & 0.81 & --   \\
+    plda   & 1.5 & delayed & 0.75 & 4 & 0.72 & 0.04 & 0.70 & 0.04 \\
+           &     &         &     & 8 & 0.73 & 0.05 & 0.69 & 0.11 \\
+           &     &         &     & 12 & 0.75 & --   & 0.68 & --   \\
+    \midrule
+    ubm    & 1.5 & online  & 0.8 & 4 & 0.53 & 0.04 & 0.54 & 0.06 \\
+           &     &         &     & 8 & 0.53 & 0.06 & 0.53 & 0.16 \\
+    plda   & 3   & online  & 0.85 & 4 & 0.43 & 0.04 & 0.44 & 0.04 \\
+           &     &         &     & 8 & 0.43 & 0.07 & 0.42 & 0.11 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -3286,15 +3359,16 @@ for the live demo; the table goes to \code{enrolment.csv}.
 \paragraph{What it shows.}
 \begin{itemize}
   \item In the delayed mode, most enrolled speech gets the right name:
-        86\,\% with \code{ubm} when 4 speakers are enrolled. Online, a name
-        often comes too late for a short turn (about 50\,\%).
-  \item The false acceptance is held at 4 to 6\,\% on dev but not always on
-        eval: with 8 of 12 eval speakers enrolled it reaches 11 to 20\,\%.
+        94\,\% with the delayed model (\code{plda}, \SI{3}{s}) when 4
+        speakers are enrolled. Online, a name often comes too late for a
+        short turn (about 50\,\%).
+  \item The false acceptance is held at 2 to 6\,\% on dev but not always on
+        eval: with 8 of 12 eval speakers enrolled it reaches 12 to 18\,\%.
         With 12 speakers per group, a single pair of similar voices decides
         it; a reliable threshold needs more speakers to calibrate on.
-  \item \code{plda} embeddings name fewer people correctly but keep the
-        false acceptance closer to the target; \code{ubm} the other way
-        round.
+  \item Longer windows name better in the delayed mode (the centroids and
+        the centred windows are cleaner), but worse online, where a
+        \SI{3}{s} window lags even more.
 \end{itemize}
 
 % ---------------------------------------------------------------------------
@@ -3313,7 +3387,7 @@ for the live demo; the table goes to \code{enrolment.csv}.
 
 \begin{lstlisting}
 def run_live(model: DiarizerModel, *, replay: Path | None, output_dir: Path,
-             recluster: bool, delayed: bool = False,
+             recluster: bool, delay_s: float | None = None,
              enrolled: Sequence[EnrolledSpeaker] = (),
              device: int | str | None = None) -> None
 def draw(timeline: Axes, bars: Axes, view: View) -> None
@@ -3435,8 +3509,8 @@ including a wrapper around a pretrained neural model as a reference point;
 \paragraph{Change the clustering.} The online clusterer is used through a
 single method, \code{update(step) -> int | None}, plus \code{centroids()}
 for the naming of enrolled speakers; a replacement with the same two methods
-can be dropped into \code{Diarizer} and \code{cluster\_online}, and the
-delayed mode follows automatically.
+can be dropped into \code{Diarizer}, \code{cluster\_online} and
+\code{DelayedClusterer}, and the delayed mode follows automatically.
 Alternatives that run after the session take the list of steps and return
 one label per step, like \code{cluster\_spectral}.
 
@@ -3505,6 +3579,32 @@ and removed again because they did not help; git history has the code.
         \code{ubm} spectral 0.183 to 0.351): the extra speakers come from
         another corpus with other microphones and rooms, and what the
         LDA learns from them does not separate VCTK voices better.
+  \item[The newest decision as the delayed label.] The first delayed mode
+        showed, after \SI{0.5}{s}, the newest online decision made up to then.
+        Assigning the step to the later centroids from its centred window
+        (\cref{sec:delayed}) is as simple and better: \code{plda} eval DER
+        0.220 to 0.200 at \SI{1.5}{s}, and 0.107 at \SI{3}{s}. With longer
+        delays the old rule got much worse (0.50 at \SI{5}{s}), since it
+        copied a decision made after someone else had started.
+  \item[Restarting the window at pauses.] Dropping the window's frames
+        before every pause of at least 0.1, 0.2 or \SI{0.4}{s}, so that after
+        a change it holds only the new speaker. Dev DER changed by at most
+        0.006 and the confusion right after changes did not fall: the
+        shorter windows after a pause embed worse.
+  \item[Several prototypes per speaker.] Scoring a step against a speaker
+        by its mean top-5 similarity to the speaker's last 200 step embeddings
+        instead of the centroid. Worse in every setting (\code{ubm} online dev
+        0.226 to 0.257--0.309) and overcounting by 1 to 3.6 speakers.
+  \item[Rolling re-clustering for the delayed mode.] Re-running spectral
+        clustering on all steps so far every second and showing the steps
+        that are \code{delay\_s} old, with the new clusters mapped onto the
+        labels already shown. On a partial conversation spectral clustering
+        keeps changing its speaker count, so labels split and swap (eval
+        0.21 to 0.32), also with the count stabilised over several
+        re-clusterings. Refining the online centroids by k-means over all
+        steps so far, or spectral clustering with the online speaker count,
+        matched the delayed mode within 0.005 at every delay: the remaining
+        gap to spectral clustering is the latency.
 \end{description}
 
 % ===========================================================================
@@ -3553,7 +3653,7 @@ the default shown.
                               & \code{confirm\_steps}                  & 2                            & dissimilar steps before a new speaker (tuned)                        \\
                               & \code{merge\_speakers}                 & \code{True}                  & merge online speakers whose centroids reach $\theta$ (tuned)         \\
                               & \code{enrolled\_threshold}             & \code{None}                  & $\theta_\text{enr}$: centroid-to-enrolment cosine that names a speaker; \code{None} = no naming (tuned by \code{evaluate-enrolment}) \\
-                              & \code{delay\_s}                        & 0.5                          & latency of the delayed mode                                          \\
+                              & \code{delay\_s}                        & 2.0                          & latency of the delayed mode (\code{live --delay S} overrides it)     \\
                               & \code{delayed\_threshold}, \dots       & 0.5, 2, \code{True}, \code{None} & threshold, confirmation steps, merging and enrolled threshold of the delayed mode (tuned) \\
     \midrule
     \code{ConversationConfig} & \code{n\_conversations}                & 10                           & per group (dev, eval)                                                \\
