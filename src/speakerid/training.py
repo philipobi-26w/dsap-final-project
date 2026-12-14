@@ -34,6 +34,7 @@ from speakerid.testing import (
     NamingConditions,
     clusterer,
     embed_recordings,
+    parallel_map,
     score_recordings,
 )
 
@@ -101,13 +102,16 @@ def _tune(
     cluster: Clusterer,
     hop_s: float,
 ) -> ClusteringConfig:
-    """The candidate with the lowest pooled DER (the first of equal ones)."""
-    return min(
-        candidates,
-        key=lambda candidate: (
-            total(score_recordings(steps, recordings, cluster, candidate, hop_s)).der
+    """The candidate with the lowest pooled DER (the first of equal ones);
+    the candidates are scored in parallel."""
+    truth = recordings.truth
+    ders = parallel_map(
+        lambda candidate: (
+            total(score_recordings(steps, truth, cluster, candidate, hop_s)).der
         ),
+        candidates,
     )
+    return candidates[ders.index(min(ders))]
 
 
 def tune_clustering(
@@ -153,16 +157,17 @@ def tune_enrolment(
     conditions = NamingConditions(model.groups.dev, dev, model, config)
     clustering = model.clustering
     for mode in NAMING_MODES:
-        scored = [
-            (
-                candidate,
-                conditions.score(mode, candidate, model.embedder, model.features.hop_s),
-            )
-            for candidate in (
-                _with_enrolled_threshold(mode, clustering, t)
-                for t in config.tuning.thresholds
-            )
+        candidates = [
+            _with_enrolled_threshold(mode, clustering, t)
+            for t in config.tuning.thresholds
         ]
+        scores = parallel_map(
+            lambda candidate, mode=mode: conditions.score(
+                mode, candidate, model.embedder, model.features.hop_s
+            ),
+            candidates,
+        )
+        scored = list(zip(candidates, scores, strict=True))
         allowed = [
             (c, e)
             for c, e in scored

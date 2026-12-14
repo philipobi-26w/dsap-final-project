@@ -1,9 +1,11 @@
 """Speaker embeddings of short windows of voiced frames, pretrained on the
 background speakers so that they also separate voices never seen before."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+import joblib
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
@@ -162,15 +164,18 @@ class EmbeddingModel:
         self, background: Sequence[VoicedFrames], *, hop_s: float
     ) -> EmbeddingModel:
         self.scaler = _fit_scaler(background)
-        windows, speakers = [], []
-        for file in background:
-            for window in file_windows(
-                file,
-                _file_rows(file, self.scaler),
-                window_frames=round(self.config.window_s / hop_s),
-            ):
-                windows.append(self._raw(window))
-                speakers.append(file.speaker)
+        # The raw window vectors (UBM supervectors above all) on all cores,
+        # in runs of consecutive files, so their order stays that of the files.
+        window_frames = round(self.config.window_s / hop_s)
+        size = max(1, math.ceil(len(background) / (4 * joblib.cpu_count())))
+        runs = joblib.Parallel(n_jobs=-1)(
+            joblib.delayed(self._raw_windows)(
+                background[i : i + size], window_frames=window_frames
+            )
+            for i in range(0, len(background), size)
+        )
+        windows = [w for run_windows, _ in runs for w in run_windows]
+        speakers = [s for _, run_speakers in runs for s in run_speakers]
         # Cosine scoring needs vectors centred on the background mean. LDA's
         # eigen solver does not centre in transform(), so centre beforehand.
         self.centre = np.mean(windows, axis=0)
@@ -205,6 +210,19 @@ class EmbeddingModel:
         if self.plda is not None:
             return self.plda.llr(a, b)
         return a @ b.T
+
+    def _raw_windows(
+        self, files: Sequence[VoicedFrames], *, window_frames: int
+    ) -> tuple[list[NDArray[np.float64]], list[str]]:
+        """The raw vector and speaker of every window of these files."""
+        windows, speakers = [], []
+        for file in files:
+            for window in file_windows(
+                file, _file_rows(file, self.scaler), window_frames=window_frames
+            ):
+                windows.append(self._raw(window))
+                speakers.append(file.speaker)
+        return windows, speakers
 
     def _raw(self, window: NDArray[np.float64]) -> NDArray[np.float64]:
         if self.config.method in ("ubm", "plda"):

@@ -2,12 +2,14 @@
 the DER of every mode, and how well it names enrolled speakers. Nothing here
 learns; the model and its settings come from ``training``."""
 
+import math
 from collections.abc import Callable, Sequence
 from itertools import product
 
 import joblib
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from speakerid.conversations import (
     build_conversations,
@@ -80,6 +82,15 @@ def embed_recordings(
     return list(joblib.Parallel(n_jobs=-1)(tasks))
 
 
+def parallel_map[T, R](function: Callable[[T], R], items: Sequence[T]) -> list[R]:
+    """``function`` of every item, on all cores, in order. The items go out in
+    about two batches per core, so what ``function`` holds (the steps, the
+    truth) is pickled once per batch rather than once per item."""
+    batch_size = max(1, math.ceil(len(items) / (2 * joblib.cpu_count())))
+    tasks = (joblib.delayed(function)(item) for item in items)
+    return list(joblib.Parallel(n_jobs=-1, batch_size=batch_size)(tasks))
+
+
 type Clusterer = Callable[[Sequence[Step], ClusteringConfig], list[int | None]]
 
 
@@ -102,16 +113,14 @@ def clusterer(mode: Mode, embedder: Embedder) -> Clusterer:
 
 def score_recordings(
     steps: list[list[Step]],
-    recordings: Recordings,
+    truth: Sequence[NDArray[np.str_]],
     cluster: Clusterer,
     clustering: ClusteringConfig,
     hop_s: float,
 ) -> list[DiarizationScores]:
     return [
-        score_diarization(
-            truth, frame_labels(s, cluster(s, clustering), len(truth), hop_s)
-        )
-        for s, truth in zip(steps, recordings.truth, strict=True)
+        score_diarization(t, frame_labels(s, cluster(s, clustering), len(t), hop_s))
+        for s, t in zip(steps, truth, strict=True)
     ]
 
 
@@ -153,7 +162,7 @@ def score_mode(
     error pooled over the recordings."""
     cluster = clusterer(mode, embedder)
     return mode_setting(mode, clustering) | _row(
-        score_recordings(steps, recordings, cluster, clustering, hop_s)
+        score_recordings(steps, recordings.truth, cluster, clustering, hop_s)
     )
 
 
@@ -250,7 +259,7 @@ def _shown(
 
 
 class NamingConditions:
-    """A group's steps, recordings and enrolled speakers, with who of them is
+    """A group's steps, truth and enrolled speakers, with who of them is
     enrolled per random set: what naming is scored on."""
 
     def __init__(
@@ -260,7 +269,7 @@ class NamingConditions:
         model: DiarizerModel,
         config: ExperimentConfig,
     ) -> None:
-        self.recordings = recordings
+        self.truth = recordings.truth
         self.steps = embed_recordings(
             recordings,
             model.embedder,
@@ -286,7 +295,7 @@ class NamingConditions:
             if n_enrolled is not None and n != n_enrolled:
                 continue
             enrolled = [self.enrolled[s] for s in who]
-            for s, truth in zip(self.steps, self.recordings.truth, strict=True):
+            for s, truth in zip(self.steps, self.truth, strict=True):
                 shown = _shown(s, mode, clustering, embedder, enrolled)
                 scores.append(
                     score_enrolment(
@@ -308,25 +317,30 @@ def evaluate_enrolment(
     orders). Enrolment does not change the clustering, so the DER is that of
     ``evaluate``."""
     conditions = NamingConditions(speakers, recordings, model, config)
-    rows = []
-    for mode, n in product(NAMING_MODES, config.enrolment.n_enrolled):
-        named = conditions.score(
-            mode,
+    rows = list(product(NAMING_MODES, config.enrolment.n_enrolled))
+    scores = parallel_map(
+        lambda row: conditions.score(
+            row[0],
             model.clustering,
             model.embedder,
             model.features.hop_s,
-            n_enrolled=n,
-        )
-        clustering = (
-            model.clustering if mode == "online" else as_delayed(model.clustering)
-        )
-        rows.append(
+            n_enrolled=row[1],
+        ),
+        rows,
+    )
+    return pd.DataFrame(
+        [
             {
                 "mode": mode,
                 "n_enrolled": n,
-                "enrolled_threshold": clustering.enrolled_threshold,
+                "enrolled_threshold": (
+                    model.clustering
+                    if mode == "online"
+                    else as_delayed(model.clustering)
+                ).enrolled_threshold,
                 "identification_accuracy": named.identification_accuracy,
                 "false_acceptance": named.false_acceptance,
             }
-        )
-    return pd.DataFrame(rows)
+            for (mode, n), named in zip(rows, scores, strict=True)
+        ]
+    )
