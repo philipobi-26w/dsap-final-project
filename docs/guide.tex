@@ -191,7 +191,7 @@ learning are used: no neural networks.
         speech~\cite{yamagishi2019vctk}, 84 speakers are set aside as
         background speakers. Their recordings, one speaker per file, are cut into
         \emph{frames} of \SI{30}{ms}, one every \SI{10}{ms}, and each frame is
-        described by 63 numbers (the shape of its spectrum, the pitch, and how
+        described by 42 numbers (the shape of its spectrum, the pitch, and how
         both change over time). From these frames the embedding function is
         learned. No conversation is needed for this, and no test speaker is ever
         involved.
@@ -221,7 +221,7 @@ How a window of frames becomes an embedding is the heart of the system. Four
 the evaluation can show what each idea buys:
 
 \begin{description}[font=\normalfont\ttfamily]
-  \item[stats] The average and the spread of each of the 63 numbers over the
+  \item[stats] The average and the spread of each of the 42 numbers over the
         window. Nothing is learned from speaker labels; this is the baseline.
   \item[lda] The same summary, then projected onto the directions in which,
         among the background speakers, one voice differs from another, and away
@@ -287,7 +287,7 @@ All of them are settings of the code with these defaults.
     \midrule
     sample rate             & \SI{16}{kHz}                      & all audio is resampled to this (VCTK is \SI{48}{kHz})                                                           \\
     frame, hop              & \SI{30}{ms}, \SI{10}{ms}          & one description of the sound every \SI{10}{ms}, each from \SI{30}{ms} of audio                                   \\
-    numbers per frame       & $D = 63$                          & 60 for the shape of the spectrum and its change over time, 3 for the pitch, its change and how clearly voiced the frame is \\
+    numbers per frame       & $D = 42$                          & 39 for the shape of the spectrum and its change over time, 3 for the pitch, its change and how clearly voiced the frame is \\
     step $\Delta$           & \SI{0.25}{s}                      & one speaker decision every 25 frames                                                                            \\
     window $W$              & \SI{1.5}{s} (tuned: 0.75, 1.5, 3) & how much past speech each embedding summarises; also sets how late a change of speaker shows online             \\
     look-ahead              & \SI{72}{ms}                       & how far the online system may look beyond the present                                                           \\
@@ -308,45 +308,49 @@ fraction of the speech time that is attributed wrongly. It has three parts:
 speaker). Since the system's ``Speaker~1'' is whoever spoke first, each
 found speaker is first matched to the true speaker it overlaps most.
 
-\Cref{tab:headline} shows the full run of 13 December 2026 on the eval
-conversations, for the window length each method and mode chose on the dev
-conversations.
+\Cref{tab:headline} shows the full run of 14 December 2026 (13 MFCCs, the
+Silero VAD) on the eval conversations, for the window length each method
+and mode chose on the dev conversations.
 
 \begin{table}[htbp]
   \centering
   \small
   \caption{Eval DER (lower is better) of the setting with the lowest dev DER,
-    per method and mode. Online chose $W = \SI{1.5}{s}$ for every method,
-    delayed and spectral $W = \SI{3}{s}$. Missed speech is
-    about 2\,\% and false alarm 2.4\,\% in every cell; the rest is speaker
-    confusion.}
+    per method and mode. Every mode chose $W = \SI{1.5}{s}$ except
+    \code{stats} spectral ($W = \SI{3}{s}$). Missed speech is about
+    18\,\% and false alarm about 3\,\% in every cell (the Silero VAD's
+    missed frames at word boundaries set the floor); the rest is speaker
+    confusion, where the methods differ.}
   \label{tab:headline}
   \begin{tabular}{@{}l c c c@{}}
     \toprule
     Method                                          & Online        & Delayed       & Spectral      \\
     \midrule
-    \code{stats}: window statistics, no pretraining & 0.47          & 0.35          & 0.36          \\
-    \code{lda}: statistics projected by LDA         & 0.39          & 0.28          & 0.11          \\
-    \code{ubm}: deviations from the average voice + LDA & 0.28      & 0.18          & 0.08          \\
-    \code{plda}: \code{ubm} with a learned score    & \textbf{0.28} & \textbf{0.11} & \textbf{0.07} \\
+    \code{stats}: window statistics, no pretraining & 0.44          & 0.40          & 0.30          \\
+    \code{lda}: statistics projected by LDA         & 0.38          & 0.35          & 0.27          \\
+    \code{ubm}: deviations from the average voice + LDA & 0.36      & 0.31          & 0.22          \\
+    \code{plda}: \code{ubm} with a learned score    & \textbf{0.29} & \textbf{0.26} & \textbf{0.22} \\
     \bottomrule
   \end{tabular}
 \end{table}
 
-Learning from other speakers clearly helps, and describing a voice sound
-class by sound class (\code{ubm}, \code{plda}) is best; the learned score
-adds most when the speakers are known from more than the past. Two seconds
-of delay cut the online error by 60\,\% with \code{plda}, and re-grouping
-afterwards with spectral clustering cuts it to a quarter. Almost all of the
-remaining online error is the late switch after a change of speaker. \Cref{fig:demo} shows
-what the result looks like on one eval conversation.
+Learning from other speakers helps, and describing a voice sound class by
+sound class (\code{ubm}, \code{plda}) is best; the learned score adds most
+online. But the totals are dominated by the $\approx$18\,\% of speech the
+VAD misses, in every cell alike, so the methods separate mainly in their
+confusion (online: \code{stats} 0.23, \code{plda} 0.08). Two seconds of
+delay cut the \code{plda} total from 0.29 to 0.26 (confusion 0.08 to 0.05),
+and spectral clustering after the session to 0.22 (confusion 0.01); both
+remove most of the late switch after a change of speaker, which is the
+remaining online confusion. \Cref{fig:demo} shows what the result looks
+like on one eval conversation.
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{demo_timeline.pdf}
   \caption{One eval conversation: the true speakers (top), the online labels
-    of the saved online model (\code{ubm}, $W = \SI{1.5}{s}$), the delayed
-    labels of the saved delayed model (\code{plda}, $W = \SI{3}{s}$), and the
+    of the saved online model (\code{plda}, $W = \SI{1.5}{s}$), the delayed
+    labels of the saved delayed model (also \code{plda}, $W = \SI{1.5}{s}$), and the
     spectral re-clustering of the online model's steps (bottom). Colours of
     different rows are not related, since the system does not know the
     speakers' identities.}
@@ -354,9 +358,10 @@ what the result looks like on one eval conversation.
 \end{figure}
 
 Naming works well in the delayed mode: with 4 of the 12 eval speakers
-enrolled, 94\,\% of their speech was shown with their own name, while
-4.5\,\% of the other speakers' speech was wrongly given an enrolled name.
-Online, the names often come too late for short turns (about 50\,\%).
+enrolled, 81\,\% of their speech was shown with their own name, while
+11\,\% of the other speakers' speech was wrongly given an enrolled name.
+Online it is nearly as good (74\,\%), the names only sometimes coming too
+late for short turns.
 
 \paragraph{Limits.} The conversations are simulated from clean studio
 recordings, with exact silence between sentences, each speaker recorded in a
@@ -415,7 +420,7 @@ side experiment, whose results and write-up go to
     \code{protocol}      & every configuration and every structure passed between stages                         & dataclasses, \code{Embedder}               \\
     \code{data}          & download VCTK, read speaker metadata, draw speaker groups, list and load audio & \code{split\_speakers}, \code{load\_audio} \\
     \code{features}      & MFCC, pitch, zero-crossing rate, energy per frame; causal streaming extraction; cache & \code{StreamingFeatures}                   \\
-    \code{vad}           & speech frames (adaptive energy threshold) and voiced frames                           & \code{Vad}                                 \\
+    \code{vad}           & speech frames (pretrained Silero VAD) and voiced frames                               & \code{SileroVad}                           \\
     \code{embedding}     & normaliser, UBM, window statistics, supervectors, LDA, PLDA                           & \code{EmbeddingModel}                      \\
     \code{streaming}     & steps from frames; the complete audio-to-timeline chain                               & \code{StepEmbedder}, \code{Diarizer}       \\
     \code{diarization}   & online, delayed and spectral clustering, naming of enrolled speakers, spans, talk-time statistics & \code{OnlineClusterer}                     \\
@@ -694,29 +699,29 @@ Pretraining fits the embedding function on the background speakers
   \item[\nodenum{5}] \textbf{\code{embedding.voiced\_frames}} keeps the
         voiced frames of a file (a pitch was found and the zero-crossing rate is
         below 0.2) and stacks their MFCCs with deltas, pitch in semitones, pitch
-        change and voicing probability into rows of $D = 63$ numbers. Only
+        change and voicing probability into rows of $D = 42$ numbers. Only
         voiced frames describe a voice well; consonants and pauses mostly add
         noise.
   \item[\nodenum{6}] \textbf{\code{tuple[VoicedFrames]}}: one entry per
-        background file, with the speaker ID, the $n \times 63$ feature matrix
+        background file, with the speaker ID, the $n \times 42$ feature matrix
         and the frame index of every row. The speaker ID is what LDA and PLDA
         learn from.
   \item[\nodenum{7}] \textbf{\code{embedding.fit\_ubm},
           \code{fit\_embedder}} fit the embedding function in up to four layers:
         \begin{itemize}
           \item A \emph{z-score} normaliser: the mean and standard deviation of
-                each of the 63 numbers over all background frames, so that every
+                each of the 42 numbers over all background frames, so that every
                 feature counts in units of its typical spread.
           \item Each file is cut into half-overlapping windows of length $W$,
                 and each window becomes a raw vector. For \code{stats} and
-                \code{lda}: the mean and standard deviation of each feature (126
+                \code{lda}: the mean and standard deviation of each feature (84
                 numbers). For \code{ubm} and \code{plda}: a \emph{supervector}.
                 The UBM, a mixture of 64 Gaussians fitted once to up to 200\,000
                 background frames, models everyone's speech, one component per
                 rough class of sounds. For a window, each component's mean is
                 shifted towards the window's frames that fall to it, only as far
                 as their number justifies (\emph{MAP adaptation}), and the 64
-                shifts are stacked into $64 \times 63 = 4032$ numbers.
+                shifts are stacked into $64 \times 42 = 2688$ numbers.
           \item The raw vectors are centred on their background mean. For
                 \code{lda}, \code{ubm} and \code{plda}, linear discriminant
                 analysis, fitted with the speaker IDs as classes, projects them
@@ -756,14 +761,13 @@ and the evaluation both run this path.
         \SI{72}{ms} for the future: the only look-ahead of the online system.
         The features are the same as in node~\nodenum{4}.
   \item[\nodenum{11}] \textbf{\code{FrameFeatures}}: per frame, the MFCCs
-        with deltas ($n \times 60$), the pitch (NaN where unvoiced), its delta,
+        with deltas ($n \times 39$), the pitch (NaN where unvoiced), its delta,
         the voicing probability, the zero-crossing rate and the energy.
   \item[\nodenum{12}] \textbf{\code{streaming.StepEmbedder}} does three
-        things. Its \code{vad.Vad} (voice activity detection) marks each frame
-        as speech if its energy is at least \SI{12}{dB} above a running estimate
-        of the noise floor (a low quantile of the last \SI{20}{s}), so that it
-        adapts to the microphone gain, and as voiced by the rule of
-        node~\nodenum{5}. The voiced frames are normalised with the
+        things. Its VAD (\code{vad.SileroVad}, voice activity detection,
+        node~\nodenum{5}) marks each frame as speech by the decision of the
+        \SI{32}{ms} audio chunk holding its centre, and as voiced if it also
+        meets the rule of node~\nodenum{5}. The voiced frames are normalised with the
         \code{Embedder} of node~\nodenum{8}. Every 25 frames (\SI{0.25}{s}) it
         emits a step: speech if at least half of its frames are speech, and in
         speech the embedding of the voiced frames of the last $W$ seconds,
@@ -933,7 +937,7 @@ found so far with ``Speaker~$k$'' for everyone else.
     \node[font=\footnotesize, anchor=north, align=center] (setitle) at (9.45, 0.38)
     {\textbf{StepEmbedder}\\\scriptsize window rows, speech flags};
     \node[stage, text width=3.0cm, font=\scriptsize] (vad) at (9.45, -1.0)
-    {\textbf{Vad}: noise floor};
+    {\textbf{SileroVad}: speech chunks};
     \node[fitted, text width=3.0cm, font=\scriptsize] (emb) at (9.45, -1.95)
     {\textbf{Embedder} (shared)};
     \node[stage, text width=3.4cm, anchor=north west] (oc) at (12.3, 0.4)
@@ -956,7 +960,7 @@ found so far with ``Speaker~$k$'' for everyone else.
 \section{What the evaluation shows}
 \label{sec:results}
 
-The full run of 13 December 2026 used the defaults: 84 background speakers
+The full run of 14 December 2026 used the defaults: 84 background speakers
 with 100 files each, 10 dev and 10 eval conversations of 3 speakers (about
 \SI{110}{s} each), steps of \SI{0.25}{s}, windows of 0.75, 1.5 and
 \SI{3}{s}, and a delay of \SI{2}{s}. \Cref{fig:dermethod} shows the eval
@@ -981,51 +985,52 @@ cell are in \cref{tab:eval}.
 \end{figure}
 
 \begin{itemize}
-  \item Missed speech and false alarm are small and the same for all
-        methods, since they depend only on the VAD; almost all of the error is
-        confusion between speakers.
+  \item Missed speech ($\approx$18\,\%) and false alarm ($\approx$3\,\%)
+        are the same for all methods, since they depend only on the VAD;
+        the methods differ in confusion, which is the smaller part of the
+        total now.
   \item Speaker-discriminative pretraining helps: \code{lda} beats
         \code{stats}, and \code{ubm} and \code{plda} beat both. PLDA scoring
-        matters little online, where each step is compared with a few
-        centroids, and most in re-clustering, where all pairs of steps are
-        compared.
-  \item Online, the window length hardly matters for \code{plda} (0.28):
-        longer windows embed more reliably but react later to a change of
-        speaker. The delayed mode removes that trade-off, since it judges each
-        step from a window centred on it, with the speakers as known
-        \SI{2}{s} later: it is best with \SI{3}{s} windows and cuts the online
-        DER from 0.28 to 0.11 with \code{plda} (0.18 with \code{ubm}), close
-        to spectral clustering after the session (0.07).
-  \item Longer delays hardly help: on cached steps, 5 or \SI{10}{s} instead
-        of \SI{2}{s} lowered the \code{plda} eval DER at \SI{3}{s} from 0.107
-        to 0.090, within the noise on dev. Labelling every step with the
-        session's final centroids reached 0.060, so the remaining gap to
-        spectral clustering is the latency, not the clustering method.
-  \item Spectral clustering is best with long windows, which it can
-        centre on each step. It picks the number of speakers from the
-        eigengap and gets it right almost always with the pretrained
-        embeddings.
-  \item When the eigengap picks the wrong number, though, whole
-        conversations go wrong: \code{lda} at \SI{1.5}{s} scores 0.527 on
-        eval against 0.268 on dev.
+        helps most online (each step is compared with a few centroids, and
+        a better score delays opening a spurious speaker) and least in
+        re-clustering, where all pairs of steps are compared either way.
+  \item Online, the window length hardly matters for \code{plda} between
+        \SI{0.75}{s} and \SI{1.5}{s} (eval 0.29 both): longer windows embed
+        more reliably but react later to a change of speaker, and
+        \SI{3}{s} is clearly worse online (0.38). The delayed mode removes
+        that trade-off, since it judges each step from a window centred on
+        it, with the speakers as known \SI{2}{s} later: with \code{plda} it
+        cuts the online confusion from 0.08 to 0.05 (0.255 overall), close
+        to spectral clustering after the session (confusion 0.01).
+  \item Longer delays hardly help: delays beyond \SI{2}{s}, and labelling
+        every step with the session's final centroids, were tried on an
+        earlier version of the pipeline and gave no further gain beyond
+        the noise on dev, so the remaining gap to spectral clustering is
+        the latency, not the clustering method.
+  \item Spectral clustering centres its windows on each step, so longer
+        windows should suit it, but on this run \SI{1.5}{s} was already
+        best on dev for the pretrained methods. It picks the number of
+        speakers from the eigengap and gets it right almost always
+        (speaker-count error 0.0--0.2 for \code{ubm} and \code{plda}).
   \item With 10 conversations per group the numbers carry noticeable
         noise; differences of a few points should not be over-interpreted.
 \end{itemize}
 
-\paragraph{The saved models.} The lowest online dev DER was \code{ubm} at
-$W = \SI{1.5}{s}$ (0.226, just ahead of \code{plda} at 0.229), so
-\code{model.joblib} holds that embedder, with the online threshold
-$\theta = 0.2$, 6 confirmation steps and no merging. The lowest delayed dev
-DER was \code{plda} at $W = \SI{3}{s}$ (0.081), so
-\code{model-delayed.joblib} holds that one, with $\theta = -10$, 6
-confirmation steps, no merging and a delay of \SI{2}{s}.
+\paragraph{The saved models.} The lowest online dev DER was \code{plda} at
+$W = \SI{1.5}{s}$ (0.275), so \code{model.joblib} holds that embedder, with
+the online threshold $\theta = -13$ (a PLDA log-likelihood ratio), 2
+confirmation steps and no merging. The lowest delayed dev DER was also
+\code{plda} at $W = \SI{1.5}{s}$ (0.234), so \code{model-delayed.joblib}
+holds the same embedder with the delayed threshold $\theta = -13$, 2
+confirmation steps, no merging and a delay of \SI{2}{s}; the two saved
+models differ only in which mode's settings \code{live.py} uses.
 
-\paragraph{Naming.} With the delayed model (\code{plda}, $W = \SI{3}{s}$)
-and 4 of 12 speakers enrolled, 94\,\% of the enrolled speakers' eval speech
-got the right name and 4.5\,\% of the others' speech an enrolled name
-($\theta_\text{enr} = 0.45$). Online, names often come too late for a short
-turn (54\,\% with the online model). The false acceptance was held at 2 to
-6\,\% on dev but reached 12 to 18\,\% on eval with 8 speakers enrolled: with
+\paragraph{Naming.} With the delayed model (\code{plda}, $W = \SI{1.5}{s}$)
+and 4 of 12 speakers enrolled, 81\,\% of the enrolled speakers' eval speech
+got the right name and 11\,\% of the others' speech an enrolled name
+($\theta_\text{enr} = 0.45$). Online, names come in time for 74\,\% (with
+$\theta_\text{enr} = 0.5$). The false acceptance was held at 1 to 6\,\% on
+dev but reached 11 to 17\,\% on eval for the \SI{1.5}{s} models: with
 12 speakers per group, a single pair of similar voices decides it
 (\cref{tab:enrolment}).
 
@@ -1348,7 +1353,7 @@ needs no resampling.
 
 \begin{atglance}
   \textbf{Module} \code{features.py}. \textbf{Config} \code{FeatureConfig}
-  (\SI{16}{kHz}, frame \SI{30}{ms}, hop \SI{10}{ms}, 20 MFCCs from 40 mel
+  (\SI{16}{kHz}, frame \SI{30}{ms}, hop \SI{10}{ms}, 13 MFCCs from 40 mel
   bands, delta order 2). \textbf{In} mono audio, a whole signal or blocks of
   any size. \textbf{Out} \code{FrameFeatures}, six arrays with one entry per
   frame. \textbf{Role} nodes \nodenum{4} and \nodenum{10}; the
@@ -1463,10 +1468,10 @@ ripples depend more on the individual vocal tract than on the words.
     \node[stage, right=of f] (m) {40 mel\\filters};
     \node[stage, right=of m] (l) {$10\log_{10}$};
     \node[stage, right=of l] (d) {DCT-II,\\keep 20};
-    \node[data, right=of d] (c) {$\vect{c}_t$\\20};
+    \node[data, right=of d] (c) {$\vect{c}_t$\\13};
     \foreach \a/\b in {x/w, w/f, f/m, m/l, l/d, d/c} \draw[flow] (\a) -- (\b);
   \end{tikzpicture}
-  \caption{From one frame to its 20 MFCCs.}
+  \caption{From one frame to its 13 MFCCs.}
   \label{fig:mfcc}
 \end{figure}
 
@@ -1506,7 +1511,7 @@ differs between speakers. \code{librosa.feature.delta} estimates the first
 and second time derivative of every coefficient by a Savitzky--Golay fit
 over \code{DELTA\_WIDTH} $= 9$ frames, $t-4, \dots, t+4$:
 $\Delta\vect{c}_t$ and $\Delta^2\vect{c}_t$. They are appended to the MFCCs
-(\code{delta\_order} $= 2$), giving 60 numbers per frame. Their window means
+(\code{delta\_order} $= 2$), giving 39 numbers per frame. Their window means
 are close to zero, but their spread over a window still describes the
 voice. They need four frames of look-ahead (\cref{sec:streaming-features}).
 
@@ -1521,7 +1526,7 @@ finite on every voiced frame. Finally, pYIN's voicing probability, how
 sure it is that a frame is periodic, is kept as a feature: breathy and
 creaky voices are less clearly periodic than others. With pitch in
 semitones, its delta and the voicing, every voiced frame is described by
-$D = 60 + 3 = 63$ numbers.
+$D = 39 + 3 = 42$ numbers.
 
 \code{extract\_features} computes all of them on a signal and trims them to a
 common number of frames. It is the only place that calls librosa's feature
@@ -1636,21 +1641,26 @@ file path (so two copies of the corpus do not share entries).
 \label{sec:vad}
 
 \begin{atglance}
-  \textbf{Module} \code{vad.py}. \textbf{Config} \code{VadConfig} (margin
-  \SI{12}{dB}, floor quantile 5\,\%, history \SI{20}{s}, maximum
-  zero-crossing rate 0.2). \textbf{In} \code{FrameFeatures}. \textbf{Out}
-  \code{VadMasks(speech, voiced)} and the stacked $(n, 63)$ rows of selected
-  frames. \textbf{Role} speech versus silence for the timeline, voiced
-  frames for the embeddings (nodes \nodenum{5} and \nodenum{12}).
+  \textbf{Module} \code{vad.py}. \textbf{Config} \code{VadConfig} (method
+  \code{silero} by default, or \code{energy}; maximum zero-crossing rate 0.2;
+  the energy margin and floor settings matter only for the energy method).
+  \textbf{In} the audio samples (for Silero) and \code{FrameFeatures}.
+  \textbf{Out} \code{VadMasks(speech, voiced)} and the stacked $(n, 42)$ rows
+  of selected frames. \textbf{Role} speech versus silence for the timeline,
+  voiced frames for the embeddings (nodes \nodenum{5} and \nodenum{12}).
 \end{atglance}
 
 \begin{lstlisting}
 class VadMasks(NamedTuple):
-    speech: NDArray[np.bool_]    # loud enough: speech vs silence on the timeline
+    speech: NDArray[np.bool_]    # speech vs silence on the timeline
     voiced: NDArray[np.bool_]    # pitched, not noise-like: the frames that are embedded
 
-class Vad:
+class SileroVad:                                  # the default (VadConfig.method)
     def __init__(self, config: VadConfig, features: FeatureConfig) -> None
+    def push_audio(self, samples: NDArray[np.float32]) -> None
+    def finish(self) -> None                      # decide the last, partial chunk
+    def masks(self, frames: FrameFeatures) -> VadMasks
+class Vad:                                        # the energy VAD, for comparison
     def masks(self, frames: FrameFeatures) -> VadMasks
 def voiced(frames: FrameFeatures, config: VadConfig) -> NDArray[np.bool_]
 def stack_features(frames: FrameFeatures, mask: NDArray[np.bool_]) -> NDArray[np.float64]
@@ -1663,70 +1673,97 @@ its zero-crossing rate is below 0.2, and uses only those frames. That one
 rule answers two different questions, which this code separates:
 
 \begin{align*}
-  \text{speech}_t & = \bigl[\,10 \log_{10} E_t > F_t + \text{margin}\,\bigr]
-                  &                                                          & \text{is anyone speaking? (decides the timeline)}  \\
+  \text{speech}_t & = \bigl[\,\text{Silero(chunk of }t\text{)}\bigr]
+                  &                                                          & \text{anyone speaking? (the timeline)}  \\
   \text{voiced}_t & = \bigl[\,Z_t < 0.2\,\bigr] \wedge
-  \bigl[\,f_{0,t} \text{ is not NaN}\,\bigr]
-                  &                                                          & \text{which frames describe the voice? (embedded)}
+  \bigl[\,f_{0,t} \text{ is not NaN}\,\bigr] \wedge \text{speech}_t
+                  &                                                          & \text{frames that are embedded}
 \end{align*}
 
 The split was a lesson from the first version, which treated only voiced
 frames as speech: only about half of all speech frames are voiced (the rest
 are consonants, short pauses between words and onsets), so a third of the
 speech went missing from the timeline. Now speech versus silence is decided
-by energy alone, and the voiced frames are used only to compute the
+by the VAD alone, and the voiced frames are used only to compute the
 embeddings.
 
-\subsection{Speech: an energy threshold that follows the noise floor}
+\subsection{Speech: the pretrained Silero VAD}
 
-A fixed energy threshold depends on the recording level: the same voice is
-\SI{20}{dB} louder on one microphone than on another. The threshold is
-therefore relative to a running estimate of the background noise:
+Speech detection is the Silero VAD, a small pretrained neural network that
+decides on \SI{32}{ms} chunks of audio (\code{CHUNK} $= 512$ samples at
+\SI{16}{kHz}) with recurrent state, causally. It is the one neural model in
+the pipeline, admitted as an explicit exception to the classical-only
+rule.
 
-\begin{enumerate}
-  \item The frame level in decibels is $10\log_{10}(E_t + 10^{-30})$,
-        clamped at \code{SILENCE\_DB} $= \SI{-120}{dB}$ so that the digital
-        silence of the synthetic conversations does not produce $-\infty$.
-  \item The noise floor $F_t$ is the 5\,\% quantile of the levels of the last
-        \SI{20}{s} (2000 frames, a \code{deque} with a maximum length). In any
-        stretch of conversation, at least 5\,\% of the frames are pauses, so a
-        low quantile tracks the pause level.
-  \item A frame is speech if its level exceeds $F_t + \SI{12}{dB}$.
-\end{enumerate}
+Why not decide speech by energy, as the first version did? That VAD put a
+threshold \SI{12}{dB} above a running noise floor (the 5\,\% quantile of the
+last \SI{20}{s} of frame levels), which handles microphone gain but not
+noise, reverberation or a laptop microphone: in the audio-quality
+experiment its floor rode up on hiss and missed up to 45\,\% of speech, and
+in the digital-silence pauses of the synthetic conversations the floor
+collapsed to \SI{-120}{dB}, so the room tone at every file edge counted as
+speech (false alarms of 40--73\,\% of pause frames). Silero needs no
+threshold of ours at all: it returns a speech probability per chunk, and
+hysteresis turns it into decisions (speech starts at 0.5 and ends below
+0.35). In \code{experiments/vad.py} (clean, noise at \SI{15}{dB} and
+\SI{5}{dB} SNR, reverberation, a laptop microphone), swapping only the
+speech mask cut the mean eval DER from 0.66 to 0.44, and Silero's false
+alarms were 2--6\,\% of pause frames in every condition. It is also cheap:
+about 98 CPU-seconds for 4.21 hours of audio ($\approx$155$\times$ real
+time on one core). The cost is missed frames at word boundaries (17--20\,\%
+of talk frames), most of which still land in steps that are half speech.
 
 \begin{lstlisting}
+def push_audio(self, samples):
+    if self._model is None:                       # first use in this process
+        self._model = _silero_model()             # one model per worker process
+        self._model.reset_states()
+    self._buffer = np.concatenate([self._buffer, samples])
+    while len(self._buffer) >= self._chunk:       # chunks on the global sample grid
+        self._decide(self._buffer[:self._chunk])
+        self._buffer = self._buffer[self._chunk:]
+
 def masks(self, frames):
-    level = energy_db(frames)
-    threshold = np.empty_like(level)
-    for i, value in enumerate(level):
-        self._history.append(float(value))
-        if self._n_seen % CHUNK_FRAMES == 0:            # on the global frame grid
-            history = np.fromiter(self._history, float)
-            self._threshold = float(np.quantile(history, self.config.floor_quantile)) \
-                              + self.config.margin_db
-        self._n_seen += 1
-        threshold[i] = self._threshold
-    return VadMasks(speech=level > threshold, voiced=voiced(frames, self.config))
+    centres = (self._frame + np.arange(frames.n_frames)) * self._features.hop_length
+    chunk_of = centres // self._chunk             # the chunk holding each frame's centre
+    speech = np.asarray(self._decisions, dtype=bool)[chunk_of]
+    self._frame += frames.n_frames
+    return VadMasks(speech=speech, voiced=voiced(frames, self._config) & speech)
 \end{lstlisting}
 
-The threshold is recomputed once every 10 frames, counted from the start of
-the session, not once per call. A call with 10 frames and ten calls with one
-frame each therefore give the same masks, which keeps the stream
-independent of the block size. The floor needs some pauses in its history:
-in the first seconds of a session that starts with continuous speech, the
-estimate can sit too high and miss quiet speech until the first pauses have
-been seen.
+Chunks are cut on the global sample grid, and a frame takes the decision of
+the chunk holding its centre, so the masks do not depend on how the audio
+arrives in blocks, exactly as with the features (\cref{sec:features}).
+This works in the stream because the features lag the audio by their
+$\approx$\SI{70}{ms} of look-ahead: by the time a frame is emitted, the
+chunk holding its centre (which ends at most \SI{32}{ms} later) has been
+decided. At the end of a stream, \code{finish()} decides the last, partial
+chunk, zero-padded, so the final frames get a decision too. One model per
+process, reset when a stream starts: streams run one at a time in a
+process (the live session, or one recording per joblib worker), so the
+shared recurrent state is never interleaved. Torch and the model are
+imported lazily, as with PLDA's speechbrain, so paths that never detect
+speech (background pretraining) do not pay for them.
+
+The energy VAD remains, behind \code{VadConfig.method = "energy"}: it is
+the baseline of \code{experiments/vad.py} and of the audio-quality
+experiment, both of which pin it explicitly. It needs only the frame
+energies, \code{level > floor + margin}, with the floor recomputed once
+every 10 frames on the global frame grid.
 
 \subsection{Voiced frames}
 
 A frame is voiced if its zero-crossing rate is below 0.2 and pYIN found a
-pitch. The zero-crossing rate is a ratio and needs no recalibration. No
-energy condition is needed: pitched frames lie well above the noise floor,
+pitch; in the stream it must also be speech, so Silero gates the embedding
+frames too. The zero-crossing rate is a ratio and needs no recalibration.
+No energy condition is needed: pitched frames are speech by construction,
 and the background files used for training are trimmed recordings without
-pauses, from which no floor could be estimated. With the same rule in
-training and in streaming, both select frames the same way.
-\code{stack\_features} returns the selected frames as an $(n, 63)$ matrix,
-the representation every later stage uses: the 60 MFCCs and deltas, the
+pauses. Training therefore selects by pitch and zero-crossing rate alone,
+as it always has; the Silero gate applies only in the stream, which is how
+the VAD experiment measured it.
+
+\code{stack\_features} returns the selected frames as an $(n, 42)$ matrix,
+the representation every later stage uses: the 39 MFCCs and deltas, the
 pitch in semitones (\code{librosa.hz\_to\_midi}), its delta and the voicing
 probability (\cref{sec:features}). Frames with NaN pitch could not be
 stacked into such a matrix anyway.
@@ -1754,8 +1791,8 @@ def fit_embedder(background, config, *, hop_s: float, ubm=None) -> EmbeddingMode
 
 class EmbeddingModel:                       # satisfies protocol.Embedder
     def fit(self, background, *, hop_s) -> EmbeddingModel
-    def normalise(self, features) -> NDArray      # (n, 63) -> (n, 63)
-    def embed(self, window) -> NDArray            # (n, 63) -> (d,), unit length
+    def normalise(self, features) -> NDArray      # (n, 42) -> (n, 42)
+    def embed(self, window) -> NDArray            # (n, 42) -> (d,), unit length
     def similarity(self, a, b) -> NDArray         # (n, d), (m, d) -> (n, m)
 
 def fit_plda(vectors, speakers) -> PldaScorer     # method "plda"
@@ -1780,12 +1817,12 @@ similarity by a learned score (\cref{sec:plda}).
 \begin{figure}[htbp]
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \node[data] (win) at (0, 0) {window\\$(n, 63)$};
+    \node[data] (win) at (0, 0) {window\\$(n, 42)$};
     \foreach \y/\m in {1.3/stats, 0/lda, -1.3/ubm}
     \node[font=\scriptsize\ttfamily, anchor=south] at (1.6, \y) {\m};
-    \node[stage, text width=2.1cm] (s1) at (3.3, 1.3) {mean, std (126)};
-    \node[stage, text width=2.1cm] (s2) at (3.3, 0) {mean, std (126)};
-    \node[stage, text width=2.1cm] (s3) at (3.3, -1.3) {UBM supervector (4032)};
+    \node[stage, text width=2.1cm] (s1) at (3.3, 1.3) {mean, std (84)};
+    \node[stage, text width=2.1cm] (s2) at (3.3, 0) {mean, std (84)};
+    \node[stage, text width=2.1cm] (s3) at (3.3, -1.3) {UBM supervector (2688)};
     \foreach \i in {1, 2, 3} {
         \node[stage] (c\i) at (6.0, {1.3 - 1.3*(\i-1)}) {$-\,\bar{\vect{s}}$};
         \draw[flow] (s\i) -- (c\i);
@@ -1813,7 +1850,7 @@ similarity by a learned score (\cref{sec:plda}).
 
 \subsection{Normalisation and training windows}
 
-\paragraph{Why normalise.} The 63 features come in very different units
+\paragraph{Why normalise.} The 42 features come in very different units
 and ranges.
 Everything downstream
 compares vectors: window statistics are compared by angle, the UBM measures
@@ -1836,16 +1873,16 @@ $x_d$ becomes
 \]
 The result counts how many standard deviations the value lies above
 (positive) or below (negative) the reference average. After z-scoring, one unit means ``one
-typical spread'' for every feature, so all 63 start on an equal footing.
+typical spread'' for every feature, so all 42 start on an equal footing.
 Z-scoring is linear and shifts and scales each feature separately, so it
 does not change what is in the data, only its units.
 
 \paragraph{Where $\vect{\mu}$ and $\vect{\sigma}$ come from.} The reference
 set is all voiced frames of all background files (about 1.3 million frames
 from 84 speakers in the default run). \code{EmbeddingModel.fit} calls
-scikit-learn's \code{StandardScaler().fit} on them, which computes the 63
-means and 63 standard deviations and stores them as \code{scaler.mean\_} and
-\code{scaler.scale\_}. These 126 numbers are learned parameters of the model,
+scikit-learn's \code{StandardScaler().fit} on them, which computes the 42
+means and 42 standard deviations and stores them as \code{scaler.mean\_} and
+\code{scaler.scale\_}. These 84 numbers are learned parameters of the model,
 like the LDA projection: they are computed once, during pretraining, saved
 in \code{model.joblib}, and never change afterwards. (\code{fit\_ubm} fits
 its own \code{StandardScaler} on the same frames, so it gets the same
@@ -1900,7 +1937,7 @@ The simplest summary of a window is the mean and the standard deviation of
 each normalised feature over its frames,
 \[
   \vect{s} = \bigl(\operatorname{mean}_t \tilde{\vect{x}}_t,\;
-  \operatorname{std}_t \tilde{\vect{x}}_t\bigr) \in \mathbb{R}^{126}.
+  \operatorname{std}_t \tilde{\vect{x}}_t\bigr) \in \mathbb{R}^{84}.
 \]
 The mean captures the average spectral envelope and pitch of the voice, the
 standard deviation how much they vary. Before comparison, $\vect{s}$ is
@@ -1911,7 +1948,7 @@ average voice), so all pairs look similar. No speaker label is used, so
 this method shows what is possible without speaker-discriminative
 pretraining.
 
-Its weakness is that all 126 numbers count equally in the cosine, although
+Its weakness is that all 84 numbers count equally in the cosine, although
 they are not equally useful. Some of them change a lot from one window of
 the same speaker to the next, depending on which sounds the window happens
 to contain, and these drown out the ones that identify the voice. The two
@@ -1921,7 +1958,7 @@ other methods learn from the background speakers which directions to trust.
 \label{sec:lda}
 
 \paragraph{The idea.} Each background training window gives a vector
-$\vect{s} \in \mathbb{R}^M$ ($M = 126$ for statistics), labelled with its
+$\vect{s} \in \mathbb{R}^M$ ($M = 84$ for statistics), labelled with its
 speaker. The windows of one speaker do not all give the same vector, because
 each window contains different words; they form a \emph{cloud} of points.
 \Cref{fig:lda} sketches three such clouds in two dimensions. Along the
@@ -2029,9 +2066,9 @@ $\Sigma_B$ is built from the $C$ offsets $\vect{m}_c - \vect{m}$, and their
 weighted sum is zero, so they span at most $C - 1$ dimensions. (Two
 speaker means define a line, three a plane.) In every other direction the
 speaker means do not differ at all, and $\lambda = 0$. The output therefore
-has at most $\min(C - 1, M)$ dimensions: $\min(83, 126) = 83$ for statistics
-and $\min(83, 4032) = 83$ for supervectors. LDA also
-compresses, from 126 or 4032 numbers to 83.
+has at most $\min(C - 1, M)$ dimensions: $\min(83, 84) = 83$ for statistics
+and $\min(83, 2688) = 83$ for supervectors. LDA also
+compresses, from 84 or 2688 numbers to 83.
 
 \paragraph{What the projected space looks like.} scikit-learn scales the
 eigenvectors so that $A^\top \Sigma_W A = I$. After the projection, the
@@ -2048,7 +2085,7 @@ projected vectors are compared by cosine similarity.
 
 \paragraph{Shrinkage.} $\Sigma_W$ is estimated from the training windows,
 and the estimate gets unreliable when the vectors are long. Each background
-speaker has only a few hundred training windows, fewer than the 4032
+speaker has only a few hundred training windows, fewer than the 2688
 dimensions of a supervector, so that speaker's sample covariance is singular:
 in some directions it shows no variation at all, only because there are too
 few windows to reveal it. Since $\Sigma_W$ sits in the denominator of $J$,
@@ -2145,7 +2182,7 @@ Section~2.3.6, GMMs and EM in Chapter~9).
   \caption{(a)~A GMM with three components in one feature. Each dashed curve
     is one weighted Gaussian $w_k\,\mathcal{N}(x \mid \mu_k, \sigma_k^2)$, and
     the solid curve, their sum, is the density $p(x)$. The UBM does the same
-    with 64 components in 63 dimensions. (b)~MAP adaptation, sketched with four
+    with 64 components in 42 dimensions. (b)~MAP adaptation, sketched with four
     UBM components (grey ellipses at one standard deviation, axis-aligned
     because the covariances are diagonal) in two dimensions. A window's frames
     (orange dots, not all drawn) fall mostly to component~1, whose mean moves
@@ -2200,7 +2237,7 @@ come from many speakers, the model describes speech in general rather than
 one voice. It is \emph{universal}, and it is the \emph{background} against
 which a particular voice is compared. Its components roughly correspond to
 classes of speech sounds, pooled over all speakers. Nobody labels them as
-such: the grouping comes out of EM. With $64 \times (1 + 63 + 63) =
+such: the grouping comes out of EM. With $64 \times (1 + 42 + 42) =
   \num{8128}$ parameters and \num{200000} frames, about 25 frames per
 parameter, there is plenty of data. The
 UBM is fitted once and then fixed.
@@ -2332,7 +2369,7 @@ up for by leaning on what is known in general.
 voice. What sets it apart from other windows is how far the evidence moved
 its means away from the average voice. The offsets
 $\hat{\vect{\mu}}_k - \vect{\mu}_k$ of all 64 components are stacked into one
-vector of $64 \times 63 = 4032$ numbers, the \emph{supervector}. MAP gives
+vector of $64 \times 42 = 2688$ numbers, the \emph{supervector}. MAP gives
 this vector a useful property: where the window holds no evidence, the
 offset is zero rather than noise, so a sound the speaker did not happen to
 say adds nothing. Each offset is scaled element-wise by
@@ -2351,7 +2388,7 @@ the statistics in the \code{lda} method, it is therefore centred by
 $\bar{\vect{s}}$ and projected by LDA (\cref{sec:lda}), which keeps the 83
 directions in which the background speakers' supervectors differ most,
 relative to how much each speaker's own supervectors vary. Shrinkage is
-essential here, because of the 4032 dimensions.
+essential here, because of the 2688 dimensions.
 
 \begin{lstlisting}
 def ubm_supervector(window, ubm, relevance):
@@ -2362,7 +2399,7 @@ def ubm_supervector(window, ubm, relevance):
     means = first_order / np.maximum(counts, 1e-10)[:, np.newaxis]   # E_k
     adapted = alpha * means + (1 - alpha) * ubm_means
     scale = np.sqrt(weights)[:, np.newaxis] / np.sqrt(variances)
-    return (scale * (adapted - ubm_means)).ravel()   # (4032,)
+    return (scale * (adapted - ubm_means)).ravel()   # (2688,)
 \end{lstlisting}
 
 \subsection{\code{plda}: scoring with probabilistic LDA}
@@ -2522,8 +2559,8 @@ for $W = \SI{1.5}{s}$), so consecutive windows overlap by $W - \Delta$
 
 On each \code{push(frames)}:
 \begin{enumerate}
-  \item It runs its own \code{Vad} (one per session, since the noise floor
-        is per-session state) and appends the speech flags to a buffer.
+  \item It runs its own \code{SileroVad} (one per session, since Silero's
+        recurrent state is per-session state) and appends the speech flags to a buffer.
   \item It stacks the voiced frames into feature rows, normalises them
         with the embedder's background z-score, and appends \code{(global frame index, row)} pairs
         to a \code{deque}.
@@ -2790,11 +2827,12 @@ the last $d$ steps with the final centroids.
 Step $i$'s label is known \code{delay\_s} after the step ends: the display
 trails the audio by a fixed \SI{2}{s}, and no information later than
 $t + \SI{2}{s}$ is used, so it is still a real-time system, reported
-separately from the strictly causal online mode. With \SI{3}{s} windows and
-\code{plda} it reaches an eval DER of 0.107, against 0.28 online and 0.069
-for spectral clustering after the session (\cref{tab:eval}). Longer delays
-(5 or \SI{10}{s}) were tried and gave little more (0.090, within the dev
-noise); \code{delay\_s} stays at \SI{2}{s} and can be changed per session
+separately from the strictly causal online mode. With \SI{1.5}{s} windows and
+\code{plda} it reaches an eval DER of 0.255, against 0.294 online and 0.222
+for spectral clustering after the session (\cref{tab:eval}); the totals are
+close because the VAD's missed speech dominates all three. Longer delays
+(5 or \SI{10}{s}) were tried on an earlier version of the pipeline and gave
+little more; \code{delay\_s} stays at \SI{2}{s} and can be changed per session
 with \code{live.py --delay SECONDS}. Since the best window differs from the
 online mode's, the delayed mode has its own saved model
 (\code{model-delayed.joblib}, \cref{sec:model-file}), which \code{live.py
@@ -3294,15 +3332,15 @@ lowest delayed dev DER, which \code{live.py --delay} loads
     \toprule
     Field                       & Part               & Content (default run)                                                                                                                     \\
     \midrule
-    \code{features}             &                    & \code{FeatureConfig}: \SI{16}{kHz}, \SI{30}{ms} frames, \SI{10}{ms} hop, 20 MFCCs from 40 mel bands, deltas of order 2                     \\
-    \code{vad}                  &                    & \code{VadConfig}: \SI{12}{dB} margin, 5\,\% floor quantile, \SI{20}{s} history, ZCR below 0.2                                               \\
-    \code{embedder}             & \code{config}      & \code{EmbeddingConfig}: method \code{ubm}, window $W = \SI{1.5}{s}$, step \SI{0.25}{s}, 64 UBM components, relevance 16                   \\
-                                & \code{scaler}      & 63 means and 63 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
-                                & \code{ubm}         & the UBM: 64 weights, $64 \times 63$ means and $64 \times 63$ diagonal variances                                                           \\
-                                & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 4032 numbers ($64 \times 63$)                                                   \\
+    \code{features}             &                    & \code{FeatureConfig}: \SI{16}{kHz}, \SI{30}{ms} frames, \SI{10}{ms} hop, 13 MFCCs from 40 mel bands, deltas of order 2                     \\
+    \code{vad}                  &                    & \code{VadConfig}: method \code{silero}, ZCR below 0.2 (the margin, floor quantile and history belong to the energy method)                 \\
+    \code{embedder}             & \code{config}      & \code{EmbeddingConfig}: method \code{plda}, window $W = \SI{1.5}{s}$, step \SI{0.25}{s}, 64 UBM components, relevance 16                  \\
+                                & \code{scaler}      & 42 means and 42 standard deviations of the background frames (\cref{sec:embedding})                                                      \\
+                                & \code{ubm}         & the UBM: 64 weights, $64 \times 42$ means and $64 \times 42$ diagonal variances                                                           \\
+                                & \code{centre}      & the mean $\bar{\vect{s}}$ of the background supervectors, 2688 numbers ($64 \times 42$)                                                   \\
                                 & \code{projection}  & the LDA projection: one column per discriminant, 83 for 84 background speakers (the first columns of scikit-learn's \code{scalings\_}) \\
                                 & \code{plda}        & method \code{plda} only: the \code{PldaScorer}, a mean and the $d \times d$ matrices $\mat{\Phi}$, $\mat{\Psi}$ (\cref{sec:plda}); \code{None} otherwise \\
-    \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = 0.2$, 6 confirmation steps, no merging; the same for the delayed mode, delay \SI{2}{s}; spectral $p = 0.55$; enrolled thresholds $\theta_\text{enr} = 0.8$ (online) and 0.5 (delayed), tuned with \code{--enrolment} \\
+    \code{clustering}           &                    & \code{ClusteringConfig}: online $\theta = -13$, 2 confirmation steps, no merging; the same for the delayed mode, delay \SI{2}{s}; spectral $p = 0.6$; enrolled thresholds $\theta_\text{enr} = 0.5$ (online) and 0.45 (delayed), tuned with \code{--enrolment} \\
     \code{groups}               &                    & \code{SpeakerGroups}: the background, dev and eval speaker IDs, so that testing uses the model's own eval speakers \\
     \bottomrule
   \end{tabularx}
@@ -3336,8 +3374,8 @@ and discovers them as ``Speaker~1..$n$''. The names typed in after a
 session go into that session's CSV files, not into the model, so the next
 session does not recognise anyone unless they are enrolled
 (\cref{sec:enrolment}). State that adapts per session is not
-stored either: the VAD noise floor and the cluster centroids
-start fresh each time (\cref{sec:streaming,sec:diarization}). The background
+stored either: the VAD's recurrent state and the cluster centroids
+start fresh each time (\cref{sec:vad,sec:streaming,sec:diarization}). The background
 speakers appear only indirectly, through the statistics computed from them.
 
 \paragraph{Caveats.} A pickle stores each fitted object with the name of
@@ -3355,7 +3393,7 @@ from speakerid.training import load_model
 
 model = load_model(Path("data/runs/default"))
 print(model.embedder.config, model.clustering)
-print(model.embedder.ubm.means_.shape)    # (64, 63)
+print(model.embedder.ubm.means_.shape)    # (64, 42)
 \end{lstlisting}
 
 \subsection{Reading the results}
@@ -3366,7 +3404,7 @@ and mode with its tuned \code{threshold} (and for online and delayed
 its parts \code{missed}, \code{false\_alarm} and \code{confusion} as
 fractions of the speech time, and the mean \code{speaker\_count\_error}.
 \Cref{tab:eval} lists the eval DER and speaker-count error of the full run
-of 13 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
+of 14 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
 \cref{sec:results} discusses it.
 
 \begin{table}[htbp]
@@ -3378,8 +3416,9 @@ of 13 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
     eval conversations of 3 speakers; $\Delta = \SI{0.25}{s}$, delay
     \SI{2}{s}). Every cell has its own threshold (and confirmation steps
     and merging) tuned on dev; the window chosen on dev per method and mode
-    is in bold. Missed speech is 1.6 to 2.5\,\% and false alarm 2.4\,\%
-    throughout; the rest is confusion.}
+    is in bold. Missed speech is 17.7 to 18.1\,\% and false alarm
+    3.1 to 3.2\,\% throughout (the VAD's errors, the same for every
+    method); the rest is confusion.}
   \label{tab:eval}
   \begin{tabular}{@{}l c cc cc cc@{}}
     \toprule
@@ -3387,21 +3426,21 @@ of 13 December 2026; \cref{fig:dermethod,fig:derwindow} plot it, and
     \cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(l){7-8}
     Method & $W$ (s) & DER & Cnt & DER & Cnt & DER & Cnt \\
     \midrule
-    stats & 0.75 & 0.460 & 0.7 & 0.444 & 0.7 & 0.358 & 0.8 \\
-    stats & 1.5 & \textbf{0.465} & 1.1 & 0.434 & 1.1 & 0.403 & 0.7 \\
-    stats & 3 & 0.465 & 0.8 & \textbf{0.350} & 0.8 & \textbf{0.356} & 1.1 \\
+    stats & 0.75 & 0.414 & 0.8 & 0.326 & 0.3 & 0.319 & 0.4 \\
+    stats & 1.5 & \textbf{0.442} & 0.4 & \textbf{0.396} & 0.4 & 0.310 & 0.4 \\
+    stats & 3 & 0.410 & 1.1 & 0.381 & 0.3 & \textbf{0.296} & 0.3 \\
     \midrule
-    lda & 0.75 & 0.371 & 0.5 & 0.294 & 1.3 & 0.307 & 1.0 \\
-    lda & 1.5 & \textbf{0.386} & 1.1 & 0.324 & 1.1 & 0.527 & 1.7 \\
-    lda & 3 & 0.421 & 1.0 & \textbf{0.281} & 1.3 & \textbf{0.106} & 0.2 \\
+    lda & 0.75 & 0.375 & 0.4 & 0.345 & 0.4 & 0.276 & 0.2 \\
+    lda & 1.5 & \textbf{0.381} & 0.7 & \textbf{0.350} & 0.7 & \textbf{0.265} & 0.2 \\
+    lda & 3 & 0.451 & 0.8 & 0.415 & 0.5 & 0.296 & 0.2 \\
     \midrule
-    ubm & 0.75 & 0.308 & 0.8 & 0.268 & 0.8 & 0.170 & 0.3 \\
-    ubm & 1.5 & \textbf{0.280} & 0.4 & 0.200 & 0.4 & 0.183 & 0.3 \\
-    ubm & 3 & 0.327 & 0.8 & \textbf{0.177} & 1.5 & \textbf{0.079} & 0.1 \\
+    ubm & 0.75 & 0.333 & 0.6 & 0.279 & 0.3 & 0.258 & 0.2 \\
+    ubm & 1.5 & \textbf{0.358} & 0.5 & \textbf{0.306} & 0.5 & \textbf{0.222} & 0.0 \\
+    ubm & 3 & 0.425 & 0.4 & 0.388 & 0.4 & 0.248 & 0.0 \\
     \midrule
-    plda & 0.75 & 0.280 & 0.5 & 0.243 & 0.5 & 0.160 & 0.2 \\
-    plda & 1.5 & \textbf{0.277} & 0.4 & 0.200 & 0.4 & 0.106 & 0.0 \\
-    plda & 3 & 0.279 & 0.0 & \textbf{0.107} & 0.0 & \textbf{0.069} & 0.0 \\
+    plda & 0.75 & 0.289 & 0.1 & 0.235 & 0.0 & 0.226 & 0.0 \\
+    plda & 1.5 & \textbf{0.294} & 0.1 & \textbf{0.255} & 0.1 & \textbf{0.222} & 0.0 \\
+    plda & 3 & 0.380 & 0.2 & 0.371 & 0.2 & 0.249 & 0.0 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -3518,24 +3557,26 @@ that threshold; the table goes to \code{enrolment.csv}.
     \cmidrule(lr){6-7} \cmidrule(l){8-9}
     Method & $W$ (s) & Mode    & $\theta_\text{enr}$ & $n$ & ID   & FA   & ID   & FA   \\
     \midrule
-    plda   & 3   & delayed & 0.45 & 4 & 0.94 & 0.02 & 0.94 & 0.04 \\
-           &     &         &     & 8 & 0.94 & 0.06 & 0.93 & 0.12 \\
-           &     &         &     & 12 & 0.94 & --   & 0.92 & --   \\
-    ubm    & 3   & delayed & 0.45 & 4 & 0.89 & 0.02 & 0.86 & 0.04 \\
-           &     &         &     & 8 & 0.89 & 0.05 & 0.86 & 0.12 \\
-           &     &         &     & 12 & 0.90 & --   & 0.85 & --   \\
+    plda   & 1.5 & delayed & 0.45 & 4 & 0.79 & 0.02 & 0.81 & 0.11 \\
+           &     &         &     & 8 & 0.79 & 0.06 & 0.78 & 0.14 \\
+           &     &         &     & 12 & 0.80 & --   & 0.78 & --   \\
+    ubm    & 1.5 & delayed & 0.45 & 4 & 0.78 & 0.01 & 0.79 & 0.13 \\
+           &     &         &     & 8 & 0.78 & 0.05 & 0.74 & 0.17 \\
+           &     &         &     & 12 & 0.78 & --   & 0.73 & --   \\
     \midrule
-    ubm    & 1.5 & delayed & 0.5 & 4 & 0.88 & 0.02 & 0.89 & 0.06 \\
-           &     &         &     & 8 & 0.88 & 0.03 & 0.84 & 0.18 \\
-           &     &         &     & 12 & 0.89 & --   & 0.81 & --   \\
-    plda   & 1.5 & delayed & 0.75 & 4 & 0.72 & 0.04 & 0.70 & 0.04 \\
-           &     &         &     & 8 & 0.73 & 0.05 & 0.69 & 0.11 \\
-           &     &         &     & 12 & 0.75 & --   & 0.68 & --   \\
+    plda   & 0.75 & delayed & 0.5 & 4 & 0.79 & 0.02 & 0.80 & 0.03 \\
+           &     &         &     & 8 & 0.79 & 0.06 & 0.80 & 0.04 \\
+           &     &         &     & 12 & 0.79 & --   & 0.80 & --   \\
+    ubm    & 0.75 & delayed & 0.5 & 4 & 0.75 & 0.01 & 0.78 & 0.06 \\
+           &     &         &     & 8 & 0.76 & 0.05 & 0.75 & 0.07 \\
+           &     &         &     & 12 & 0.76 & --   & 0.74 & --   \\
     \midrule
-    ubm    & 1.5 & online  & 0.8 & 4 & 0.53 & 0.04 & 0.54 & 0.06 \\
-           &     &         &     & 8 & 0.53 & 0.06 & 0.53 & 0.16 \\
-    plda   & 3   & online  & 0.85 & 4 & 0.43 & 0.04 & 0.44 & 0.04 \\
-           &     &         &     & 8 & 0.43 & 0.07 & 0.42 & 0.11 \\
+    ubm    & 1.5 & online  & 0.55 & 4 & 0.70 & 0.04 & 0.72 & 0.13 \\
+           &     &         &     & 8 & 0.69 & 0.06 & 0.66 & 0.15 \\
+           &     &         &     & 12 & 0.70 & --   & 0.65 & --   \\
+    plda   & 1.5 & online  & 0.5 & 4 & 0.75 & 0.03 & 0.74 & 0.07 \\
+           &     &         &     & 8 & 0.74 & 0.06 & 0.72 & 0.08 \\
+           &     &         &     & 12 & 0.75 & --   & 0.72 & --   \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -3543,16 +3584,19 @@ that threshold; the table goes to \code{enrolment.csv}.
 \paragraph{What it shows.}
 \begin{itemize}
   \item In the delayed mode, most enrolled speech gets the right name:
-        94\,\% with the delayed model (\code{plda}, \SI{3}{s}) when 4
-        speakers are enrolled. Online, a name often comes too late for a
-        short turn (about 50\,\%).
-  \item The false acceptance is held at 2 to 6\,\% on dev but not always on
-        eval: with 8 of 12 eval speakers enrolled it reaches 12 to 18\,\%.
-        With 12 speakers per group, a single pair of similar voices decides
-        it; a reliable threshold needs more speakers to calibrate on.
-  \item Longer windows name better in the delayed mode (the centroids and
-        the centred windows are cleaner), but worse online, where a
-        \SI{3}{s} window lags even more.
+        81\,\% with the delayed model (\code{plda}, \SI{1.5}{s}) when 4
+        speakers are enrolled. Online it is nearly as good (74\,\%): a name
+        still comes too late for some short turns, but far less often than
+        with the 3-second windows of earlier runs.
+  \item The false acceptance is held at 1 to 6\,\% on dev but not always on
+        eval: with 4 to 8 of 12 eval speakers enrolled it reaches 11 to
+        17\,\% for the \SI{1.5}{s} models (the \SI{0.75}{s} delayed models
+        stay at 3 to 7\,\%). With 12 speakers per group, a single pair of
+        similar voices decides it; a reliable threshold needs more
+        speakers to calibrate on.
+  \item Window length matters less for naming than it did with the energy
+        VAD (whose centroids were noisier); \SI{0.75}{s} and \SI{1.5}{s}
+        name about equally well in the delayed mode.
 \end{itemize}
 
 % ---------------------------------------------------------------------------
@@ -3727,14 +3771,16 @@ and update this guide and the README.
         results in \code{data/experiments/audio-quality/}) the VAD fails
         before the embedding does. With ESC-50 noise~\cite{piczak2015esc}
         at \SI{15}{dB}, a room of RT60 \SI{0.7}{s} or a simulated laptop
-        microphone, 16--45\,\% of the speech is missed and the eval DER of
-        the delayed model rises from 0.107 to 0.43--0.66. A noise floor
+        microphone, 16--45\,\% of the speech is missed by that experiment's
+        energy VAD. A noise floor
         replaces the digital silence the margin was tuned on, and a
         high-pass plus hiss pushes the zero-crossing rate of most voiced
-        frames over 0.2. A voicing rule without the ZCR threshold (e.g.\
-        pYIN's voicing probability) and a speech decision that copes with a
-        noise floor are the next step; both can be retested on the cached
-        features.
+        frames over 0.2. The speech decision has since been fixed by
+        adopting the Silero VAD (\cref{sec:vad}): with only the speech mask
+        changed, the mean eval DER over the same degraded conditions falls
+        from 0.66 to 0.44 (\code{experiments/vad.py}). Dropping the ZCR
+        rule did not help under either speech mask; a voicing rule based on
+        pYIN's voicing probability remains open.
   \item Online confusion is high right after speaker changes, because the
         window lags behind. Shorter windows react faster but embed worse.
   \item Only 3 speakers per conversation have been tested; the
@@ -3815,14 +3861,15 @@ has the code, \code{experiments/} the scripts that are kept.
   \item[Other numbers of MFCCs and deltas.] 13, 20, 30 or 40 MFCCs (from
         40 mel bands) with no deltas, $\Delta$, or $\Delta$ and
         $\Delta\Delta$, sliced from one extraction
-        (\code{experiments/feature\_count.py}). 13 and 20 MFCCs are equally
+        (\code{experiments/feature\_count.py}, rerun under the trimmed
+        truth in \code{feature-count-v2}). 13 and 20 MFCCs are equally
         good; 30 or 40 roughly double the \code{ubm} and \code{plda} window
-        EERs (\code{plda} \SI{1.5}{s} 0.081 to 0.17--0.21, delayed eval DER
-        0.107 to 0.18--0.24), because the top cepstra of 40 bands describe
-        frame-to-frame ripple and fill the UBM supervector with noise.
-        Deltas lower the \code{plda} EER by about 0.01 per block and do
-        nothing for the other methods. The default (20, $\Delta$,
-        $\Delta\Delta$) stays; 13 with both deltas is as good and smaller.
+        EERs (\code{plda} \SI{1.5}{s} 0.08 to 0.17--0.22), because the top
+        cepstra of 40 bands describe frame-to-frame ripple and fill the UBM
+        supervector with noise. Deltas lower the \code{plda} EER by about
+        0.01 per block and do nothing for the other methods. The default is
+        now (13, $\Delta$, $\Delta\Delta$) --- as good as 20 and smaller
+        (2,688 instead of 4,032 supervector numbers).
   \item[Pretraining on degraded copies (not adopted yet).] One degraded
         copy of every background file (simulated room, ESC-50 noise, babble
         or coloured noise, laptop microphone) next to the clean one, as in
@@ -3831,8 +3878,9 @@ has the code, \code{experiments/} the scripts that are kept.
         five conditions, at no cost on clean audio (DER 0.116 both); at
         \SI{1.5}{s}, for \code{ubm} and for spectral clustering it does not
         help, and clean \code{plda} \SI{1.5}{s} gets worse (EER 0.174 to
-        0.216). Since missed speech dominates on bad audio, the VAD comes
-        first; the real recordings decide about augmentation.
+        0.216). Missed speech dominated on bad audio until the Silero VAD
+        was adopted (\cref{sec:vad}); whether augmentation then helps
+        should be retested, as with the real recordings.
   \item[Rolling re-clustering for the delayed mode.] Re-running spectral
         clustering on all steps so far every second and showing the steps
         that are \code{delay\_s} old, with the new clusters mapped onto the
@@ -3971,10 +4019,10 @@ that the mismatch with the short windows does not seem to hurt.
 
 Both support our setup: PLDA fitted on the background speakers' windows and
 applied to speakers it has never heard. Our results agree with Sell and
-Garcia-Romero: on the same embedding, PLDA is better than cosine in the
-delayed mode (eval DER 0.107 against 0.177) and with spectral clustering
-(0.069 against 0.079), and equal online (0.277 against 0.280,
-\cref{tab:eval}). Two differences: a speaker is scored through the PLDA
+Garcia-Romero: on the same embedding ($W = \SI{1.5}{s}$), PLDA is better
+than cosine online (eval DER 0.294 against 0.358) and in the delayed mode
+(0.255 against 0.306), and equal with spectral clustering (0.222 against
+0.222, \cref{tab:eval}). Two differences: a speaker is scored through the PLDA
 score of its normalised mean embedding, an approximation
 (\cref{sec:plda}), and the threshold is tuned on the dev conversations
 instead of calibrated.
@@ -4009,14 +4057,15 @@ hierarchical clustering and much faster. Wang et al.~\cite{wang2018spectral}
 added the refinement of the affinity matrix that our spectral mode uses.
 Our own first offline mode, agglomerative clustering with one global
 threshold, overcounted speakers; spectral clustering fixed this
-(speaker-count error 0.0 to 0.1 with \code{ubm} and \code{plda} at
-\SI{3}{s}, \cref{tab:eval}). Park et al.~\cite{park2020autotuning} go
+(speaker-count error 0.0 with \code{ubm} and \code{plda} at
+\SI{1.5}{s}, \cref{tab:eval}). Park et al.~\cite{park2020autotuning} go
 further and choose both the p-percentile and the number of speakers from
 the normalised maximum eigengap, without a dev set (17\,\% relative
-improvement on CALLHOME). Our only tuned spectral parameter is $p$, and the
-one outlier of the full run, \code{lda} at \SI{1.5}{s} (eval DER 0.527
-against 0.268 on dev, a wrong eigengap), is the kind of failure this
-method targets: the natural next step for the spectral mode.
+improvement on CALLHOME). Our only tuned spectral parameter is $p$. In the current run the eigengap
+picks the speaker count well for the pretrained methods (count error
+0.0--0.2, \cref{tab:eval}); an earlier run did show its failure mode, a
+wrong eigengap leaving \code{lda} at \SI{1.5}{s} with a count error of 1.7
+speakers, which is the kind of failure Park et al.'s method targets.
 
 % ===========================================================================
 \appendix
@@ -4043,13 +4092,14 @@ the default shown.
     \code{FeatureConfig}      & \code{sample\_rate}                    & \num{16000}                  & Hz, after resampling                                                 \\
                               & \code{frame\_length\_s}                & 0.030                        & periodic Hamming window                                              \\
                               & \code{hop\_s}                          & 0.010                        & frame hop                                                            \\
-                              & \code{n\_mfcc}                         & 20                           & MFCC coefficients                                                    \\
+                              & \code{n\_mfcc}                         & 13                           & MFCC coefficients                                                    \\
                               & \code{n\_mels}                         & 40                           & mel bands                                                            \\
                               & \code{delta\_order}                    & 2                            & 0: MFCCs only, 1: + deltas, 2: + delta-deltas                        \\
     \midrule
-    \code{VadConfig}          & \code{margin\_db}                      & 12                           & speech: energy above the noise floor                                 \\
-                              & \code{floor\_quantile}                 & 0.05                         & noise floor quantile                                                 \\
-                              & \code{history\_s}                      & 20                           & history of the floor                                                 \\
+    \code{VadConfig}          & \code{method}                          & \code{"silero"}              & speech detection: pretrained Silero VAD, or the energy \code{Vad} \\
+                              & \code{margin\_db}                      & 12                           & energy method only: speech above the noise floor                   \\
+                              & \code{floor\_quantile}                 & 0.05                         & energy method only: noise floor quantile                           \\
+                              & \code{history\_s}                      & 20                           & energy method only: history of the floor                           \\
                               & \code{max\_zcr}                        & 0.2                          & voiced: zero crossings per sample                                    \\
     \midrule
     \code{EmbeddingConfig}    & \code{method}                          & \code{"lda"}                 & \code{stats}, \code{lda}, \code{ubm} or \code{plda} (the experiment overrides it) \\
@@ -4115,9 +4165,9 @@ $= \num{200000}$, \code{PLDA\_RANK} $= 100$.
     $t$                                             & frame index; frame $t$ is centred at $t \cdot \SI{10}{ms}$ \\
     $N$, $H$                                        & frame length (480 samples) and hop (160 samples)           \\
     $E_t$, $Z_t$, $f_{0,t}$                         & energy, zero-crossing rate and pitch of frame $t$          \\
-    $\vect{c}_t$                                    & the 20 MFCCs of frame $t$                                  \\
-    $\vect{x}_t$, $\tilde{\vect{x}}_t$              & feature row ($D = 63$) and its z-scored version         \\
-    $F_t$                                           & running noise floor in dB                                  \\
+    $\vect{c}_t$                                    & the 13 MFCCs of frame $t$                                  \\
+    $\vect{x}_t$, $\tilde{\vect{x}}_t$              & feature row ($D = 42$) and its z-scored version         \\
+    $F_t$                                           & running noise floor in dB (energy VAD only)               \\
     $\Delta$, $W$                                   & step length (\SI{0.25}{s}) and window length               \\
     $\vect{s}$, $\bar{\vect{s}}$                    & raw window vector and the background mean of such vectors  \\
     $K$, $w_k$, $\vect{\mu}_k$, $\vect{\sigma}_k^2$ & UBM size, weights, means, variances                        \\

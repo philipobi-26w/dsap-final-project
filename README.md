@@ -2,7 +2,7 @@
 
 Real-time speaker attribution for the DSAP final project: while a recording runs, the system tells **who is speaking now**, even for people it has never heard. Each new voice becomes *Speaker 1*, *Speaker 2*, …, and you name them after the session ends. A live window shows a colored timeline of turns and each speaker's talk time.
 
-It uses only classical DSP and machine learning. The frame features start from MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), extended to the usual speaker-recognition set: 20 MFCCs with deltas and delta-deltas, pitch in semitones with its delta, and the voicing probability (63 numbers per voiced frame). The data comes from the VCTK corpus.
+It uses classical DSP and machine learning throughout, with one exception: speech detection is the pretrained [Silero VAD](https://github.com/snakers4/silero-vad) (a small neural network), adopted because it beats the classical energy threshold by a wide margin on noisy audio (`data/experiments/vad`). The frame features start from MathWorks' [Speaker Identification Using Pitch and MFCC](https://www.mathworks.com/help/audio/ug/speaker-identification-using-pitch-and-mfcc.html), extended to the usual speaker-recognition set: 13 MFCCs with deltas and delta-deltas, pitch in semitones with its delta, and the voicing probability (42 numbers per voiced frame). The data comes from the VCTK corpus.
 
 ## How it works
 
@@ -13,7 +13,7 @@ It uses only classical DSP and machine learning. The frame features start from M
    - `plda`: the `ubm` embedding, length-normalised and scored by probabilistic LDA (PLDA, fitted with [speechbrain](https://speechbrain.github.io/)): the log-likelihood ratio that two windows share a speaker, instead of their cosine similarity.
 2. **Streaming.** Audio arrives in blocks of 100 ms.
    - Features come in causal chunks with about 70 ms of look-ahead (the deltas need four frames ahead). The background files go through the same chunks.
-   - Every 0.25 s, a step is labelled speech or silence by its energy, measured against a running noise floor so that it works at any microphone gain.
+   - Every 0.25 s, a step is labelled speech or silence by the Silero VAD, which decides causally on 32 ms audio chunks.
    - In speech, the voiced (pitched) frames of the last 1.5 s are embedded.
 3. **Clustering unknown speakers** (`diarization`):
    - **Online (leader-follower):** each step joins the most similar speaker (cosine similarity, or the PLDA score for `plda`). It opens a new speaker once a few consecutive steps (2, 4 or 6, tuned) resemble no known one, and merges two speakers whose centroids become similar (also tuned on or off).
@@ -160,7 +160,7 @@ evaluate(model, load_recordings(groups.eval, config))  # one row per mode
 | `protocol` | All configs and the data structures passed between stages, with the data flow in its docstring; start here |
 | `data` | Downloads VCTK, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
 | `features` | MFCCs with deltas, pYIN pitch and voicing, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
-| `vad` | Streaming voiced-frame selection with an adaptive noise floor |
+| `vad` | Streaming speech detection (Silero) and voiced-frame selection; the energy VAD is kept for the comparison experiment |
 | `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA, PLDA |
 | `streaming` | `StepEmbedder` (frames to one embedding per step) and `Diarizer` (audio to timeline) |
 | `diarization` | Online leader-follower (with naming of enrolled speakers) and spectral clustering, spans and talk-time statistics |
@@ -182,8 +182,8 @@ docker run --rm -v "$PWD:/w" -w /w/docs texlive/texlive:latest latexmk -interact
 - **Task:** open-set speaker attribution in a stream, instead of identifying the single, enrolled speaker of a file. No classifier is trained on the test speakers.
 - **Corpus:** VCTK (mic2 by default) instead of Common Voice. p280 and p315 have no mic2 audio and are skipped.
 - **Sample rate and hop:** 16 kHz with a 10 ms hop instead of 48 kHz with a 5 ms hop. The frames are still 30 ms periodic Hamming windows.
-- **Features:** 20 MFCCs from 40 mel bands (plain log) instead of 13, plus their deltas and delta-deltas (`librosa.feature.delta`, width 9); pitch in semitones instead of Hz (voices differ by ratios), its delta, and pYIN's voicing probability. librosa's MFCCs and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
-- **VAD:** split in two. Speech vs silence uses an energy threshold 12 dB above a running noise floor, instead of MATLAB's absolute 0.005. The embedded frames are the voiced ones: ZCR < 0.2 and a valid pitch, with no energy condition.
+- **Features:** 13 MFCCs from 40 mel bands (plain log) as MathWorks uses — a sweep found 20 equally good and 30 or 40 clearly worse for the UBM embeddings (`data/experiments/feature-count-v2`) — plus their deltas and delta-deltas (`librosa.feature.delta`, width 9); pitch in semitones instead of Hz (voices differ by ratios), its delta, and pYIN's voicing probability. librosa's MFCCs and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
+- **VAD:** split in two, as MathWorks does. Speech vs silence is the pretrained Silero VAD on 32 ms chunks (the one neural model in the pipeline): on degraded audio it cut mean DER from 0.66 to 0.44 against an energy threshold over a running noise floor (`data/experiments/vad`), which is kept behind `VadConfig.method="energy"` for that comparison. The embedded frames are the voiced ones: ZCR < 0.2, a valid pitch, and (in the stream) Silero speech, with no energy condition.
 - **Conversations are simulated:** the pauses are digital silence, turns never overlap, and each speaker was recorded in one studio session. Real recordings are harder; record and label some to check.
 
 ## Licence and attribution
