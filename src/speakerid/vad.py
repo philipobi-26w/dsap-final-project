@@ -54,11 +54,6 @@ class Vad:
         return VadMasks(speech=level > threshold, voiced=voiced(frames, self.config))
 
 
-# Silero's hysteresis: speech starts at a probability of 0.5 and ends below
-# 0.35 (experiments/vad.py measured the VAD with these).
-SILERO_SPEECH_ON = 0.5
-SILERO_SPEECH_OFF = 0.35
-
 # One Silero model per worker process, loaded on first use (torch is imported
 # lazily, as in embedding.fit_plda). Streams run one at a time in a process —
 # the live session, or one recording per joblib worker — and each SileroVad
@@ -162,7 +157,8 @@ class SileroVad:
                     self._features.sample_rate,
                 )
             )
-        threshold = SILERO_SPEECH_OFF if self._speaking else SILERO_SPEECH_ON
+        config = self._config
+        threshold = config.speech_off if self._speaking else config.speech_on
         self._speaking = probability >= threshold
         self._decisions.append(self._speaking)
 

@@ -213,6 +213,10 @@ class VadConfig:
     # ZCR is crossings per sample, independent of scale (MathWorks' 0.2).
     # None: voiced frames need a pitch only.
     max_zcr: float | None = 0.2
+    # Silero only: speech starts at this speech probability and ends below
+    # speech_off (hysteresis; experiments/vad.py measured 0.5 / 0.35).
+    speech_on: float = 0.5
+    speech_off: float = 0.35
 
 
 class VadMasks(NamedTuple):

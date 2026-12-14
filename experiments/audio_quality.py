@@ -10,6 +10,11 @@ on the pooled dev conversations of all conditions (the condition is unknown
 live), and for comparison on clean dev only. Also reports the EER of
 single-speaker windows within each conversation.
 
+``--vad`` picks the speech detector (default Silero, as deployed; ``energy``
+with ``--methods ubm plda --windows 1.5 3`` reproduces the first run, in
+``data/experiments/audio-quality``). By default only the pinned setting
+(plda, 1.5 s) is fitted.
+
 ``--real DIR`` adds each ``*.wav`` there with an Audacity label file of the
 same name (``start<TAB>end<TAB>speaker`` per line) as a scored-only condition.
 """
@@ -20,6 +25,7 @@ from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
+import joblib
 import matplotlib as mpl
 
 mpl.use("Agg")
@@ -55,7 +61,10 @@ from speakerid.protocol import (
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import load_background, tune_clustering
 
-RESULTS_DIR = Path("data/experiments/audio-quality")
+RESULTS_DIRS = {
+    "energy": Path("data/experiments/audio-quality"),
+    "silero": Path("data/experiments/audio-quality-silero"),
+}
 EXAMPLES_DIR = Path("data/scratch/audio-quality")
 
 CONDITIONS = {
@@ -70,8 +79,8 @@ TRAIN_FOLDS, TEST_FOLDS = (1, 2, 3), (4, 5)
 # Seeds the test rooms, noise and microphones (pretraining copies use
 # AugmentConfig.seed and their own hashes).
 TEST_SEED = 1
-METHODS = ("ubm", "plda")
-WINDOWS_S = (1.5, 3.0)
+METHODS = ("plda",)
+WINDOWS_S = (1.5,)
 
 
 def degraded(
@@ -79,7 +88,11 @@ def degraded(
     degradation: Degradation,
     pool: NoisePool,
     config: ExperimentConfig,
+    *,
+    with_audio: bool = False,
 ) -> Recordings:
+    """The clean recordings through ``degradation``; ``with_audio`` also keeps
+    the degraded waveforms (the Silero VAD needs them)."""
     if degradation == Degradation():
         return clean
     frames = stream_degraded(
@@ -94,7 +107,21 @@ def degraded(
         frame_truth(c, f.n_frames, config.features.hop_s)
         for c, f in zip(clean.conversations, frames, strict=True)
     )
-    return Recordings(clean.conversations, frames, truth)
+    audio = ()
+    if with_audio:
+        audio = tuple(
+            joblib.Parallel(n_jobs=-1)(
+                joblib.delayed(degrade_conversation)(
+                    c,
+                    degradation,
+                    pool,
+                    config.features.sample_rate,
+                    seed=TEST_SEED,
+                )
+                for c in clean.conversations
+            )
+        )
+    return Recordings(clean.conversations, frames, truth, audio)
 
 
 def pooled(parts: Sequence[Recordings]) -> Recordings:
@@ -102,6 +129,8 @@ def pooled(parts: Sequence[Recordings]) -> Recordings:
         tuple(c for p in parts for c in p.conversations),
         tuple(f for p in parts for f in p.frames),
         tuple(t for p in parts for t in p.truth),
+        # Waveforms only if every part has them (else the energy VAD is used).
+        tuple(a for p in parts for a in p.audio) if all(p.audio for p in parts) else (),
     )
 
 
@@ -120,15 +149,17 @@ def label_truth(labels: Path, n_frames: int, hop_s: float) -> NDArray[np.str_]:
 
 def real_recordings(directory: Path, features: FeatureConfig) -> Recordings:
     """Labelled real recordings; they have no Conversation layout."""
-    frames, truth = [], []
+    frames, truth, audio = [], [], []
     for wav in sorted(directory.glob("*.wav")):
-        f = stream_features(load_audio(wav, features.sample_rate), features)
+        signal = load_audio(wav, features.sample_rate)
+        f = stream_features(signal, features)
         frames.append(f)
         truth.append(label_truth(wav.with_suffix(".txt"), f.n_frames, features.hop_s))
+        audio.append(signal)
     if not frames:
         msg = f"no .wav files in {directory}"
         raise FileNotFoundError(msg)
-    return Recordings((), tuple(frames), tuple(truth))
+    return Recordings((), tuple(frames), tuple(truth), tuple(audio))
 
 
 def save_examples(
@@ -162,14 +193,18 @@ def concat_steps(parts: Sequence[list[list[Step]]]) -> list[list[Step]]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--real", type=Path, help="folder of labelled recordings")
+    parser.add_argument("--vad", choices=["silero", "energy"], default="silero")
+    parser.add_argument("--methods", nargs="+", default=list(METHODS))
+    parser.add_argument("--windows", nargs="+", type=float, default=list(WINDOWS_S))
+    parser.add_argument("--results-dir", type=Path)
     args = parser.parse_args()
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    # The energy VAD: the degraded-audio baseline this experiment measured
-    # (the Silero comparison is experiments/vad.py).
+    results_dir: Path = args.results_dir or RESULTS_DIRS[args.vad]
+    results_dir.mkdir(parents=True, exist_ok=True)
     config = replace(
-        ExperimentConfig(), vad=replace(ExperimentConfig().vad, method="energy")
+        ExperimentConfig(), vad=replace(ExperimentConfig().vad, method=args.vad)
     )
+    with_audio = args.vad == "silero"
     augment = AugmentConfig()
     hop_s = config.features.hop_s
     groups = split_speakers(config.data)
@@ -211,7 +246,7 @@ def main() -> None:
         clean = load_recordings(speakers, config)
         for condition, degradation in CONDITIONS.items():
             recordings[group, condition] = degraded(
-                clean, degradation, test_pool, config
+                clean, degradation, test_pool, config, with_audio=with_audio
             )
     save_examples(
         recordings["eval", "clean"].conversations[0], test_pool, config.features
@@ -222,7 +257,7 @@ def main() -> None:
     der_rows, eer_rows = [], []
     for model, background in backgrounds.items():
         ubm = fit_ubm(background, config.embedding)
-        for method, window_s in product(METHODS, WINDOWS_S):
+        for method, window_s in product(args.methods, args.windows):
             embedding = replace(config.embedding, method=method, window_s=window_s)
             embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
             steps = {
@@ -273,8 +308,8 @@ def main() -> None:
                             hop_s=hop_s,
                         )
                     )
-            pd.DataFrame(der_rows).to_csv(RESULTS_DIR / "der.csv", index=False)
-            pd.DataFrame(eer_rows).to_csv(RESULTS_DIR / "eer.csv", index=False)
+            pd.DataFrame(der_rows).to_csv(results_dir / "der.csv", index=False)
+            pd.DataFrame(eer_rows).to_csv(results_dir / "eer.csv", index=False)
             summary = pd.DataFrame(der_rows)
             summary = summary[
                 (summary["model"] == model)
