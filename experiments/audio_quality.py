@@ -165,7 +165,11 @@ def main() -> None:
     args = parser.parse_args()
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    config = ExperimentConfig()
+    # The energy VAD: the degraded-audio baseline this experiment measured
+    # (the Silero comparison is experiments/vad.py).
+    config = replace(
+        ExperimentConfig(), vad=replace(ExperimentConfig().vad, method="energy")
+    )
     augment = AugmentConfig()
     hop_s = config.features.hop_s
     groups = split_speakers(config.data)

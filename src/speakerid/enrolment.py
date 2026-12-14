@@ -75,7 +75,9 @@ def enrol_audio(
     name: str, audio: NDArray[np.float32], model: DiarizerModel
 ) -> EnrolledSpeaker:
     frames = stream_features(audio, model.features)
-    steps = embed_steps(frames, model.embedder, features=model.features, vad=model.vad)
+    steps = embed_steps(
+        frames, model.embedder, features=model.features, vad=model.vad, audio=audio
+    )
     return enrol_steps(name, steps)
 
 

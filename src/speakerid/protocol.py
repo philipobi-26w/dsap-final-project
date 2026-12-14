@@ -19,7 +19,8 @@ Training (``training.train``: one model per method and window)
 
 Streaming (``streaming.Diarizer``; the live demo and the testing share it)
     features.StreamingFeatures  audio blocks -> FrameFeatures (causal chunks)
-    vad.Vad                     FrameFeatures -> VadMasks (speech, voiced)
+    vad.SileroVad               audio samples, FrameFeatures -> VadMasks
+                                (the energy Vad is kept for the VAD experiment)
     streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
                                 (one embedding per step over a sliding window)
     diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
@@ -199,8 +200,13 @@ class FrameFeatures:
 
 @dataclass(frozen=True)
 class VadConfig:
-    # A frame needs this much energy above the running noise floor. The floor
-    # is relative, so the VAD survives a different microphone gain.
+    # Speech detection: the pretrained Silero VAD on the audio (default), or
+    # an energy threshold over a running noise floor (kept for the VAD
+    # comparison in experiments/vad.py). Voiced frames are pitched and not
+    # noise-like under either; with Silero they must also be speech.
+    method: Literal["silero", "energy"] = "silero"
+    # Energy method only: a frame needs this much energy above the noise
+    # floor. The floor is relative, so the VAD survives a different gain.
     margin_db: float = 12.0
     floor_quantile: float = 0.05
     history_s: float = 20.0
@@ -382,11 +388,14 @@ class Conversation:
 @dataclass(frozen=True)
 class Recordings:
     """Conversations of one speaker group, streamed to features, with the true
-    speaker of every frame ("" in pauses)."""
+    speaker of every frame ("" in pauses) and the waveform behind every
+    frames tuple (the Silero VAD runs on it; empty where only features were
+    kept, which the energy VAD does not mind)."""
 
     conversations: tuple[Conversation, ...]
     frames: tuple[FrameFeatures, ...]
     truth: tuple[NDArray[np.str_], ...]
+    audio: tuple[NDArray[np.float32], ...] = ()
 
 
 # --- evaluation: diarization error rate ---------------------------------------

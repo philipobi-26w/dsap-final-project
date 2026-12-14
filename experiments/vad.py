@@ -223,7 +223,13 @@ def main() -> None:
     parser.add_argument("--cache-dir", type=Path, default=ExperimentConfig().cache_dir)
     args = parser.parse_args()
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    config = replace(ExperimentConfig(), cache_dir=args.cache_dir)
+    # The built-in VAD stays the energy one here: the silero variants pass
+    # their masks in, the energy variants are the baseline being beaten.
+    config = replace(
+        ExperimentConfig(),
+        cache_dir=args.cache_dir,
+        vad=replace(ExperimentConfig().vad, method="energy"),
+    )
     hop_s, rate = config.features.hop_s, config.features.sample_rate
     groups = split_speakers(config.data)
     test_pool = NoisePool(esc50_clips(AugmentConfig().esc50_root, TEST_FOLDS))

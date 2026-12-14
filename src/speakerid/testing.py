@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from speakerid.conversations import (
     build_conversations,
     frame_truth,
+    render,
     stream_conversations,
 )
 from speakerid.data import list_utterances
@@ -64,7 +65,15 @@ def load_recordings(speakers: tuple[str, ...], config: ExperimentConfig) -> Reco
         frame_truth(c, f.n_frames, config.features.hop_s)
         for c, f in zip(conversations, frames, strict=True)
     )
-    return Recordings(conversations, frames, truth)
+    # The waveforms behind the features, rendered again (the feature cache
+    # holds no audio): the Silero VAD runs on them.
+    audio = tuple(
+        joblib.Parallel(n_jobs=-1)(
+            joblib.delayed(render)(c, config.features.sample_rate)
+            for c in conversations
+        )
+    )
+    return Recordings(conversations, frames, truth, audio)
 
 
 def embed_recordings(
@@ -75,9 +84,20 @@ def embed_recordings(
     vad: VadConfig,
 ) -> list[list[Step]]:
     """The steps of every recording, as the live stream produces them."""
+    audios: tuple[NDArray[np.float32] | None, ...] = recordings.audio or (
+        (None,) * len(recordings.frames)
+    )
+    if len(audios) != len(recordings.frames):
+        msg = (
+            f"recordings carry {len(audios)} waveforms for "
+            f"{len(recordings.frames)} feature tuples"
+        )
+        raise ValueError(msg)
     tasks = (
-        joblib.delayed(embed_steps)(frames, embedder, features=features, vad=vad)
-        for frames in recordings.frames
+        joblib.delayed(embed_steps)(
+            frames, embedder, features=features, vad=vad, audio=audio
+        )
+        for frames, audio in zip(recordings.frames, audios, strict=True)
     )
     return list(joblib.Parallel(n_jobs=-1)(tasks))
 
@@ -216,12 +236,19 @@ def enrol_group(
     )
     enrolment = [enrolment_recording(s, u) for s, u in held_out.items()]
     frames = stream_conversations(enrolment, model.features, cache_dir=config.cache_dir)
+    audio = tuple(render(c, model.features.sample_rate) for c in enrolment)
     return {
         speaker: enrol_steps(
             speaker,
-            embed_steps(f, model.embedder, features=model.features, vad=model.vad),
+            embed_steps(
+                f,
+                model.embedder,
+                features=model.features,
+                vad=model.vad,
+                audio=a,
+            ),
         )
-        for speaker, f in zip(held_out, frames, strict=True)
+        for speaker, f, a in zip(held_out, frames, audio, strict=True)
     }
 
 

@@ -157,6 +157,7 @@ def main() -> None:
                 r.conversations,
                 tuple(slice_frames(f, columns) for f in r.frames),
                 r.truth,
+                r.audio,
             )
             for name, r in recordings.items()
         }
