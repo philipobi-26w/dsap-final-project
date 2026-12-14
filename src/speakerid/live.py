@@ -12,6 +12,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import soundfile as sf
 from matplotlib.animation import FuncAnimation
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
@@ -117,8 +118,11 @@ def _process(
     diarizer: Diarizer,
     blocks: queue.Queue[NDArray[np.float32] | None],
     lock: threading.Lock,
+    recording: sf.SoundFile | None,
 ) -> None:
     while (block := blocks.get()) is not None:
+        if recording is not None:
+            recording.write(block)
         with lock:
             diarizer.push(block)
 
@@ -143,16 +147,24 @@ def run_live(
     delay_s: float | None = None,
     enrolled: Sequence[EnrolledSpeaker] = (),
     device: int | str | None = None,
+    record: Path | None = None,
 ) -> Diarizer:
-    """Runs the session until the window is closed; returns its diarizer."""
+    """Runs the session until the window is closed; returns its diarizer. With
+    ``record``, the audio it hears is also written to that WAV file."""
     diarizer = Diarizer(model, delay_s=delay_s, enrolled=enrolled)
     blocks: queue.Queue[NDArray[np.float32] | None] = queue.Queue()
     lock = threading.Lock()
     stop = threading.Event()
-    worker = threading.Thread(target=_process, args=(diarizer, blocks, lock))
+    sample_rate = model.features.sample_rate
+    recording = None
+    if record is not None:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        recording = sf.SoundFile(
+            record, mode="w", samplerate=sample_rate, channels=1, subtype="PCM_16"
+        )
+    worker = threading.Thread(target=_process, args=(diarizer, blocks, lock, recording))
     worker.start()
 
-    sample_rate = model.features.sample_rate
     stream = None
     if replay is not None:
         threading.Thread(
@@ -190,6 +202,8 @@ def run_live(
         stream.close()
         blocks.put(None)
     worker.join()
+    if recording is not None:
+        recording.close()
     diarizer.finish()
     return diarizer
 

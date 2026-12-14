@@ -4,6 +4,7 @@ session is exported to the run's sessions/ folder."""
 
 import argparse
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -60,10 +61,31 @@ def main() -> None:
         help="re-cluster the whole session (spectral clustering) before naming "
         "and export",
     )
+    parser.add_argument(
+        "--threshold",
+        type=float,
+        help="override the tuned similarity threshold for a new speaker (higher: "
+        "more speakers; for plda a log-likelihood ratio, e.g. -13)",
+    )
+    parser.add_argument(
+        "--record", type=Path, metavar="WAV", help="also save the audio to this WAV"
+    )
     args = parser.parse_args()
 
     # The delayed mode has its own model (method and window tuned for it).
     model = load_model(args.run_dir, delayed=args.delay is not None)
+    if args.threshold is not None:
+        clustering = replace(
+            model.clustering,
+            online_threshold=args.threshold,
+            delayed_threshold=args.threshold,
+        )
+        model = replace(model, clustering=clustering)
+    print(
+        f"Model: {model.embedder.config.method} {model.embedder.config.window_s:g} s,"
+        f" threshold {model.clustering.online_threshold:g} (online) /"
+        f" {model.clustering.delayed_threshold:g} (delayed)"
+    )
     enrolled = () if args.no_enrolled else load_enrolled(args.run_dir, model)
     if enrolled:
         print("Enrolled: " + ", ".join(e.name for e in enrolled))
@@ -73,6 +95,7 @@ def main() -> None:
         delay_s=args.delay,
         enrolled=enrolled,
         device=device(args.device),
+        record=args.record,
     )
     if args.recluster:
         recluster(diarizer, model)

@@ -117,6 +117,8 @@ The window shows a timeline per speaker, who is speaking now, and talk time, sha
 
 With `--delay`, labels appear 2 s late (or `--delay 5` for 5 s) but are assigned with the speakers as known by then, so they switch at the right moment after a change of speaker (the delayed mode, with its own tuned settings).
 
+`--record session.wav` also saves what the microphone hears, so a session can be replayed (`--replay`) or labelled and scored later. `--threshold X` overrides the tuned new-speaker threshold (higher: more speakers; for plda it is a log-likelihood ratio, around −13), in case a real microphone splits or merges speakers.
+
 When you close the window:
 
 1. With `--recluster`, the whole session is re-clustered (spectral) first.
