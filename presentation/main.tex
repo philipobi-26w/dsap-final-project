@@ -72,48 +72,104 @@
 \section{Architecture}
 
 \begin{frame}{Initial Architecture}
-  \begin{enumerate}
-    \item slice up with vad
-    \item Feature Extraction
-    \begin{itemize}
-      \item MFCC
-      \item Pitch
-    \end{itemize}
-    \item Classification (against fixed set)
-    \begin{itemize}
-      \item KNN
-      \item GMM
-    \end{itemize}
-  \end{enumerate}
+  \begin{columns}
+    \begin{column}{0.48\textwidth}
+      Methodology:
+      \begin{enumerate}
+        \item Framing and feature extraction
+        \begin{itemize}
+          \item MFCC, Pitch
+        \end{itemize}
+        \item VAD
+        \item Grouping
+        \item Classification (against fixed set)
+        \begin{itemize}
+          \item KNN, GMM
+        \end{itemize}
+      \end{enumerate}
+    \end{column}
 
-  Disadvantage of old Architecture, why is would we pivot to new one, why as it possible (libraries)
+    \begin{column}{0.48\textwidth}
+      What we noticed:
+      \begin{itemize}
+        \item Computationally intensive
+        \item Straightforward to implement (librosa)
+        \item More modern approaches exist
+      \end{itemize}
+    \end{column}
+  \end{columns}
 \end{frame}
 
-\begin{frame}{New Architecture}
-  Same idea as before (slice up with vad) extract features classify. But more features, pre-training (embedding) and thus better Classification \\
-  Pre-training: function which groups features with speakers (LDA, LDA+UBM)
-  \begin{enumerate}
-    \item Features MFCC, Pitch, zero crossings, energy
-    \item embedding function
-    \item Classification / diarization
-  \end{enumerate}
+\begin{frame}{Improved Architecture}
+  \begin{columns}
+    \begin{column}{0.48\textwidth}
+      Key improvements:
+      \begin{itemize}
+        \item Unknown target set
+        \item Pre-Training
+        \begin{itemize}
+          \item Separation of training and test speakers
+        \end{itemize}
+        \item More features
+        \begin{itemize}
+          \item $\Delta$-MFCC
+          \item Universal background model (UBM)
+        \end{itemize}
+      \end{itemize}
+    \end{column}
+
+    \begin{column}{0.48\textwidth}
+      Methodology:
+      \begin{enumerate}
+        \item Framing and feature extraction
+        \begin{itemize}
+          \item MFCC, Pitch
+        \end{itemize}
+        \item VAD
+        \item Universal background model
+        \begin{itemize}
+          \item GMM MAP-Adaption
+          \item Supervector
+        \end{itemize}
+        \item Linear Discriminant analysis (LDA)
+        \item Diarisation (Clustering)
+      \end{enumerate}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 \section{Theory/How it works}
 
-\begin{frame}{Features + VAD}
-  What kind of VAD
-  \begin{itemize}
-    \item MFCC
-    \item Pitch
-    \item Zero Crossings
-    \item Energy
-  \end{itemize}
+\begin{frame}{Linear Discriminant Analysis (LDA)}
+  \center{\fbox{Not all acoustic variations identify the speaker}}
+  \vspace{1em}
+
+  \begin{columns}[t]
+    \begin{column}{0.48\textwidth}
+      Problem:
+      \begin{itemize}
+        \item Same speaker: variations due to different words and sounds
+        \item Different speakers: variations linked to voice characteristics
+        \item Overlapping speaker representations
+      \end{itemize}
+    \end{column}
+
+    \begin{column}{0.48\textwidth}
+      LDA:
+      \begin{itemize}
+        \item Emphasize between-speaker differences
+        \item Reduce within-speaker variation
+        \item Dimensionality reduction
+      \end{itemize}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 
-\begin{frame}{Pre-Training - LDA}
-  find function which further clusters the features.
+\begin{frame}{LDA Pre-Training}
+  For a training set with known results (supervised learning). Let $y$ transformed speaker representation and $s$ original speaker vector, find matrix $A$ with $y = A s$ such that we maximize
+  $$ \frac{\text{between-speaker variation}}{\text{within-speaker variation}} = \frac{\text{tr}.(A^T S_B A)}{\text{tr}(A^T S_W A)} $$ 
+  With $S_W$ within-speaker scatter and $S_B$ between-speaker scatter in the training set.
 \end{frame}
 
 \begin{frame}{Pre-Training - UBM+LDA}
