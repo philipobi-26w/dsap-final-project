@@ -55,6 +55,7 @@ from speakerid.protocol import (
     FeatureConfig,
     NoisePool,
     Recordings,
+    SpeakerGroups,
     Step,
     VoicedFrames,
 )
@@ -186,6 +187,36 @@ def save_examples(
     plt.close(figure)
 
 
+def augmented_copies(
+    config: ExperimentConfig, groups: SpeakerGroups
+) -> list[VoicedFrames]:
+    """Degraded copies of the background files (random rooms, ESC-50 folds 1-3,
+    babble, coloured noise, laptop microphones), labelled with their speaker."""
+    augment = AugmentConfig()
+    utterances = list_utterances(
+        groups.background,
+        config.data,
+        files_per_speaker=config.data.background_files_per_speaker,
+    )
+    pool = NoisePool(esc50_clips(augment.esc50_root, TRAIN_FOLDS), babble=utterances)
+    print(f"degrading {len(utterances)} background files", flush=True)
+    copies: list[VoicedFrames] = []
+    for copy in range(augment.copies):
+        frames = extract_augmented(
+            utterances,
+            augment,
+            pool,
+            config.features,
+            copy=copy,
+            cache_dir=config.cache_dir,
+        )
+        copies += [
+            voiced_frames(f, u.speaker, config.vad)
+            for u, f in zip(utterances, frames, strict=True)
+        ]
+    return copies
+
+
 def concat_steps(parts: Sequence[list[list[Step]]]) -> list[list[Step]]:
     return [s for part in parts for s in part]
 
@@ -209,35 +240,12 @@ def main() -> None:
     hop_s = config.features.hop_s
     groups = split_speakers(config.data)
 
-    background_utts = list_utterances(
-        groups.background,
-        config.data,
-        files_per_speaker=config.data.background_files_per_speaker,
-    )
-    train_pool = NoisePool(
-        esc50_clips(augment.esc50_root, TRAIN_FOLDS), babble=background_utts
-    )
     test_pool = NoisePool(esc50_clips(augment.esc50_root, TEST_FOLDS))
 
     clean_background = load_background(config, groups)
-    print(f"degrading {len(background_utts)} background files", flush=True)
-    copies: list[VoicedFrames] = []
-    for copy in range(augment.copies):
-        frames = extract_augmented(
-            background_utts,
-            augment,
-            train_pool,
-            config.features,
-            copy=copy,
-            cache_dir=config.cache_dir,
-        )
-        copies += [
-            voiced_frames(f, u.speaker, config.vad)
-            for u, f in zip(background_utts, frames, strict=True)
-        ]
     backgrounds = {
         "clean": list(clean_background),
-        "augmented": list(clean_background) + copies,
+        "augmented": list(clean_background) + augmented_copies(config, groups),
     }
 
     print("rendering the test conditions", flush=True)
