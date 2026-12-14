@@ -10,6 +10,7 @@ reported. Results are appended per setting, and settings already in the CSVs
 are skipped, so an interrupted run can resume.
 """
 
+import argparse
 import time
 from dataclasses import replace
 from itertools import product
@@ -34,7 +35,7 @@ from speakerid.protocol import (
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import tune_clustering
 
-RESULTS_DIR = Path("data/experiments/feature-count")
+RESULTS_DIR = Path("data/experiments/feature-count-v2")
 
 SOURCE = FeatureConfig(n_mfcc=40, n_mels=40, delta_order=2)
 N_MFCC = (13, 20, 30, 40)
@@ -101,9 +102,13 @@ def append(path: Path, rows: list[dict]) -> None:
 
 
 def main() -> None:
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    eer_path, der_path = RESULTS_DIR / "eer.csv", RESULTS_DIR / "der.csv"
-    config = replace(ExperimentConfig(), features=SOURCE)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
+    parser.add_argument("--cache-dir", type=Path, default=ExperimentConfig().cache_dir)
+    args = parser.parse_args()
+    args.results_dir.mkdir(parents=True, exist_ok=True)
+    eer_path, der_path = args.results_dir / "eer.csv", args.results_dir / "der.csv"
+    config = replace(ExperimentConfig(), features=SOURCE, cache_dir=args.cache_dir)
     groups = split_speakers(config.data)
     hop_s = SOURCE.hop_s
 
