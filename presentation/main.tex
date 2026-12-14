@@ -161,15 +161,24 @@
         \item Reduce within-speaker variation
         \item Dimensionality reduction
       \end{itemize}
+      \includegraphics[width=\textwidth]{lda_visualization.png}
     \end{column}
   \end{columns}
 \end{frame}
 
 
-\begin{frame}{LDA Pre-Training}
-  For a training set with known results (supervised learning). Let $y$ transformed speaker representation and $s$ original speaker vector, find matrix $A$ with $y = A s$ such that we maximize
-  $$ \frac{\text{between-speaker variation}}{\text{within-speaker variation}} = \frac{\text{tr}.(A^T S_B A)}{\text{tr}(A^T S_W A)} $$ 
+\begin{frame}{Linear Discriminant Analysis (LDA)}
+  \begin{itemize}
+    \item For a training set with known results (supervised learning). Let $y$ transformed speaker representation and $s$ original speaker vector, find matrix $A$ with $y = A s$ such that we maximize
+  $$ \frac{\text{between-speaker variation}}{\text{within-speaker variation}} = \frac{\text{tr}(A^T S_B A)}{\text{tr}(A^T S_W A)}. $$
   With $S_W$ within-speaker scatter and $S_B$ between-speaker scatter in the training set.
+  \item This results in eigenvalue problem $ S_b A = \lambda S_W A $.
+  \begin{itemize}
+    \item $A$ determined with training set
+    \item Training set speakers $\neq$ test set speakers
+  \end{itemize}
+  \end{itemize}
+  
 \end{frame}
 
 \begin{frame}{Pre-Training - UBM+LDA}
