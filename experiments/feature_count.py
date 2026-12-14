@@ -35,7 +35,7 @@ from speakerid.protocol import (
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import tune_clustering
 
-RESULTS_DIR = Path("data/experiments/feature-count-v2")
+RESULTS_DIR = Path("data/experiments/feature-count-v3")
 
 SOURCE = FeatureConfig(n_mfcc=40, n_mels=40, delta_order=2)
 N_MFCC = (13, 20, 30, 40)
@@ -83,7 +83,8 @@ def check_slicing(utterances: tuple[Utterance, ...], config: ExperimentConfig) -
     direct = extract_files(utterances, small, cache_dir=None)
     source = extract_files(utterances, SOURCE, cache_dir=config.cache_dir)
     for d, s in zip(direct, source, strict=True):
-        if not np.allclose(d.mfcc, s.mfcc[:, columns], atol=1e-6):
+        # The cache stores float32, so cached and fresh values differ by ~1e-4.
+        if not np.allclose(d.mfcc, s.mfcc[:, columns], rtol=1e-5, atol=1e-4):
             msg = "sliced cepstra differ from a direct extraction"
             raise AssertionError(msg)
     print(f"slicing checked on {len(utterances)} files", flush=True)
