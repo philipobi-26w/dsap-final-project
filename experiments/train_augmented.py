@@ -27,7 +27,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("data/runs/augmented"))
     args = parser.parse_args()
-    config = replace(ExperimentConfig(), output_dir=args.output_dir)
+    defaults = ExperimentConfig()
+    # The pinned setting (the default embedding method is lda).
+    config = replace(
+        defaults,
+        output_dir=args.output_dir,
+        embedding=replace(defaults.embedding, method="plda", window_s=1.5),
+    )
 
     groups = split_speakers(config.data)
     background = list(load_background(config, groups)) + augmented_copies(
