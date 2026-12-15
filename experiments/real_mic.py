@@ -35,10 +35,12 @@ from speakerid.testing import NAMING_MODES, _shown, clusterer
 from speakerid.training import load_model
 
 RESULTS_DIR = Path("data/experiments/real-mic")
-# Each run's live model. Its model-delayed.joblib is the same pinned model
-# (plda, 1.5 s); every mode is scored with each.
+# Each run's live model; its model-delayed.joblib is the same model, and
+# every mode is scored with each. "plda" and "augmented" are the plda 1.5 s
+# models (the first AMI runs), "ubm" the ubm 1.5 s demo model.
 MODELS = {
-    "default": Path("data/runs/default"),
+    "ubm": Path("data/runs/ubm"),
+    "plda": Path("data/runs/default-plda"),
     "augmented": Path("data/runs/augmented"),
 }
 
