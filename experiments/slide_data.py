@@ -11,11 +11,15 @@ from pathlib import Path
 import pandas as pd
 
 RUN_DIR = Path("data/runs/default")
+# The demo model (ubm, 1.5 s), trained alone with scripts/train.py.
+DEMO_DIR = Path("data/runs/ubm")
 AUGMENTED_DIR = Path("data/runs/augmented")
 EXPERIMENTS = Path("data/experiments")
 OUT_DIR = Path("presentation/data")
 
-METHODS = ("stats", "lda", "ubm", "plda")
+# The main slides show these; plda (the same ubm embedding, scored by PLDA)
+# is only in the backup.
+METHODS = ("stats", "lda", "ubm")
 MODES = ("online", "delayed", "spectral")
 CONDITIONS = {
     "clean": "Clean",
@@ -25,7 +29,7 @@ CONDITIONS = {
     "laptop": "Laptop",
     "all": "All",
 }
-# The demo setting: plda at a 1.5 s window.
+# The demo setting: ubm at a 1.5 s window.
 WINDOW_S = 1.5
 
 
@@ -46,17 +50,25 @@ def pretraining(macros: dict[str, float]) -> None:
         for m in METHODS
     ]
     write_table(pd.DataFrame(rows), "pretraining.dat")
-    for m in METHODS:
+    # Backup: the same ubm embedding compared by cosine or by PLDA.
+    scoring = [
+        {"mode": mode}
+        | {m: percent(runs.loc[(m, mode), "confusion"]) for m in ("ubm", "plda")}
+        for mode in MODES
+    ]
+    write_table(pd.DataFrame(scoring), "scoring.dat")
+    for m in (*METHODS, "plda"):
         for mode in MODES:
             macros[f"conf{m}{mode}"] = percent(runs.loc[(m, mode), "confusion"])
             macros[f"der{m}{mode}"] = percent(runs.loc[(m, mode), "der"])
-    plda = runs.loc[("plda", "online")]
-    macros["missed"] = percent(plda.missed)
-    macros["falsealarm"] = percent(plda.false_alarm)
+            macros[f"count{m}{mode}"] = runs.loc[(m, mode), "speaker_count_error"]
+    demo = runs.loc[("ubm", "online")]
+    macros["missed"] = percent(demo.missed)
+    macros["falsealarm"] = percent(demo.false_alarm)
 
 
 def latency(macros: dict[str, float]) -> None:
-    runs = pd.read_csv(EXPERIMENTS / "latency/der.csv")
+    runs = pd.read_csv(EXPERIMENTS / "latency-ubm/der.csv")
     delayed = runs[runs["mode"] == "delayed"].sort_values("delay_s")
     table = pd.DataFrame(
         {
@@ -70,7 +82,16 @@ def latency(macros: dict[str, float]) -> None:
     spectral = runs[runs["mode"] == "spectral"].iloc[0]
     macros["latspectralder"] = percent(spectral.der)
     macros["latspectralconf"] = percent(spectral.confusion)
-    for delay, name in ((0.0, "zero"), (0.5, "half"), (2.0, "two"), (5.0, "five")):
+    online = runs[runs["mode"] == "online"].iloc[0]
+    macros["latonlineconf"] = percent(online.confusion)
+    macros["latonlineder"] = percent(online.der)
+    for delay, name in (
+        (0.0, "zero"),
+        (0.5, "half"),
+        (1.0, "one"),
+        (2.0, "two"),
+        (5.0, "five"),
+    ):
         row = delayed[delayed.delay_s == delay].iloc[0]
         macros[f"latder{name}"] = percent(row.der)
         macros[f"latconf{name}"] = percent(row.confusion)
@@ -91,12 +112,15 @@ def by_condition(runs: pd.DataFrame, column: str) -> pd.DataFrame:
 
 
 def noise(macros: dict[str, float]) -> None:
-    # The VAD comparison ran on the earlier delayed model (plda, 3 s window).
     vad = pd.read_csv(EXPERIMENTS / "vad/der.csv")
-    vad = vad[(vad.method == "plda") & vad.variant.isin(["energy", "silero"])]
+    vad = vad[
+        (vad.method == "ubm")
+        & (vad.window_s == WINDOW_S)
+        & vad.variant.isin(["energy", "silero"])
+    ]
     vad_table = by_condition(vad, "variant")
     write_table(vad_table, "vad.dat")
-    augment = pd.read_csv(EXPERIMENTS / "audio-quality-silero/der.csv")
+    augment = pd.read_csv(EXPERIMENTS / "audio-quality-silero-ubm/der.csv")
     augment_table = by_condition(augment[augment.window_s == WINDOW_S], "model")
     write_table(augment_table[["condition", "clean", "augmented"]], "augment.dat")
     for table, columns in (
@@ -116,7 +140,7 @@ def features(macros: dict[str, float]) -> None:
     )
     table = table.map(percent)
     full = table.xs(2, level="delta_order").reset_index()
-    write_table(full[["n_mfcc", "lda", "ubm", "plda"]], "mfcc.dat")
+    write_table(full[["n_mfcc", "lda", "ubm"]], "mfcc.dat")
     deltas = table.xs(13, level="n_mfcc")
     for order, row in deltas.iterrows():
         for method in ("lda", "ubm", "plda"):
@@ -158,7 +182,20 @@ def silero_threshold(macros: dict[str, float]) -> None:
         macros[f"silfa{key}"] = row.false_alarmnoise15
 
 
+def naming(macros: dict[str, float]) -> None:
+    """The demo model's naming of enrolled speakers (eval)."""
+    runs = pd.read_csv(DEMO_DIR / "model-eval-enrolment.csv")
+    runs = runs.set_index(["mode", "n_enrolled"])
+    for mode in ("online", "delayed"):
+        for n in (4, 8, 12):
+            row = runs.loc[(mode, n)]
+            macros[f"demoid{mode}{n}"] = percent(row.identification_accuracy)
+            macros[f"demofa{mode}{n}"] = percent(row.false_acceptance)
+        macros[f"demotheta{mode}"] = runs.loc[(mode, 4), "enrolled_threshold"]
+
+
 def augmented_model(macros: dict[str, float]) -> None:
+    """Backup: the plda models, clean vs augmented pretraining."""
     for name, run_dir in (("cur", RUN_DIR), ("aug", AUGMENTED_DIR)):
         if name == "cur":
             runs = pd.read_csv(run_dir / "eval.csv")
@@ -211,6 +248,7 @@ def main() -> None:
     speakers(macros)
     silero_threshold(macros)
     augmented_model(macros)
+    naming(macros)
     lines = [
         f"\\newcommand{{\\v{latex_name(key)}}}{{{value:g}}}"
         for key, value in sorted(macros.items())

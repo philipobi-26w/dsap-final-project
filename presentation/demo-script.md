@@ -16,9 +16,9 @@ Rules for the readers: speak at normal volume about 50–80 cm from the laptop, 
 
 `uv run python scripts/live.py --record data/real/rehearsal1.wav`
 
-**If it goes wrong live** (see `data/experiments/real-mic/README.md`):
-- Two of us share one colour (merged): restart with `--threshold -7`. Don't go higher; above that, one voice starts to split.
-- One of us gets two colours (split): restart with `--threshold -16`.
+**If it goes wrong live** (demo model: UBM + LDA, 1.5 s, cosine; tuned thresholds 0.1 online / 0.3 delayed; see `data/experiments/real-mic-ubm/README.md`):
+- Two of us share one colour (merged): restart with `--threshold 0.2` (online). Don't go higher online; from 0.3 one voice starts to split. With `--delay`, use `--threshold 0.35`.
+- One of us gets two colours (split): restart with `--threshold 0.0`.
 - Nothing works (mic, room): replay the rehearsal, `uv run python scripts/live.py --replay data/real/rehearsal1.wav`, or the synthetic conversation `--replay data/runs/default/demo_conversation.wav`.
 - The delayed mode (`--delay`) doesn't fix merging; it only makes the labels switch on time.
 

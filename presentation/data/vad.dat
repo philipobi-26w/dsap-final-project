@@ -1,7 +1,7 @@
 condition  energy  silero
-    Clean    57.1    37.1
-  Noise15    59.9    42.4
-   Noise5    76.3    48.4
-   Reverb    63.7    48.5
-   Laptop    53.7    52.5
-      All    84.9    57.0
+    Clean    55.1    30.6
+  Noise15    57.4    38.1
+   Noise5    81.4    50.1
+   Reverb    68.5    43.9
+   Laptop    48.0    48.0
+      All    86.0    59.8

@@ -27,37 +27,49 @@
 \definecolor{cLight}{HTML}{EBF5FB}     % pale navy fill
 \definecolor{cLightTeal}{HTML}{E8F8F5} % pale teal fill
 \definecolor{cLightGray}{HTML}{F4F6F7} % soft neutral fill
+\definecolor{cPurple}{HTML}{6C5B9E}    % muted purple (third speaker)
+\definecolor{cLightWarn}{HTML}{FDF2E3} % pale amber fill (fitted on background speakers)
 
 \usetikzlibrary{decorations.pathreplacing}
 
 % Pipeline diagrams: three top-level blocks at fixed x positions, so the
-% overview and the zoomed-in slides line up.
+% overview and the zoomed-in slides line up. Plain style: white boxes with thin
+% grey outlines; navy marks the active block, the output and fitted parts.
 \tikzset{
   block/.style={
-    rectangle, rounded corners=4pt, draw=cPrimary, line width=1pt,
-    fill=cLight, text=cPrimary, minimum width=2.9cm, minimum height=1.2cm,
+    rectangle, rounded corners=1.5pt, draw=black!60, line width=0.6pt,
+    fill=white, text=black, minimum width=2.9cm, minimum height=1.1cm,
     align=center, font=\small\bfseries
   },
-  blockon/.style={block, fill=cPrimary, text=white, minimum height=0.75cm},
-  blockoff/.style={block, draw=cMuted!45, fill=cLightGray, text=cMuted,
-    font=\small, minimum height=0.75cm},
-  io/.style={font=\small, text=black!75, align=center},
+  blockon/.style={block, draw=cPrimary, line width=1.1pt, text=cPrimary, minimum height=0.7cm},
+  blockoff/.style={block, draw=black!30, text=black!45, font=\small, minimum height=0.7cm},
+  io/.style={font=\small, text=black!80, align=center, inner sep=4pt},
   stepbox/.style={
-    rectangle, rounded corners=3pt, draw=cPrimary!70, fill=white,
-    line width=0.8pt, text width=2.05cm, minimum height=1.25cm,
+    rectangle, rounded corners=1.5pt, draw=black!60, fill=white,
+    line width=0.6pt, text width=2.05cm, minimum height=1.15cm,
     align=center, font=\footnotesize
   },
-  outstep/.style={stepbox, dashed, draw=cAccent, text=cAccent!70!black},
-  lib/.style={font=\ttfamily\scriptsize, text=cAccent, align=center},
-  flow/.style={-{Stealth[length=2.2mm,width=1.7mm]}, line width=1pt, draw=cPrimary},
-  flowthin/.style={-{Stealth[length=1.8mm,width=1.4mm]}, line width=0.7pt, draw=cPrimary!80},
-  zoom/.style={fill=cLight!70, draw=none},
-  lane/.style={rectangle, rounded corners=2pt, minimum height=0.42cm,
-    font=\scriptsize, text=white, inner sep=2pt},
+  outstep/.style={stepbox, draw=cPrimary, line width=1pt},
+  lib/.style={font=\ttfamily\scriptsize, text=black!55, align=center},
+  flow/.style={-{Stealth[length=2mm,width=1.5mm]}, line width=0.7pt, draw=black!70},
+  flowthin/.style={-{Stealth[length=1.6mm,width=1.2mm]}, line width=0.6pt, draw=black!65},
+  zoom/.style={draw=black!25, line width=0.5pt},
+  lane/.style={rectangle, minimum height=0.4cm, font=\scriptsize, text=black!85,
+    fill=black!8, inner sep=2pt},
+  % parallel branches of a zoomed-in block (one line of text + library)
+  branch/.style={stepbox, text width=4.9cm, minimum height=0.9cm},
+  % embedding stages; fitted = learned from the background speakers
+  emb/.style={stepbox, text width=2.0cm, minimum height=0.85cm},
+  fitted/.style={draw=cPrimary, line width=1pt},
+  % Pau's figures: plain outlined panels and captions
+  panel/.style={draw=black!45, line width=0.6pt, rounded corners=1.5pt},
+  caption/.style={font=\scriptsize, text=black!85, align=center, text width=2.8cm,
+    execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
 }
+\newcommand{\libfont}{\ttfamily\scriptsize\color{black!55}}
 
 % Top strip of the three blocks with block #1 (1, 2 or 3) opened into the
-% panel below it (from y = -1.2 to y = #2).
+% frame below it (from y = -1.2 to y = #2).
 \newcommand{\pipestrip}[2]{%
   \foreach \i/\x/\name in {1/2.6/Feature Extraction, 2/6.2/Embedding, 3/9.8/Diarization} {
     \ifnum\i=#1
@@ -66,16 +78,12 @@
       \node[blockoff] (b\i) at (\x,0) {\name};
     \fi
   }
-  \draw[flowthin, draw=cMuted!60] (b1) -- (b2);
-  \draw[flowthin, draw=cMuted!60] (b2) -- (b3);
-  \begin{scope}[on background layer]
-    \fill[zoom] (b#1.south west) -- (b#1.south east) -- (12.9,-1.2) -- (-0.3,-1.2) -- cycle;
-    \fill[zoom, rounded corners=6pt] (-0.3,-1.2) rectangle (12.9,#2);
-  \end{scope}
+  \draw[flowthin, draw=black!30] (b1) -- (b2);
+  \draw[flowthin, draw=black!30] (b2) -- (b3);
+  \draw[zoom] (b#1.south west) -- (-0.3,-1.2);
+  \draw[zoom] (b#1.south east) -- (12.9,-1.2);
+  \draw[zoom] (-0.3,-1.2) rectangle (12.9,#2);
 }
-
-% A step of a zoomed-in block with its library tag underneath.
-\newcommand{\libtag}[2]{\node[lib, anchor=north] at ([yshift=-0.12cm]#1.south) {#2};}
 
 \input{data/values.tex}
 
@@ -86,11 +94,14 @@
     legend style={font=\scriptsize, draw=none, fill=none},
     title style={font=\footnotesize\bfseries, yshift=-0.4em},
     ymajorgrids=true,
-    grid style={dashed, gray!30},
+    grid style={black!12},
     axis lines*=left,
     legend cell align=left,
-    every axis plot/.append style={line width=1.2pt},
-  }
+    every axis plot/.append style={line width=1.1pt},
+  },
+  % bar charts: one swatch per legend entry
+  dsapbars/.style={dsapplot, ybar, area legend,
+    every axis plot/.append style={line width=0.6pt}},
 }
 
 \graphicspath{ {./figures/} }
@@ -217,7 +228,110 @@
   \end{columns}
 \end{frame}
 
-\section{Theory/How it works}
+\section{System Pipeline}
+
+\begin{frame}{System Pipeline}
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm]
+    \node[io] (in) at (0.1,0) {\footnotesize\textbf{Audio}\\[-1pt]\scriptsize mic / WAV};
+    \node[block] (b1) at (2.6,0) {Feature\\Extraction};
+    \node[block] (b2) at (6.2,0) {Embedding};
+    \node[block] (b3) at (9.8,0) {Diarization};
+    \node[io] (out) at (12.3,0) {\footnotesize\textbf{Who spoke}\\[-1pt]\footnotesize\textbf{when?}};
+    \draw[flow, shorten <=2pt] (in) -- (b1);
+    \draw[flow] (b1) -- (b2);
+    \draw[flow] (b2) -- (b3);
+    \draw[flow, shorten >=3pt] (b3) -- (out);
+    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b1.south) {frames every 10\,ms};
+    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b2.south) {voice vector every 0.25\,s};
+    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b3.south) {speaker label per step};
+    \pause
+    % Which blocks each flow runs
+    \foreach \y/\name/\col/\xend/\text/\result in {
+        -1.75/Pretraining/cMuted/7.65/{84 background speakers $\rightarrow$ fit the models}/model,
+        -2.45/Live demo/cAccent/11.25/{microphone, causal, real time}/timeline,
+        -3.15/Evaluation/cWarn/11.25/{unseen speakers, \emph{same streaming code}}/DER} {
+      \node[font=\scriptsize\bfseries, text=black!75, anchor=east] at (1.1,\y) {\name};
+      \node[lane, minimum width={(\xend-1.15)*1cm}, anchor=west] at (1.15,\y) {\text};
+      \node[font=\scriptsize\bfseries, text=black!75] at (12.3,\y) {\result};
+    }
+  \end{tikzpicture}
+  \note{%
+    \begin{itemize}
+      \item Three blocks: features (incl.\ voice activity detection), embedding (a voice fingerprint per step), diarization (which speaker is that fingerprint).
+      \item All three flows use the same code. Pretraining only runs the first two blocks, on 84 background speakers, to fit the embedding models.
+      \item The evaluation feeds synthetic conversations through exactly the code the live demo uses, so the numbers later describe the demo.
+    \end{itemize}
+  }
+\end{frame}
+
+\begin{frame}{1 \,|\, Feature Extraction}
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm]
+    \pipestrip{1}{-5.3}
+    \node[stepbox] (au) at (1.0,-3.1) {\textbf{Audio}\\16\,kHz, frames\\30\,ms / 10\,ms\\[-1pt]{\libfont soundfile}};
+    \node[branch] (mf) at (4.9,-1.8)
+      {\textbf{MFCC} \,13 + $\Delta$ + $\Delta\Delta$\\[-1pt]{\libfont librosa.feature.mfcc}};
+    \node[branch] (pi) at (4.9,-3.1)
+      {\textbf{Pitch} \,pYIN $f_0$ + $\Delta$ + voicing\\[-1pt]{\libfont librosa.pyin}};
+    \node[branch] (va) at (4.9,-4.45)
+      {\textbf{VAD} \,Silero $\wedge$ pitch $\wedge$ ZCR $< 0.2$\\[-1pt]{\libfont silero-vad (PyTorch), librosa}};
+    \node[outstep, text width=2.5cm, minimum height=1.7cm] (ke) at (10.6,-3.1)
+      {\textbf{Keep speech frames}\\$13 \cdot 3 + 3 = $ \textbf{42-d}\\per frame\\[-1pt]{\libfont numpy}};
+    \foreach \b in {mf, pi, va} \draw[flowthin] (au.east) -- (\b.west);
+    \draw[flowthin] (mf.east) -- ([yshift=0.5cm]ke.west);
+    \draw[flowthin] (pi.east) -- (ke.west);
+    \draw[flowthin, draw=cPrimary] (va.east) -- ([yshift=-0.5cm]ke.west)
+      node[pos=0.4, below right=-1pt, font=\scriptsize, text=cPrimary] {speech mask};
+    \draw[flowthin] ([xshift=-1.2cm]pi.south) -- ([xshift=-1.2cm]va.north)
+      node[midway, right, font=\scriptsize, text=black!60] {pitch found?};
+  \end{tikzpicture}
+  \note{%
+    \begin{itemize}
+      \item MFCC and pitch are computed in parallel from the same audio, every 10\,ms (pYIN uses its own, longer window).
+      \item 13 MFCCs plus their first and second time derivatives (39), pitch in semitones plus its derivative and the voicing probability (3): 42 numbers per frame.
+      \item The VAD never looks at the MFCCs. It keeps a frame only if Silero (a small pretrained neural network on the raw audio) hears speech, pYIN found a pitch, and the zero-crossing rate is low. Its mask selects which 42-d vectors go on.
+      \item Silero is the one neural component; our own energy-based VAD broke down in noise (evaluation slide on bad audio).
+    \end{itemize}
+  }
+\end{frame}
+
+\begin{frame}{2 \,|\, Embedding}
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm]
+    \pipestrip{2}{-5.45}
+    \node[stepbox, text width=1.6cm] (win) at (0.7,-3.1) {\textbf{Window}\\last 1.5\,s,\\every 0.25\,s};
+    \node[emb] (s1) at (5.2,-1.85) {mean, std\\[-1pt]{\scriptsize 84 numbers}};
+    \node[emb] (s2) at (5.2,-3.1) {mean, std\\[-1pt]{\scriptsize 84 numbers}};
+    \node[emb, fitted, text width=2.2cm] (s3) at (5.2,-4.45) {UBM + MAP\\[-1pt]{\scriptsize 2688 numbers}\\[-1pt]{\libfont sklearn + own}};
+    \node[emb, fitted, text width=1.5cm] (l2) at (7.75,-3.1) {LDA\\[-1pt]{\libfont sklearn}};
+    \node[emb, fitted, text width=1.5cm] (l3) at (7.75,-4.45) {LDA\\[-1pt]{\libfont sklearn}};
+    \node[emb, text width=1.9cm] (un) at (9.95,-3.1) {centre,\\unit length};
+    \node[outstep, text width=1.6cm, minimum height=0.85cm] (e) at (12.0,-3.1) {\textbf{Embedding}};
+    \coordinate (split) at ([xshift=0.25cm]win.east);
+    \draw[flowthin] (win.east) -- (split) |- (s1.west);
+    \draw[flowthin] (split) -- (s2.west);
+    \draw[flowthin] (split) |- (s3.west);
+    \foreach \n/\lab in {s1/statistics, s2/LDA, s3/UBM + LDA}
+      \node[anchor=south west, font=\scriptsize\bfseries, text=black!75, inner sep=1.5pt] at ([xshift=0.05cm]split |- \n.west) {\lab};
+    \draw[flowthin] (s2) -- (l2);
+    \draw[flowthin] (s3) -- (l3);
+    \draw[flowthin] (s1.east) -| (un.north);
+    \draw[flowthin] (l2) -- (un);
+    \draw[flowthin] (l3.east) -| (un.south);
+    \draw[flowthin] (un) -- (e);
+    \node[rectangle, draw=cPrimary, line width=1pt, rounded corners=1.5pt, minimum width=0.5cm, minimum height=0.32cm] (lg) at (8.85,-5.0) {};
+    \node[font=\scriptsize, text=black!75, anchor=west] at (lg.east) {fitted on 84 background speakers};
+  \end{tikzpicture}
+  \note{%
+    \begin{itemize}
+      \item Every 0.25\,s we embed the last 1.5\,s of kept frames, z-scored with the background speakers' statistics.
+      \item Statistics: mean and standard deviation of the 42 features, nothing learned (the baseline). LDA: the same 84 numbers projected onto the directions that separate speakers.
+      \item UBM + LDA: a 64-component Gaussian mixture of ``all voices'' (UBM) is MAP-adapted to the window; its stacked means ($64 \times 42 = 2688$ numbers) are projected by LDA.
+      \item All three are centred and scaled to unit length, and compared with the cosine similarity. Only the navy-outlined parts learn, and only from the 84 background speakers.
+    \end{itemize}
+  }
+\end{frame}
 
 \begin{frame}{Linear Discriminant Analysis (LDA)}
   \center{\fbox{Not all acoustic variations identify the speaker}}
@@ -260,131 +374,104 @@
   
 \end{frame}
 
-\begin{frame}{Pre-Training - UBM+LDA}
-  increase the dimentionality with GMM, LDA then reduces it
+\begin{frame}{Pre-Training: UBM + LDA}
+  \begin{columns}[c]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \setlength\itemsep{1.2em}
+        \item \textbf{General model of speech} trained with many speakers.
+        \item Implemented as a \textbf{Gaussian Mixture Model (GMM)} with \textbf{64 components}.
+        \item Learns the typical statistical characteristics of speech, not a specific person.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \begin{tikzpicture}[x=1cm, y=1cm]
+        % Training data
+        \draw[panel] (-2.9,0.1) rectangle (2.9,2.3);
+        \node[font=\small\bfseries] at (0,1.95) {Training data};
+        \node[font=\scriptsize, text=black!70] at (0,1.55) {($\approx$ 84 speakers)};
+        \foreach \x/\f in {-1.75/2600, 0/3100, 1.75/2300}
+          \draw[black!70, line width=0.5pt] plot[domain=-0.7:0.7, samples=140, variable=\t]
+            ({\x+\t}, {0.75 + 0.42*exp(-5*\t*\t)*(0.55+0.45*sin(900*\t))*sin(\f*\t)});
+        \node[text=black!60] at (2.65,0.75) {\dots};
+        % arrow
+        \draw[flow] (0,0.0) -- (0,-0.55);
+        % UBM
+        \draw[panel] (-2.9,-0.65) rectangle (2.9,-3.6);
+        \node[font=\small\bfseries] at (0,-0.98) {UBM (GMM)};
+        \draw[black!50, line width=0.5pt] (-2.4,-2.95) -- (2.4,-2.95);
+        \foreach \c/\m/\s in {cPrimary/-0.75/0.42, cWarn/0.05/0.35, cPurple/0.75/0.45}
+          \draw[\c, line width=0.9pt] plot[domain=-2.3:2.3, samples=90]
+            (\x, {-2.95 + 1.35*exp(-(\x-\m)*(\x-\m)/(2*\s*\s))});
+        \node[text=black!60] at (-2.05,-2.55) {\dots};
+        \node[text=black!60] at (2.05,-2.55) {\dots};
+        \node[font=\scriptsize, text=black!70] at (0,-3.3) {64 Gaussian components};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
 \end{frame}
 
-\begin{frame}{Diarization}
-  find function which further clusters the features.
-\end{frame}
-
-\begin{frame}{Online vs Offline}
-  difference in handling, performance probably better discussed in evaluation
-\end{frame}
-
-\section{System Pipeline}
-
-\begin{frame}{System Pipeline}
+\begin{frame}{Pre-Training: UBM + LDA}
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \node[io] (in) at (0.1,0) {\footnotesize\textbf{Audio}\\[-1pt]\scriptsize mic / WAV};
-    \node[block] (b1) at (2.6,0) {Feature\\Extraction};
-    \node[block] (b2) at (6.2,0) {Embedding};
-    \node[block] (b3) at (9.8,0) {Diarization};
-    \node[io] (out) at (12.3,0) {\footnotesize\textbf{Who spoke}\\[-1pt]\footnotesize\textbf{when?}};
-    \draw[flow] (in) -- (b1);
-    \draw[flow] (b1) -- (b2);
-    \draw[flow] (b2) -- (b3);
-    \draw[flow] (b3) -- (out);
-    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b1.south) {frames every 10\,ms};
-    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b2.south) {voice vector every 0.25\,s};
-    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b3.south) {speaker label per step};
-    \pause
-    % Which blocks each flow runs
-    \foreach \y/\name/\col/\xend/\text/\result in {
-        -1.75/Pretraining/cMuted/7.65/{84 background speakers $\rightarrow$ fit the models}/model,
-        -2.45/Live demo/cAccent/11.25/{microphone, causal, real time}/timeline,
-        -3.15/Evaluation/cWarn/11.25/{unseen speakers, \emph{same streaming code}}/DER} {
-      \node[font=\scriptsize\bfseries, text=\col!85!black, anchor=east] at (1.1,\y) {\name};
-      \node[lane, fill=\col, minimum width={(\xend-1.15)*1cm}, anchor=west] at (1.15,\y) {\text};
-      \node[font=\scriptsize\bfseries, text=\col!85!black] at (12.3,\y) {\result};
+    \foreach \i/\x/\head in {1/0/3. MAP adaptation, 2/3.5/4. Supervector, 3/7.0/5. LDA, 4/10.5/6. Speaker embedding} {
+      \draw[panel] (\x,0) rectangle ++(3.1,-5.6);
+      \node[font=\footnotesize\bfseries, align=center, text width=2.8cm, anchor=north] at (\x+1.55,-0.15) {\head};
     }
+    \foreach \x in {3.1, 6.6, 10.1} \draw[flow] (\x+0.05,-2.2) -- (\x+0.35,-2.2);
+    % 3. MAP adaptation: two UBM components (solid) move to the adapted means (dashed)
+    \begin{scope}[shift={(1.55,-2.85)}]
+      \draw[black!50, line width=0.5pt] (-1.3,0) -- (1.3,0);
+      \foreach \m/\d in {-0.5/0.3, 0.55/-0.25} {
+        \draw[black!75, line width=0.8pt] plot[domain=-1.3:1.3, samples=70] (\x, {1.0*exp(-(\x-\m)*(\x-\m)/0.1)});
+        \draw[cPrimary, line width=0.8pt, dashed] plot[domain=-1.3:1.3, samples=70] (\x, {1.0*exp(-(\x-\m-\d)*(\x-\m-\d)/0.1)});
+        \draw[cPrimary, -{Stealth[length=1.4mm]}, line width=0.6pt] (\m,1.15) -- (\m+\d,1.15);
+      }
+    \end{scope}
+    \node[caption, text width=2.9cm] at (1.55,-3.7) {Adapt the UBM to the current speech window\\(MAP: Maximum a Posteriori)};
+    \draw[black!75, line width=0.8pt] (0.2,-4.85) -- ++(0.35,0) node[right, font=\scriptsize, text=black!85] {UBM mean $\mu_k$};
+    \draw[cPrimary, line width=0.8pt, dashed] (0.2,-5.2) -- ++(0.35,0) node[right, font=\scriptsize, text=black!85] {Adapted mean $\mu_k'$};
+    % 4. Supervector: the adapted means stacked
+    \begin{scope}[shift={(3.9,-1.05)}]
+      \foreach \j in {0,1,2} \draw[black!60, fill=black!8] (0,-0.3*\j) rectangle ++(0.42,-0.3);
+      \draw[black!60] (0,-0.9) rectangle ++(0.42,-0.5) node[pos=0.5, font=\scriptsize] {$\vdots$};
+      \foreach \j in {0,1,2} \draw[black!60, fill=black!8] (0,-1.4-0.3*\j) rectangle ++(0.42,-0.3);
+      \draw[decorate, decoration={brace, amplitude=4pt}, black!60, line width=0.6pt] (0.55,0) -- (0.55,-2.3);
+    \end{scope}
+    \node[caption, text width=1.75cm, anchor=west] at (4.6,-2.2) {Concatenate the adapted means};
+    \node[caption] at (5.05,-4.25) {\textbf{2688 dimensions}\\(64 components\\$\times$ 42 features)};
+    % 5. LDA: wide in, narrow out
+    \draw[black!70, line width=0.8pt] (8.0,-1.1) -- (9.1,-1.6) -- (9.1,-2.8) -- (8.0,-3.3) -- cycle;
+    \node[font=\small\bfseries] at (8.55,-2.2) {LDA};
+    \node[caption] at (8.55,-4.35) {Keep speaker-discriminative information and reduce dimensionality\\(max.\ 83 dimensions)};
+    % 6. Speaker embedding: a short vector
+    \begin{scope}[shift={(10.95,-2.0)}]
+      \foreach \j in {0,1,3,4} \draw[black!60, fill=black!8] (0.44*\j,0) rectangle ++(0.44,-0.42);
+      \draw[black!60] (0.88,0) rectangle ++(0.44,-0.42) node[pos=0.5, font=\scriptsize] {\dots};
+    \end{scope}
+    \node[caption] at (12.05,-4.1) {Compact, normalized representation of the voice};
   \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Three blocks: features (incl.\ voice activity detection), embedding (a voice fingerprint per step), diarization (which speaker is that fingerprint).
-      \item All three flows use the same code. Pretraining only runs the first two blocks, on 84 background speakers, to fit the embedding models.
-      \item The evaluation feeds synthetic conversations through exactly the code the live demo uses, so the numbers later describe the demo.
-    \end{itemize}
-  }
-\end{frame}
-
-\begin{frame}{1 \,|\, Feature Extraction}
-  \centering
-  \begin{tikzpicture}[x=1cm, y=1cm]
-    \pipestrip{1}{-4.75}
-    \node[stepbox] (s1) at (1.0,-2.3)  {\textbf{Framing}\\16\,kHz audio\\30\,ms / 10\,ms};
-    \node[stepbox] (s2) at (3.65,-2.3) {\textbf{MFCC}\\13 coefficients\\+ $\Delta$ + $\Delta\Delta$};
-    \node[stepbox] (s3) at (6.3,-2.3)  {\textbf{Pitch}\\pYIN $f_0$, $\Delta f_0$\\voicing};
-    \node[stepbox] (s4) at (8.95,-2.3) {\textbf{VAD}\\speech \emph{and}\\voiced frame};
-    \node[outstep] (s5) at (11.6,-2.3) {\textbf{42-d vector}\\per voiced\\frame};
-    \foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5} \draw[flowthin] (\a) -- (\b);
-    \libtag{s1}{soundfile\\scipy.signal}
-    \libtag{s2}{librosa\\feature.mfcc}
-    \libtag{s3}{librosa\\pyin}
-    \libtag{s4}{silero-vad\\(PyTorch)}
-    \libtag{s5}{numpy}
-    \node[font=\scriptsize, text=black!70, align=center] at (6.3,-4.3)
-      {VAD = Silero speech detector $\wedge$ pitch found $\wedge$ zero-crossing rate $< 0.2$};
-  \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Classic MathWorks-style features: 13 MFCCs plus their first and second time derivatives, pitch in semitones plus its derivative, and the voicing probability: 42 numbers per 10 ms frame.
-      \item Silero is a small pretrained neural voice activity detector, the one neural component. Our own energy-based VAD broke down in noise (evaluation slide on bad audio).
-      \item Pretraining on whole studio files skips Silero and keeps frames with pitch and low zero-crossing rate.
-    \end{itemize}
-  }
-\end{frame}
-
-\begin{frame}{2 \,|\, Embedding}
-  \centering
-  \begin{tikzpicture}[x=1cm, y=1cm]
-    \pipestrip{2}{-4.75}
-    \node[stepbox] (s1) at (1.0,-2.3)  {\textbf{Window}\\last 1.5\,s,\\every 0.25\,s};
-    \node[stepbox] (s2) at (3.65,-2.3) {\textbf{Normalise}\\z-score\\per feature};
-    \node[stepbox] (s3) at (6.3,-2.3)  {\textbf{UBM + MAP}\\64 Gaussians\\$\rightarrow$ 2688-d};
-    \node[stepbox] (s4) at (8.95,-2.3) {\textbf{LDA}\\keep speaker\\differences};
-    \node[stepbox] (s5) at (11.6,-2.3) {\textbf{PLDA}\\same speaker?\\likelihood ratio};
-    \foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5} \draw[flowthin] (\a) -- (\b);
-    \libtag{s1}{numpy}
-    \libtag{s2}{scikit-learn\\StandardScaler}
-    \libtag{s3}{scikit-learn GMM\\+ own MAP}
-    \libtag{s4}{scikit-learn\\LDA}
-    \libtag{s5}{speechbrain (fit)\\numpy (score)}
-    \draw[decorate, decoration={brace, mirror, amplitude=5pt}, draw=cMuted, line width=0.8pt]
-      (2.55,-3.95) -- (12.7,-3.95)
-      node[midway, below=5pt, font=\scriptsize, text=black!70] {fitted once on 84 background speakers (pretraining)};
-  \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Every 0.25 s we take the last 1.5 s of voiced frames.
-      \item UBM: a 64-component Gaussian mixture of ``all voices''; MAP adaptation shifts its means towards this window, and the stacked means ($64 \times 42 = 2688$ numbers) describe the voice.
-      \item LDA keeps the directions that separate speakers (at most 83 for 84 speakers); PLDA turns two vectors into a log-likelihood ratio ``same speaker vs.\ different speakers''.
-      \item Everything that learns is fitted only on background speakers; dev and eval speakers are never seen.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{3 \,|\, Diarization}
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
     \pipestrip{3}{-5.3}
-    \node[stepbox] (in) at (1.0,-3.25) {\textbf{Voice vectors}\\one per 0.25\,s\\+ PLDA score};
+    \node[stepbox] (in) at (1.0,-3.25) {\textbf{Embeddings}\\one per 0.25\,s\\+ cosine similarity};
     \node[stepbox, text width=3.6cm, minimum height=1.0cm] (on) at (4.75,-1.95)
-      {\textbf{Online} \,(0\,s)\\[-2pt]\scriptsize new speaker if no match\\[-2pt]{\ttfamily\color{cAccent}own numpy}};
+      {\textbf{Online} \,(0\,s)\\[-2pt]\scriptsize new speaker if no match\\[-2pt]{\libfont own numpy}};
     \node[stepbox, text width=3.6cm, minimum height=1.0cm] (de) at (4.75,-3.25)
-      {\textbf{Delayed} \,(+2\,s)\\[-2pt]\scriptsize relabel with newer centroids\\[-2pt]{\ttfamily\color{cAccent}own numpy}};
+      {\textbf{Delayed} \,(+2\,s)\\[-2pt]\scriptsize relabel with newer centroids\\[-2pt]{\libfont own numpy}};
     \node[stepbox, text width=3.6cm, minimum height=1.0cm] (sp) at (4.75,-4.55)
-      {\textbf{Spectral} \,(after session)\\[-2pt]\scriptsize cluster all steps at once\\[-2pt]{\ttfamily\color{cAccent}spectralcluster}};
-    \node[stepbox] (na) at (8.75,-3.25) {\textbf{Naming}\\match enrolled\\voices};
-    \node[outstep] (ou) at (11.6,-3.25) {\textbf{Timeline}\\live demo\\or DER};
+      {\textbf{Spectral} \,(after session)\\[-2pt]\scriptsize cluster all steps at once\\[-2pt]{\libfont spectralcluster}};
+    \node[stepbox] (na) at (8.75,-3.25) {\textbf{Naming}\\match enrolled\\voices\\[-1pt]{\libfont scipy}};
+    \node[outstep] (ou) at (11.6,-3.25) {\textbf{Timeline}\\live demo\\or DER\\[-1pt]{\libfont matplotlib}};
     \foreach \m in {on, de, sp} {
       \draw[flowthin] (in.east) -- (\m.west);
       \draw[flowthin] (\m.east) -- (na.west);
     }
     \draw[flowthin] (na) -- (ou);
-    \libtag{na}{scipy linear\_\\sum\_assignment}
-    \libtag{ou}{matplotlib}
   \end{tikzpicture}
   \note{%
     \begin{itemize}
@@ -396,6 +483,51 @@
   }
 \end{frame}
 
+\begin{frame}{Diarization}
+  \begin{columns}[c]
+    \begin{column}{0.47\textwidth}
+      \begin{itemize}
+        \setlength\itemsep{0.9em}
+        \item Group speech segments by speaker using \textbf{speaker embeddings} (UBM + LDA).
+        \item Clustering methods:
+        \begin{itemize}
+          \item \textbf{Online:} Leader--Follower.
+          \item \textbf{Delayed:} Leader--Follower, labels assigned 2\,s later.
+          \item \textbf{Offline:} Spectral Clustering (spectralcluster).
+        \end{itemize}
+        \item \textbf{Output:} a speaker-labelled timeline (Speaker 1, Speaker 2, \dots).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[x=0.35cm, y=1cm]
+        % speaker regions: start/end/colour/label
+        \foreach \a/\b/\c/\l in {0/5/cPrimary/S1, 5/9/cWarn/S2, 9/13/cPurple/S3, 13/18/cPrimary/S1} {
+          \ifnum\b<18 \draw[black!30, dashed, line width=0.4pt] (\b,-1.3) -- (\b,0.95);\fi
+          \node[font=\small\bfseries, text=\c] at ({(\a+\b)/2},1.25) {\l};
+          \fill[\c] (\a+0.05,-1.45) rectangle (\b-0.05,-1.95);
+        }
+        \foreach \a/\b/\l in {0/5/Speaker 1, 5/9/Speaker 2, 9/13/Speaker 3, 13/18/Speaker 1}
+          \node[font=\scriptsize\bfseries, text=white] at ({(\a+\b)/2},-1.7) {\l};
+        % waveform, one voice per region (frequency and loudness differ)
+        \foreach \a/\b/\f/\g in {0/5/1300/0.75, 5/9/1650/0.5, 9/13/2000/0.65, 13/18/1300/0.7}
+          \draw[black!75, line width=0.35pt] plot[domain=\a+0.15:\b-0.15, samples=260, variable=\t]
+            (\t, {\g*(0.45+0.55*abs(sin(70*\t)))*(0.6+0.4*sin(530*\t))*sin(\f*(\t-\a))});
+        % time axis
+        \draw[black!60, line width=0.5pt] (0,-2.25) -- (18,-2.25);
+        \foreach \s in {0,5,9,13,18} {
+          \draw[black!60, line width=0.5pt] (\s,-2.18) -- (\s,-2.32);
+          \node[font=\scriptsize, text=black!75, anchor=north] at (\s,-2.32) {\s\,s};
+        }
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Online vs Offline}
+  difference in handling, performance probably better discussed in evaluation
+\end{frame}
+
 \section{Evaluation}
 
 \begin{frame}{How we evaluate}
@@ -404,7 +536,7 @@
     \node[stepbox, text width=2.6cm] (d) at (0.6,0) {\textbf{VCTK}~\cite{yamagishi2019vctk}\\84 background\\12 dev $\mid$ 12 eval\\\scriptsize(disjoint speakers)};
     \node[stepbox, text width=2.6cm] (c) at (4.0,0) {\textbf{Conversations}\\3 speakers, 16 turns\\10 dev + 10 eval};
     \node[stepbox, text width=2.6cm] (p) at (7.4,0) {\textbf{Pipeline}\\same streaming\\code as the demo};
-    \node[stepbox, text width=2.6cm, draw=cAccent, line width=1pt] (m) at (10.8,0) {\textbf{DER}\\vs.\ the true\\speaker turns};
+    \node[outstep, text width=2.6cm] (m) at (10.8,0) {\textbf{DER}\\vs.\ the true\\speaker turns};
     \foreach \a/\b in {d/c, c/p, p/m} \draw[flow] (\a) -- (\b);
   \end{tikzpicture}
 
@@ -427,42 +559,41 @@
   }
 \end{frame}
 
-\begin{frame}{Pretraining cuts speaker confusion by almost 3$\times$}
+\begin{frame}{Pretraining lowers speaker confusion at every stage}
   \framesubtitle{Embedding method $\times$ clustering mode, 1.5\,s window, eval}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      dsapplot,
-      ybar, bar width=11pt,
+      dsapbars, bar width=14pt,
       width=12.5cm, height=6.0cm,
       ymin=0, ymax=27,
       ylabel={Speaker confusion (\%)},
-      symbolic x coords={stats,lda,ubm,plda},
+      symbolic x coords={stats,lda,ubm},
       xtick=data,
-      xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM\\+ LDA},{UBM + LDA\\+ PLDA}},
+      xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM + LDA}},
       xticklabel style={align=center, font=\small},
-      enlarge x limits=0.15,
+      enlarge x limits=0.22,
       nodes near coords,
-      nodes near coords style={font=\tiny, text=black!75},
-      legend style={at={(0.98,0.97)}, anchor=north east, legend columns=1, fill=white, fill opacity=0.9, text opacity=1},
+      nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
     ]
-      \addplot[fill=cPrimary, draw=cPrimary] table[x=method, y=online] {data/pretraining.dat};
-      \addplot[fill=cAccent, draw=cAccent] table[x=method, y=delayed] {data/pretraining.dat};
-      \addplot[fill=cWarn!85, draw=cWarn] table[x=method, y=spectral] {data/pretraining.dat};
+      \addplot[fill=cPrimary!80, draw=cPrimary] table[x=method, y=online] {data/pretraining.dat};
+      \addplot[fill=cAccent!80, draw=cAccent] table[x=method, y=delayed] {data/pretraining.dat};
+      \addplot[fill=cWarn!80, draw=cWarn] table[x=method, y=spectral] {data/pretraining.dat};
       \legend{Online (0\,s), Delayed (+2\,s), Spectral (after session)}
     \end{axis}
   \end{tikzpicture}
   \note{%
     \begin{itemize}
       \item Statistics = mean and spread of the window's features, nothing learned. Each pretrained stage lowers confusion.
-      \item Online: \vconfstatsonline\,\% $\rightarrow$ \vconfldaonline\,\% $\rightarrow$ \vconfubmonline\,\% $\rightarrow$ \vconfpldaonline\,\%. Waiting helps on top: delayed \vconfpldadelayed\,\%, spectral \vconfpldaspectral\,\%.
-      \item Full DER for plda: online \vderpldaonline\,\%, delayed \vderpldadelayed\,\%, spectral \vderpldaspectral\,\% (includes the constant \vmissed\,\% missed + \vfalsealarm\,\% false alarm).
+      \item Online: \vconfstatsonline\,\% $\rightarrow$ \vconfldaonline\,\% $\rightarrow$ \vconfubmonline\,\%. Waiting helps on top: UBM + LDA delayed \vconfubmdelayed\,\%, spectral \vconfubmspectral\,\%.
+      \item Full DER for UBM + LDA (the demo model): online \vderubmonline\,\%, delayed \vderubmdelayed\,\%, spectral \vderubmspectral\,\% (includes the constant \vmissed\,\% missed + \vfalsealarm\,\% false alarm).
     \end{itemize}
   }
 \end{frame}
 
-\begin{frame}{Waiting 0.5\,s removes almost half of the confusion}
-  \framesubtitle{Delayed mode: how long each step waits before it is labelled (plda, 1.5\,s, eval)}
+\begin{frame}{Waiting 1\,s removes a third of the confusion}
+  \framesubtitle{Delayed mode: how long each step waits before it is labelled (UBM + LDA, 1.5\,s, eval)}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
@@ -470,26 +601,25 @@
       width=12.5cm, height=6.0cm,
       xmin=-0.2, xmax=5.4, ymin=0, ymax=34,
       xtick={0,0.5,1,1.5,2,3,5},
-      xticklabels={0 (online),0.5,1,1.5,2,3,5},
+      xticklabels={0,0.5,1,1.5,2,3,5},
       xlabel={Waiting time (s)},
       ylabel={Eval error (\%)},
-      legend style={at={(0.97,0.42)}, anchor=east},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
     ]
       \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=delay, y=der] {data/latency.dat};
       \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=delay, y=confusion] {data/latency.dat};
       \addplot[color=cPrimary, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralder};
       \addplot[color=cErr, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralconf};
-      \draw[cMuted, dotted, line width=0.9pt] (axis cs:2,0) -- (axis cs:2,34)
-        node[pos=0.97, right, font=\scriptsize, text=cMuted] {demo};
-      \node[font=\scriptsize, text=cPrimary, anchor=south east] at (axis cs:5.4,\vlatspectralder) {spectral (whole session)};
-      \node[font=\scriptsize, text=cErr, anchor=south east] at (axis cs:5.4,\vlatspectralconf) {spectral};
-      \legend{DER, Speaker confusion}
+      \draw[black!45, dotted, line width=0.8pt] (axis cs:2,0) -- (axis cs:2,34)
+        node[pos=1, anchor=north west, font=\scriptsize, text=black!60] {demo};
+      \legend{DER (delayed), Speaker confusion (delayed), DER (spectral{,} whole session), Confusion (spectral{,} whole session)}
     \end{axis}
   \end{tikzpicture}
   \note{%
     \begin{itemize}
       \item Online labels switch about 1 s late at speaker changes, because the 1.5 s window still contains the previous voice.
-      \item Waiting 0.5 s: confusion \vlatconfzero\,\% $\rightarrow$ \vlatconfhalf\,\%, DER \vlatderzero\,\% $\rightarrow$ \vlatderhalf\,\%. Longer waits up to 2 s give nothing more; 3--5 s were worse (\vlatconffive\,\%) because dev tuning chose a stricter confirmation there.
+      \item Waiting 0.5 s: confusion \vlatconfzero\,\% $\rightarrow$ \vlatconfhalf\,\%; 1 s: \vlatconfone\,\%. Longer waits give nothing more (2 s, the demo setting: \vlatconftwo\,\%; 5 s: \vlatconffive\,\%).
+      \item The plain online mode (its own tuned settings) has \vlatonlineconf\,\% confusion.
       \item The rest of the gap to spectral (\vlatspectralconf\,\%) needs the whole session.
     \end{itemize}
   }
@@ -499,42 +629,41 @@
   \framesubtitle{Simulated noise, reverb and laptop mic; delayed mode, thresholds tuned on clean dev, eval}
   \centering
   \pgfplotsset{noiseplot/.style={
-    dsapplot, ybar, bar width=6pt,
-    width=7.0cm, height=5.3cm, ymin=0, ymax=92,
+    dsapbars, bar width=6pt,
+    width=7.2cm, height=5.5cm, ymin=0, ymax=100,
     symbolic x coords={Clean,Noise15,Noise5,Reverb,Laptop,All},
     xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,All},
-    xticklabel style={align=center, font=\scriptsize},
-    enlarge x limits=0.1,
-    legend style={at={(0.5,1.0)}, anchor=south, legend columns=2},
-    title style={yshift=1.3em},
+    xticklabel style={align=center, font=\tiny},
+    enlarge x limits=0.09,
+    legend style={at={(0.03,0.97)}, anchor=north west, legend columns=1, fill=white},
   }}
   \begin{tikzpicture}
     \begin{axis}[noiseplot, ylabel={Eval DER (\%)}, title={\textbf{1.} Energy VAD $\rightarrow$ Silero}]
-      \addplot[fill=cErr!70, draw=cErr] table[x=condition, y=energy] {data/vad.dat};
-      \addplot[fill=cAccent, draw=cAccent] table[x=condition, y=silero] {data/vad.dat};
+      \addplot[fill=cErr!60, draw=cErr] table[x=condition, y=energy] {data/vad.dat};
+      \addplot[fill=cAccent!80, draw=cAccent] table[x=condition, y=silero] {data/vad.dat};
       \legend{own energy VAD, Silero}
     \end{axis}
   \end{tikzpicture}\hfill
   \begin{tikzpicture}
     \begin{axis}[noiseplot, title={\textbf{2.} Clean $\rightarrow$ augmented pretraining}]
-      \addplot[fill=cMuted!60, draw=cMuted] table[x=condition, y=clean] {data/augment.dat};
-      \addplot[fill=cPrimary, draw=cPrimary] table[x=condition, y=augmented] {data/augment.dat};
+      \addplot[fill=cMuted!50, draw=cMuted] table[x=condition, y=clean] {data/augment.dat};
+      \addplot[fill=cPrimary!80, draw=cPrimary] table[x=condition, y=augmented] {data/augment.dat};
       \legend{clean, augmented}
     \end{axis}
   \end{tikzpicture}
 
   \vspace{0.1em}
-  {\scriptsize\color{black!65} Noise from ESC-50~\cite{piczak2015esc}; simulated rooms; left: plda 3\,s model, right: plda 1.5\,s (demo model)}
+  {\scriptsize\color{black!65} Noise from ESC-50~\cite{piczak2015esc}; simulated rooms; UBM + LDA, 1.5\,s (demo model) in both panels}
   \note{%
     \begin{itemize}
       \item Left: our energy VAD calls 40--73\,\% of pauses speech (or misses speech under laptop hiss); Silero keeps false alarms at 2--6\,\%. DER drops in every condition, e.g.\ noise 5 dB \venergynoisefive\,\% $\rightarrow$ \vsileronoisefive\,\%.
-      \item Right: pretraining on one degraded copy of every background file (room + noise + laptop chain) helps where the \emph{channel} changes: laptop \vcleanlaptop\,\% $\rightarrow$ \vaugmentedlaptop\,\%, reverb \vcleanreverb\,\% $\rightarrow$ \vaugmentedreverb\,\%. Plain noise: no gain.
-      \item This is why the demo uses Silero; the augmented model is our backup for a bad room (it is worse online on clean audio, see backup).
+      \item Right: pretraining on one degraded copy of every background file (room + noise + laptop chain) helps where the \emph{channel} changes: laptop \vcleanlaptop\,\% $\rightarrow$ \vaugmentedlaptop\,\%, reverb \vcleanreverb\,\% $\rightarrow$ \vaugmentedreverb\,\%, even clean \vcleanclean\,\% $\rightarrow$ \vaugmentedclean\,\%. Strong noise (5 dB): no gain.
+      \item This is why the demo uses Silero; augmented pretraining is the next step for a bad room.
     \end{itemize}
   }
 \end{frame}
 
-\begin{frame}{More MFCCs do not help: 13 + $\Delta$ + $\Delta\Delta$ is best}
+\begin{frame}{More MFCCs do not help: 30--40 double the UBM error}
   \framesubtitle{Equal error rate of ``same speaker?'' decisions on 1.5\,s windows, eval}
   \begin{columns}[c]
     \begin{column}{0.6\textwidth}
@@ -544,43 +673,43 @@
           width=0.95\linewidth, height=6.0cm,
           ymin=0, ymax=26,
           xtick={13,20,30,40},
-          legend pos=south east,
+          legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
           xlabel={MFCCs (each with $\Delta$ + $\Delta\Delta$)},
           ylabel={Eval EER (\%)},
           enlarge x limits=0.08,
         ]
           \addplot[color=cWarn, mark=triangle*, mark size=2.4pt] table[x=n_mfcc, y=lda] {data/mfcc.dat};
           \addplot[color=cAccent, mark=square*, mark size=1.9pt] table[x=n_mfcc, y=ubm] {data/mfcc.dat};
-          \addplot[color=cPrimary, mark=*, mark size=2.1pt] table[x=n_mfcc, y=plda] {data/mfcc.dat};
-          \legend{LDA, UBM + LDA, UBM + LDA + PLDA}
+          \legend{LDA, UBM + LDA}
         \end{axis}
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.38\textwidth}
       \footnotesize
       \textbf{Deltas at 13 MFCCs} (EER \%)\\[0.4em]
-      \begin{tabular}{@{}lccc@{}}
+      \begin{tabular}{@{}lcc@{}}
         \toprule
-        & LDA & UBM & PLDA \\
+        & LDA & UBM + LDA \\
         \midrule
-        MFCC only               & \veerldadzero & \veerubmdzero & \veerpldadzero \\
-        + $\Delta$              & \veerldadone  & \veerubmdone  & \veerpldadone \\
-        + $\Delta$ + $\Delta\Delta$ & \veerldadtwo & \veerubmdtwo & \textbf{\veerpldadtwo} \\
+        MFCC only               & \veerldadzero & \veerubmdzero \\
+        + $\Delta$              & \veerldadone  & \veerubmdone \\
+        + $\Delta$ + $\Delta\Delta$ & \veerldadtwo & \veerubmdtwo \\
         \bottomrule
       \end{tabular}
 
       \vspace{1em}
       \begin{itemize}
-        \item 30--40 MFCCs: UBM and PLDA \textbf{2--3$\times$ worse}
-        \item Deltas help only PLDA
+        \item 13 $\approx$ 20 MFCCs
+        \item 30--40 MFCCs \textbf{double} the UBM~+~LDA error
+        \item Deltas: no gain in EER
       \end{itemize}
     \end{column}
   \end{columns}
   \note{%
     \begin{itemize}
       \item EER: the error rate at the threshold where false ``same'' and false ``different'' decisions are equally common, on pairs of 1.5 s windows of the eval speakers.
-      \item 13 and 20 MFCCs are equal (PLDA \veerpldamonethree\,\% vs.\ \veerpldamtwozero\,\%). With 40 MFCCs + deltas the supervector has $64 \times 123 = 7872$ dimensions: too many for 84 background speakers, so UBM and PLDA overfit (\veerpldamfourzero\,\%).
-      \item We kept 13 + $\Delta$ + $\Delta\Delta$, the same 13 coefficients as the MathWorks example.
+      \item 13 and 20 MFCCs are about equal (UBM + LDA \veerubmmonethree\,\% vs.\ \veerubmmtwozero\,\%). With 40 MFCCs + deltas the supervector has $64 \times 123 = 7872$ dimensions: too many for 84 background speakers, so the UBM overfits (\veerubmmfourzero\,\%).
+      \item Deltas do not lower the EER of these two; we kept 13 + $\Delta$ + $\Delta\Delta$ (the MathWorks coefficients plus the usual deltas).
     \end{itemize}
   }
 \end{frame}
@@ -589,6 +718,13 @@
   What and why are the problems \\
   What is the state of the art \\
   Which design decision should we change
+\end{frame}
+
+\begin{frame}
+  \centering
+  \vfill
+  {\Huge\bfseries\color{cPrimary} Questions?}
+  \vfill
 \end{frame}
 
 % ---------------------------------------------------------------------------
@@ -603,8 +739,45 @@
 \appendix
 \section{Backup Slides}
 
+\begin{frame}{Backup: PLDA scoring}
+  \framesubtitle{Same UBM + LDA embedding, compared with a learned score instead of the cosine, 1.5\,s, eval}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[
+          dsapbars, bar width=14pt,
+          width=0.98\linewidth, height=5.8cm,
+          ymin=0, ymax=18,
+          ylabel={Speaker confusion (\%)},
+          symbolic x coords={online,delayed,spectral},
+          xtick=data,
+          xticklabels={Online, Delayed, Spectral},
+          enlarge x limits=0.25,
+          nodes near coords,
+          nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+          legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
+        ]
+          \addplot[fill=cMuted!50, draw=cMuted] table[x=mode, y=ubm] {data/scoring.dat};
+          \addplot[fill=cPrimary!80, draw=cPrimary] table[x=mode, y=plda] {data/scoring.dat};
+          \legend{cosine (main slides), PLDA}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \small
+      \begin{itemize}
+        \item PLDA models within- and between-speaker variability; the score is a log-likelihood ratio ``same vs.\ different speaker''
+        \item Fitted with speechbrain on the 84 background speakers, scored with numpy
+        \item Online confusion \vconfubmonline\,\% $\rightarrow$ \vconfpldaonline\,\%; spectral equal
+      \end{itemize}
+      \vspace{0.5em}
+      \scriptsize\color{black!65} The next backup slides used this PLDA model.
+    \end{column}
+  \end{columns}
+\end{frame}
+
 \begin{frame}{Backup: more speakers per conversation}
-  \framesubtitle{Demo model tuned on 3-speaker dev conversations, eval}
+  \framesubtitle{PLDA model (UBM + LDA, PLDA scoring), tuned on 3-speaker dev conversations, eval}
   \begin{columns}[c]
     \begin{column}{0.6\textwidth}
       \begin{tikzpicture}
@@ -616,7 +789,7 @@
           xlabel={Speakers per conversation},
           ylabel={Speaker confusion (\%)},
           enlarge x limits=0.08,
-          legend style={at={(0.02,0.98)}, anchor=north west},
+          legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
         ]
           \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
           \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
@@ -627,7 +800,7 @@
     \end{column}
     \begin{column}{0.38\textwidth}
       \small
-      \textbf{Speaker-count error} (mean $|\hat N - N|$)\\[0.4em]
+      \textbf{Speaker-count error}\\mean $|\hat N - N|$\\[0.4em]
       \begin{tabular}{@{}cccc@{}}
         \toprule
         $N$ & Online & Delayed & Spectral \\
@@ -647,7 +820,7 @@
 \end{frame}
 
 \begin{frame}{Backup: Silero threshold is not the lever on missed speech}
-  \framesubtitle{Silero speech-on threshold (off = on $- 0.15$), delayed mode, eval}
+  \framesubtitle{Silero speech-on threshold (off = on $- 0.15$), PLDA model, delayed mode, eval}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
@@ -670,7 +843,7 @@
 \end{frame}
 
 \begin{frame}{Backup: augmented model on clean audio}
-  \framesubtitle{Demo model (clean pretraining) vs.\ augmented pretraining, plda 1.5\,s, eval}
+  \framesubtitle{PLDA model: clean vs.\ augmented pretraining, 1.5\,s, eval}
   \centering
   \renewcommand{\arraystretch}{1.2}
   \begin{tabular}{@{}lcccc@{}}
@@ -696,33 +869,44 @@
 \end{frame}
 
 \begin{frame}{Backup: naming enrolled speakers}
-  \framesubtitle{Demo model, plda 1.5\,s, eval; threshold: best dev ID with dev false acceptance $\le 5\,\%$}
+  \framesubtitle{Demo model, UBM + LDA 1.5\,s, eval; threshold: best dev ID with dev false acceptance $\le 5\,\%$}
   \centering
   \renewcommand{\arraystretch}{1.2}
   \begin{tabular}{@{}lcccc@{}}
     \toprule
     Mode & Enrolled & Threshold & Correct name (\%) & False acceptance (\%) \\
     \midrule
-    Online  & 4  & \vcurthetaonline & \vcuridonlinefour & \vcurfaonlinefour \\
-    Online  & 8  & \vcurthetaonline & \vcuridonlineeight & \vcurfaonlineeight \\
-    Delayed & 4  & \vcurthetadelayed & \textbf{\vcuriddelayedfour} & \vcurfadelayedfour \\
-    Delayed & 8  & \vcurthetadelayed & \vcuriddelayedeight & \vcurfadelayedeight \\
+    Online  & 4  & \vdemothetaonline & \vdemoidonlinefour & \vdemofaonlinefour \\
+    Online  & 8  & \vdemothetaonline & \vdemoidonlineeight & \vdemofaonlineeight \\
+    Delayed & 4  & \vdemothetadelayed & \textbf{\vdemoiddelayedfour} & \vdemofadelayedfour \\
+    Delayed & 8  & \vdemothetadelayed & \vdemoiddelayedeight & \vdemofadelayedeight \\
     \bottomrule
   \end{tabular}
 
   \vspace{1em}
   \small Naming sits on top of the clusters (cosine similarity, Hungarian matching); it never changes the DER.
-  \note{False acceptance = an unknown speaker gets an enrolled name. It is above the 5\,\% dev target on eval: tuned on only 12 dev speakers.}
+  \note{False acceptance = an unknown speaker gets an enrolled name. It is well above the 5\,\% dev target on eval: tuned on only 12 dev speakers.}
 \end{frame}
 
 \begin{frame}{Backup: example conversation timeline}
-  \begin{center}
-    \includegraphics[width=0.96\textwidth]{demo_timeline.pdf}
-  \end{center}
-  \vspace{-0.3em}
+  \framesubtitle{Demo model (UBM + LDA, 1.5\,s) on one 3-speaker eval conversation}
+  \centering
+  \begin{tikzpicture}[x=0.105cm, y=0.62cm]
+    \input{data/timeline.tex}
+    \foreach \y/\name in {0/truth, 1/online, 2/delayed, 3/spectral}
+      \node[anchor=east, font=\scriptsize] at (-1.5,-\y) {\name};
+    \draw[black!60, line width=0.5pt] (0,-3.6) -- (\timelineend,-3.6);
+    \foreach \s in {0,20,...,100} {
+      \draw[black!60, line width=0.5pt] (\s,-3.6) -- (\s,-3.72);
+      \node[anchor=north, font=\scriptsize, text=black!75] at (\s,-3.72) {\s};
+    }
+    \node[anchor=north, font=\scriptsize, text=black!75] at (\timelineend/2,-4.2) {time (s)};
+  \end{tikzpicture}
+
+  \vspace{0.6em}
   \footnotesize
-  One 3-speaker eval conversation. Online switches $\approx 1$\,s late at speaker changes; delayed and spectral line up with the truth. (Colours are arbitrary per row.)
-  \note{Compare the pattern of speaker switches across rows rather than the colours themselves.}
+  Each row's speakers are matched to the true ones by overlap, so a colour is one voice in every row (grey: no match). Here the online mode merges two of the voices (orange); delayed and spectral find all three.
+  \note{Matching: Hungarian assignment on overlap time, as in the DER. Gaps are pauses (no speech detected).}
 \end{frame}
 
 \end{document}
