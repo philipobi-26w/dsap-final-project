@@ -1,0 +1,227 @@
+"""Tables for the evaluation slides, read from the result CSVs.
+
+pgfplots reads the ``.dat`` files (whitespace-separated, values in percent),
+and ``values.tex`` defines one macro per number quoted in slide text, so no
+number on a slide is typed by hand. Run from the project root after the
+experiments; writes ``presentation/data/``.
+"""
+
+from pathlib import Path
+
+import pandas as pd
+
+RUN_DIR = Path("data/runs/default")
+AUGMENTED_DIR = Path("data/runs/augmented")
+EXPERIMENTS = Path("data/experiments")
+OUT_DIR = Path("presentation/data")
+
+METHODS = ("stats", "lda", "ubm", "plda")
+MODES = ("online", "delayed", "spectral")
+CONDITIONS = {
+    "clean": "Clean",
+    "noise-15": "Noise15",
+    "noise-5": "Noise5",
+    "reverb": "Reverb",
+    "laptop": "Laptop",
+    "all": "All",
+}
+# The demo setting: plda at a 1.5 s window.
+WINDOW_S = 1.5
+
+
+def percent(value: float) -> float:
+    return round(100 * value, 1)
+
+
+def write_table(frame: pd.DataFrame, name: str) -> None:
+    (OUT_DIR / name).write_text(frame.to_string(index=False) + "\n")
+
+
+def pretraining(macros: dict[str, float]) -> None:
+    runs = pd.read_csv(RUN_DIR / "eval.csv")
+    runs = runs[runs.window_s == WINDOW_S].set_index(["method", "mode"])
+    rows = [
+        {"method": m}
+        | {mode: percent(runs.loc[(m, mode), "confusion"]) for mode in MODES}
+        for m in METHODS
+    ]
+    write_table(pd.DataFrame(rows), "pretraining.dat")
+    for m in METHODS:
+        for mode in MODES:
+            macros[f"conf{m}{mode}"] = percent(runs.loc[(m, mode), "confusion"])
+            macros[f"der{m}{mode}"] = percent(runs.loc[(m, mode), "der"])
+    plda = runs.loc[("plda", "online")]
+    macros["missed"] = percent(plda.missed)
+    macros["falsealarm"] = percent(plda.false_alarm)
+
+
+def latency(macros: dict[str, float]) -> None:
+    runs = pd.read_csv(EXPERIMENTS / "latency/der.csv")
+    delayed = runs[runs["mode"] == "delayed"].sort_values("delay_s")
+    table = pd.DataFrame(
+        {
+            "delay": delayed.delay_s,
+            "der": delayed.der.map(percent),
+            "confusion": delayed.confusion.map(percent),
+            "count": delayed.speaker_count_error,
+        }
+    )
+    write_table(table, "latency.dat")
+    spectral = runs[runs["mode"] == "spectral"].iloc[0]
+    macros["latspectralder"] = percent(spectral.der)
+    macros["latspectralconf"] = percent(spectral.confusion)
+    for delay, name in ((0.0, "zero"), (0.5, "half"), (2.0, "two"), (5.0, "five")):
+        row = delayed[delayed.delay_s == delay].iloc[0]
+        macros[f"latder{name}"] = percent(row.der)
+        macros[f"latconf{name}"] = percent(row.confusion)
+
+
+def by_condition(runs: pd.DataFrame, column: str) -> pd.DataFrame:
+    """Delayed eval DER per condition, thresholds tuned on clean dev (as in
+    the demo, where nothing is tuned on the room)."""
+    runs = runs[
+        (runs.group == "eval")
+        & (runs.tuned_on == "clean")
+        & (runs["mode"] == "delayed")
+    ]
+    table = runs.pivot_table(index="condition", columns=column, values="der")
+    table = table.loc[list(CONDITIONS)].map(percent)
+    table.index = [CONDITIONS[c] for c in table.index]
+    return table.rename_axis("condition").reset_index()
+
+
+def noise(macros: dict[str, float]) -> None:
+    # The VAD comparison ran on the earlier delayed model (plda, 3 s window).
+    vad = pd.read_csv(EXPERIMENTS / "vad/der.csv")
+    vad = vad[(vad.method == "plda") & vad.variant.isin(["energy", "silero"])]
+    vad_table = by_condition(vad, "variant")
+    write_table(vad_table, "vad.dat")
+    augment = pd.read_csv(EXPERIMENTS / "audio-quality-silero/der.csv")
+    augment_table = by_condition(augment[augment.window_s == WINDOW_S], "model")
+    write_table(augment_table[["condition", "clean", "augmented"]], "augment.dat")
+    for table, columns in (
+        (vad_table, ("energy", "silero")),
+        (augment_table, ("clean", "augmented")),
+    ):
+        for _, row in table.iterrows():
+            for column in columns:
+                macros[f"{column}{row.condition.lower()}"] = row[column]
+
+
+def features(macros: dict[str, float]) -> None:
+    eer = pd.read_csv(EXPERIMENTS / "feature-count-v3/eer.csv")
+    eer = eer[(eer.window_s == WINDOW_S) & (eer.method != "stats")]
+    table = eer.pivot_table(
+        index=["n_mfcc", "delta_order"], columns="method", values="eer_eval"
+    )
+    table = table.map(percent)
+    full = table.xs(2, level="delta_order").reset_index()
+    write_table(full[["n_mfcc", "lda", "ubm", "plda"]], "mfcc.dat")
+    deltas = table.xs(13, level="n_mfcc")
+    for order, row in deltas.iterrows():
+        for method in ("lda", "ubm", "plda"):
+            macros[f"eer{method}d{order}"] = row[method]
+    for n, row in table.xs(2, level="delta_order").iterrows():
+        for method in ("lda", "ubm", "plda"):
+            macros[f"eer{method}m{n}"] = row[method]
+
+
+def speakers(macros: dict[str, float]) -> None:
+    rows = []
+    for n in (2, 3, 4, 5):
+        runs = pd.read_csv(EXPERIMENTS / f"speakers/{n}/model-eval.csv").set_index(
+            "mode"
+        )
+        row: dict[str, float] = {"n": n}
+        for mode in MODES:
+            row[mode] = percent(runs.loc[mode, "confusion"])
+            row[f"{mode}count"] = runs.loc[mode, "speaker_count_error"]
+            macros[f"spk{mode}count{n}"] = runs.loc[mode, "speaker_count_error"]
+        rows.append(row)
+    write_table(pd.DataFrame(rows), "speakers.dat")
+
+
+def silero_threshold(macros: dict[str, float]) -> None:
+    runs = pd.read_csv(EXPERIMENTS / "silero-threshold/der.csv")
+    runs = runs[(runs.group == "eval") & (runs["mode"] == "delayed")]
+    table = runs.pivot_table(
+        index="speech_on", columns="condition", values=["missed", "false_alarm", "der"]
+    )
+    table.columns = [
+        f"{value}{condition.replace('-', '')}" for value, condition in table.columns
+    ]
+    table = table.map(percent).reset_index()
+    write_table(table, "silero.dat")
+    for _, row in table.iterrows():
+        key = f"{int(round(row.speech_on * 10))}"
+        macros[f"silmissed{key}"] = row.missedclean
+        macros[f"silfa{key}"] = row.false_alarmnoise15
+
+
+def augmented_model(macros: dict[str, float]) -> None:
+    for name, run_dir in (("cur", RUN_DIR), ("aug", AUGMENTED_DIR)):
+        if name == "cur":
+            runs = pd.read_csv(run_dir / "eval.csv")
+            runs = runs[(runs.method == "plda") & (runs.window_s == WINDOW_S)]
+            naming = pd.read_csv(run_dir / "enrolment.csv")
+            naming = naming[
+                (naming.group == "eval")
+                & (naming.method == "plda")
+                & (naming.window_s == WINDOW_S)
+            ]
+        else:
+            runs = pd.read_csv(run_dir / "model-eval.csv")
+            naming = pd.read_csv(run_dir / "model-eval-enrolment.csv")
+        runs = runs.set_index("mode")
+        for mode in MODES:
+            macros[f"{name}der{mode}"] = percent(runs.loc[mode, "der"])
+            macros[f"{name}count{mode}"] = runs.loc[mode, "speaker_count_error"]
+        naming = naming.set_index(["mode", "n_enrolled"])
+        for mode in ("online", "delayed"):
+            for n in (4, 8, 12):
+                row = naming.loc[(mode, n)]
+                macros[f"{name}id{mode}{n}"] = percent(row.identification_accuracy)
+                macros[f"{name}fa{mode}{n}"] = percent(row.false_acceptance)
+            macros[f"{name}theta{mode}"] = naming.loc[(mode, 4), "enrolled_threshold"]
+
+
+def latex_name(key: str) -> str:
+    digits = [
+        "zero",
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+        "six",
+        "seven",
+        "eight",
+        "nine",
+    ]
+    return "".join(digits[int(c)] if c.isdigit() else c for c in key if c.isalnum())
+
+
+def main() -> None:
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    macros: dict[str, float] = {}
+    pretraining(macros)
+    latency(macros)
+    noise(macros)
+    features(macros)
+    speakers(macros)
+    silero_threshold(macros)
+    augmented_model(macros)
+    lines = [
+        f"\\newcommand{{\\v{latex_name(key)}}}{{{value:g}}}"
+        for key, value in sorted(macros.items())
+    ]
+    (OUT_DIR / "values.tex").write_text(
+        "% Written by experiments/slide_data.py; do not edit.\n"
+        + "\n".join(lines)
+        + "\n"
+    )
+    print(f"wrote {len(macros)} values and the tables to {OUT_DIR}")
+
+
+if __name__ == "__main__":
+    main()
