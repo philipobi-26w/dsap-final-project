@@ -1,7 +1,7 @@
 # data and caches
 data/*
 !data/experiments/
-.venv/
+.venv
 __pycache__/
 .ruff_cache/
 .ipynb_checkpoints/
@@ -18,10 +18,12 @@ proposal/notes.pdf
 # local assistant notes
 CLAUDE.md
 AGENTS.md
-.agents/
+.agents
 presentation/notes.pdf
 
 # multi-agent work on 2026-12-16 (local only)
 .worktrees/
 handoff/
 archive/
+.claude
+.vscode
