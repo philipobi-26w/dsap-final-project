@@ -17,3 +17,11 @@ proposal/notes.pdf
 
 # local assistant notes
 CLAUDE.md
+AGENTS.md
+.agents/
+presentation/notes.pdf
+
+# multi-agent work on 2026-12-16 (local only)
+.worktrees/
+handoff/
+archive/
