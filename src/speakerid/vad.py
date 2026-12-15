@@ -115,12 +115,13 @@ class SileroVad:
     def finish(self) -> None:
         """Decide the last, partial chunk (zero-padded), so that every frame
         of the stream gets a decision. Call at the end of the audio, before
-        masking the final frames."""
-        if len(self._buffer):
-            chunk = np.zeros(self._chunk, dtype=np.float32)
-            chunk[: len(self._buffer)] = self._buffer
-            self._buffer = np.empty(0, dtype=np.float32)
-            self._decide(chunk)
+        masking the final frames. With no partial chunk left a silent one is
+        decided anyway: the last frame is centred on the audio's end sample,
+        which lies in the chunk after a whole number of chunks."""
+        chunk = np.zeros(self._chunk, dtype=np.float32)
+        chunk[: len(self._buffer)] = self._buffer
+        self._buffer = np.empty(0, dtype=np.float32)
+        self._decide(chunk)
 
     def masks(self, frames: FrameFeatures) -> VadMasks:
         """The speech and voiced masks of the next ``frames.n_frames`` frames."""
