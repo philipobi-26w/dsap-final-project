@@ -1,0 +1,194 @@
+% Backup slides, a separate PDF from the talk (main.tex); shares its preamble.
+\documentclass[aspectratio=169]{beamer}
+\input{preamble}
+\title{Speaker Identification: Backup Slides}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Backup: waiting 1\,s removes a third of the confusion}
+  \framesubtitle{Delayed mode: how long each step waits before it is labelled (UBM + LDA, 1.5\,s, eval)}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        dsapplot,
+        width=12.5cm, height=6.0cm,
+        xmin=-0.2, xmax=5.4, ymin=0, ymax=34,
+        xtick={0,0.5,1,1.5,2,3,5},
+        xticklabels={0,0.5,1,1.5,2,3,5},
+        xlabel={Waiting time (s)},
+        ylabel={Eval error (\%)},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
+      ]
+      \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=delay, y=der] {data/latency.dat};
+      \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=delay, y=confusion] {data/latency.dat};
+      \addplot[color=cPrimary, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralder};
+      \addplot[color=cErr, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralconf};
+      \draw[black!45, dotted, line width=0.8pt] (axis cs:2,0) -- (axis cs:2,34)
+      node[pos=1, anchor=north west, font=\scriptsize, text=black!60] {demo};
+      \legend{DER (delayed), Speaker confusion (delayed), DER (spectral{,} whole session), Confusion (spectral{,} whole session)}
+    \end{axis}
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Backup: augmented pretraining in bad audio}
+  \framesubtitle{Simulated noise, reverb and laptop mic; UBM + LDA, 1.5\,s, delayed mode, thresholds tuned on clean dev, eval}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        dsapbars, bar width=12pt,
+        width=12.5cm, height=5.8cm, ymin=0, ymax=100,
+        symbolic x coords={Clean,Noise15,Noise5,Reverb,Laptop,All},
+        xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,All},
+        xticklabel style={align=center, font=\scriptsize},
+        enlarge x limits=0.08,
+        ylabel={Eval DER (\%)},
+        legend style={at={(0.03,0.97)}, anchor=north west, legend columns=1, fill=white},
+      ]
+      \addplot[fill=cMuted!50, draw=cMuted] table[x=condition, y=clean] {data/augment.dat};
+      \addplot[fill=cPrimary!80, draw=cPrimary] table[x=condition, y=augmented] {data/augment.dat};
+      \legend{clean pretraining, augmented pretraining}
+    \end{axis}
+  \end{tikzpicture}
+
+  \vspace{0.1em}
+  {\scriptsize\color{black!65} Noise from ESC-50~\cite{piczak2015esc}; simulated rooms; augmented = one degraded copy of every background file}
+\end{frame}
+
+\begin{frame}{Backup: PLDA scoring}
+  \framesubtitle{Same UBM + LDA embedding, compared with a learned score instead of the cosine, 1.5\,s, eval}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[
+            dsapbars, bar width=14pt,
+            width=0.98\linewidth, height=5.8cm,
+            ymin=0, ymax=18,
+            ylabel={Speaker confusion (\%)},
+            symbolic x coords={online,delayed,spectral},
+            xtick=data,
+            xticklabels={Online, Delayed, Spectral},
+            enlarge x limits=0.25,
+            nodes near coords,
+            nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+            legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
+          ]
+          \addplot[fill=cMuted!50, draw=cMuted] table[x=mode, y=ubm] {data/scoring.dat};
+          \addplot[fill=cPrimary!80, draw=cPrimary] table[x=mode, y=plda] {data/scoring.dat};
+          \legend{cosine (main slides), PLDA}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.4\textwidth}
+      \small
+      \begin{itemize}
+        \item PLDA models within- and between-speaker variability; the score is a log-likelihood ratio ``same vs.\ different speaker''
+        \item Fitted with speechbrain on the 84 background speakers, scored with numpy
+        \item Online confusion \vconfubmonline\,\% $\rightarrow$ \vconfpldaonline\,\%; spectral equal
+      \end{itemize}
+      \vspace{0.5em}
+      \scriptsize\color{black!65} The next backup slides used this PLDA model.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Backup: Silero threshold is not the lever on missed speech}
+  \framesubtitle{Silero speech-on threshold (off = on $- 0.15$), PLDA model, delayed mode, eval}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+        dsapplot,
+        width=11.5cm, height=5.8cm,
+        ymin=0, ymax=25,
+        xtick={0.2,0.3,0.4,0.5,0.6,0.7},
+        xlabel={Silero speech-on threshold (default 0.5)},
+        ylabel={Share (\%)},
+        enlarge x limits=0.06,
+        legend style={at={(0.5,1.03)}, anchor=south, legend columns=3},
+      ]
+      \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=speech_on, y=missedclean] {data/silero.dat};
+      \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=speech_on, y=false_alarmnoise15] {data/silero.dat};
+      \addplot[color=cWarn, mark=triangle*, mark size=2.2pt] table[x=speech_on, y=false_alarmclean] {data/silero.dat};
+      \legend{Missed speech (clean), False alarm (noise 15\,dB), False alarm (clean)}
+    \end{axis}
+  \end{tikzpicture}
+\end{frame}
+
+\begin{frame}{Backup: augmented model on clean audio}
+  \framesubtitle{PLDA model: clean vs.\ augmented pretraining, 1.5\,s, eval}
+  \centering
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+                                     & \multicolumn{2}{c}{\textbf{Clean pretraining}}               & \multicolumn{2}{c}{\textbf{Augmented}} \\
+    \cmidrule(lr){2-3}\cmidrule(l){4-5}
+    Mode                             & DER (\%)                                                     & count err.         & DER (\%)                  & count err. \\
+    \midrule
+    Online                           & \textbf{\vcurderonline}                                      & \vcurcountonline   & \vaugderonline            & \vaugcountonline \\
+    Delayed                          & \vcurderdelayed                                              & \vcurcountdelayed  & \textbf{\vaugderdelayed}  & \vaugcountdelayed \\
+    Spectral                         & \vcurderspectral                                             & \vcurcountspectral & \textbf{\vaugderspectral} & \vaugcountspectral \\
+    \midrule
+    Naming$^*$: correct / false (\%) & \multicolumn{2}{c}{\vcuriddelayedfour\ / \vcurfadelayedfour} & \multicolumn{2}{c}{\vaugiddelayedfour\ / \vaugfadelayedfour} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  {\scriptsize $^*$delayed mode, 4 enrolled speakers}
+
+  \vspace{0.6em}
+  \small Augmentation costs online accuracy on clean audio and overcounts speakers more often, but wins in reverb and on the laptop mic.
+\end{frame}
+
+\begin{frame}{Backup: naming enrolled speakers}
+  \framesubtitle{1.5\,s, eval; threshold: best dev ID with dev false acceptance $\le 5\,\%$}
+  \centering
+  \renewcommand{\arraystretch}{1.2}
+  \small
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+                                                      &                                                             & \multicolumn{2}{c}{\textbf{UBM + LDA} (cosine)} & \multicolumn{2}{c}{\textbf{PLDA} scoring} \\
+    \cmidrule(lr){3-4}\cmidrule(l){5-6}
+    Mode                                              & Enrolled                                                    & correct (\%)                                    & false acc.\ (\%)     & correct (\%)                & false acc.\ (\%) \\
+    \midrule
+    Online                                            & 4                                                           & \vdemoidonlinefour                              & \vdemofaonlinefour   & \vcuridonlinefour           & \vcurfaonlinefour \\
+    Online                                            & 8                                                           & \vdemoidonlineeight                             & \vdemofaonlineeight  & \vcuridonlineeight          & \vcurfaonlineeight \\
+    Delayed                                           & 4                                                           & \textbf{\vdemoiddelayedfour}                    & \vdemofadelayedfour  & \textbf{\vcuriddelayedfour} & \vcurfadelayedfour \\
+    Delayed                                           & 8                                                           & \vdemoiddelayedeight                            & \vdemofadelayedeight & \vcuriddelayedeight         & \vcurfadelayedeight \\
+    \midrule
+    \multicolumn{2}{@{}l}{Threshold online / delayed} & \multicolumn{2}{c}{\vdemothetaonline\ / \vdemothetadelayed} & \multicolumn{2}{c}{\vcurthetaonline\ / \vcurthetadelayed} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{1em}
+  \small Naming sits on top of the clusters (cosine similarity, Hungarian matching); it never changes the DER.
+\end{frame}
+
+\begin{frame}{Backup: example conversation timeline}
+  \framesubtitle{UBM + LDA, 1.5\,s, on one 3-speaker eval conversation}
+  \centering
+  \begin{tikzpicture}[x=0.105cm, y=0.62cm]
+    \input{data/timeline.tex}
+    \foreach \y/\name in {0/truth, 1/online, 2/delayed, 3/spectral}
+    \node[anchor=east, font=\scriptsize] at (-1.5,-\y) {\name};
+    \draw[black!60, line width=0.5pt] (0,-3.6) -- (\timelineend,-3.6);
+    \foreach \s in {0,20,...,100} {
+      \draw[black!60, line width=0.5pt] (\s,-3.6) -- (\s,-3.72);
+      \node[anchor=north, font=\scriptsize, text=black!75] at (\s,-3.72) {\s};
+    }
+    \node[anchor=north, font=\scriptsize, text=black!75] at (\timelineend/2,-4.2) {time (s)};
+  \end{tikzpicture}
+
+  \vspace{0.6em}
+  \footnotesize
+  Each row's speakers are matched to the true ones by overlap, so a colour is one voice in every row (grey: no match). Here the online mode merges two of the voices (orange); delayed and spectral find all three.
+\end{frame}
+
+\begin{frame}[allowframebreaks]{References}
+  \footnotesize
+  \printbibliography
+\end{frame}
+
+\end{document}

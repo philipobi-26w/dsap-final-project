@@ -1,0 +1,145 @@
+% Shared preamble of main.tex (talk) and backup.tex (backup slides).
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{siunitx}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{dsfont}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{xcolor}
+\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
+\addbibresource{refs.bib}
+
+% Palette and reusable styles for pipeline diagrams and pgfplots
+\definecolor{cPrimary}{HTML}{1B4F72}   % deep navy
+\definecolor{cAccent}{HTML}{148F77}    % teal
+\definecolor{cWarn}{HTML}{D68910}      % amber
+\definecolor{cErr}{HTML}{C0392B}       % coral red
+\definecolor{cMuted}{HTML}{7F8C8D}     % slate gray
+\definecolor{cLight}{HTML}{EBF5FB}     % pale navy fill
+\definecolor{cLightTeal}{HTML}{E8F8F5} % pale teal fill
+\definecolor{cLightGray}{HTML}{F4F6F7} % soft neutral fill
+\definecolor{cPurple}{HTML}{6C5B9E}    % muted purple (third speaker)
+\definecolor{cLightWarn}{HTML}{FDF2E3} % pale amber fill (fitted on background speakers)
+
+\usetikzlibrary{decorations.pathreplacing}
+
+% Pipeline diagrams: three top-level blocks at fixed x positions, so the
+% overview and the zoomed-in slides line up. Plain style: white boxes with thin
+% grey outlines; navy marks the active block, the output and fitted parts.
+\tikzset{
+  block/.style={
+    rectangle, rounded corners=1.5pt, draw=black!60, line width=0.6pt,
+    fill=white, text=black, minimum width=2.9cm, minimum height=1.1cm,
+    align=center, font=\small\bfseries
+  },
+  blockon/.style={block, draw=cPrimary, line width=1.1pt, text=cPrimary, minimum height=0.7cm},
+  blockoff/.style={block, draw=black!30, text=black!45, font=\small, minimum height=0.7cm},
+  io/.style={font=\small, text=black!80, align=center, inner sep=4pt},
+  stepbox/.style={
+    rectangle, rounded corners=1.5pt, draw=black!60, fill=white,
+    line width=0.6pt, text width=2.05cm, minimum height=1.15cm,
+    align=center, font=\footnotesize
+  },
+  outstep/.style={stepbox, draw=cPrimary, line width=1pt},
+  lib/.style={font=\ttfamily\scriptsize, text=black!55, align=center},
+  flow/.style={-{Stealth[length=2mm,width=1.5mm]}, line width=0.7pt, draw=black!70},
+  flowthin/.style={-{Stealth[length=1.6mm,width=1.2mm]}, line width=0.6pt, draw=black!65},
+  zoom/.style={draw=black!25, line width=0.5pt},
+  lane/.style={rectangle, minimum height=0.4cm, font=\scriptsize, text=black!85,
+  fill=black!8, inner sep=2pt},
+  % parallel branches of a zoomed-in block (one line of text + library)
+  branch/.style={stepbox, text width=4.9cm, minimum height=0.9cm},
+  % embedding stages; fitted = learned from the background speakers
+  emb/.style={stepbox, text width=2.0cm, minimum height=0.85cm},
+  fitted/.style={draw=cPrimary, line width=1pt},
+  % Pau's figures: plain outlined panels and captions
+  panel/.style={draw=black!45, line width=0.6pt, rounded corners=1.5pt},
+  caption/.style={font=\scriptsize, text=black!85, align=center, text width=2.8cm,
+  execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+}
+\newcommand{\libfont}{\ttfamily\scriptsize\color{black!55}}
+
+% Top strip of the three blocks with block #1 (1, 2 or 3) opened into the
+% frame below it (from y = -1.2 to y = #2).
+\newcommand{\pipestrip}[2]{%
+  \foreach \i/\x/\name in {1/2.6/Feature Extraction, 2/6.2/Embedding, 3/9.8/Diarization} {
+    \ifnum\i=#1
+    \node[blockon] (b\i) at (\x,0) {\name};
+    \else
+    \node[blockoff] (b\i) at (\x,0) {\name};
+    \fi
+  }
+  \draw[flowthin, draw=black!30] (b1) -- (b2);
+  \draw[flowthin, draw=black!30] (b2) -- (b3);
+  \draw[zoom] (b#1.south west) -- (-0.3,-1.2);
+  \draw[zoom] (b#1.south east) -- (12.9,-1.2);
+  \draw[zoom] (-0.3,-1.2) rectangle (12.9,#2);
+}
+
+\input{data/values.tex}
+
+\pgfplotsset{
+  dsapplot/.style={
+    tick label style={font=\scriptsize},
+    label style={font=\scriptsize},
+    legend style={font=\scriptsize, draw=none, fill=none},
+    title style={font=\footnotesize\bfseries, yshift=-0.4em},
+    ymajorgrids=true,
+    grid style={black!12},
+    axis lines*=left,
+    legend cell align=left,
+    every axis plot/.append style={line width=1.1pt},
+  },
+  % bar charts: one swatch per legend entry
+  dsapbars/.style={dsapplot, ybar, area legend,
+  every axis plot/.append style={line width=0.6pt}},
+}
+
+\graphicspath{ {./figures/} }
+
+\hypersetup{colorlinks=true, allcolors=black}
+
+\DeclarePairedDelimiter\abs{\lvert}{\rvert}%
+\DeclarePairedDelimiter\norm{\lVert}{\rVert}%
+
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\sisetup{retain-explicit-plus}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+\hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.5em}}
+\setbeamertemplate{bibliography item}{\insertbiblabel}
+
+% Speaker notes: only shown when built through notes.tex
+\makeatletter
+\newcommand{\notes@compactlists}{%
+  \setlength\leftmargini{1.2em}%
+  \setlength\leftmarginii{1.2em}%
+  \def\@listi{\leftmargin\leftmargini \topsep1pt \parsep0pt \itemsep1pt}%
+  \let\@listI\@listi
+  \def\@listii{\leftmargin\leftmarginii \topsep0.5pt \parsep0pt \itemsep0.5pt}%
+\@listi}
+\ifdefined\shownotes
+\setbeameroption{show notes}
+\setbeamerfont{note page}{size=\scriptsize}
+\setbeamertemplate{note page}{%
+  \vskip0.6em
+  {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\small
+  Notes: \insertshortframetitle\par}
+  \vskip0.3em
+  \setbeamerfont{itemize/enumerate body}{size=\scriptsize}%
+  \setbeamerfont{itemize/enumerate subbody}{size=\scriptsize}%
+\usebeamerfont{note page}\notes@compactlists\insertnote}
+\fi
+\makeatother
+
+\title{Speaker Identification}
+\subtitle{DSAP Final Project}
+\author{Pau, Philip, Francois}
+\date{\today}

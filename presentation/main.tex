@@ -1,153 +1,11 @@
 % Build variants:
 %   main.tex  -> main.pdf   presentation, content revealed step by step, no notes
 %   notes.tex -> notes.pdf  every frame fully revealed, followed by a page of speaker notes
+%   backup.tex -> backup.pdf backup slides (same preamble, preamble.tex)
 % \PassOptionsToPackage{draft}{graphicx} % beamer already loads graphicx
 \documentclass[aspectratio=169]{beamer}
 
-\usepackage{amsmath}
-\usepackage{mathtools}
-\usepackage{siunitx}
-\usepackage{booktabs}
-\usepackage{hyperref}
-\usepackage{dsfont}
-\usepackage{tikz}
-\usetikzlibrary{positioning,arrows.meta,shapes.geometric,fit,backgrounds,calc}
-\usepackage{pgfplots}
-\pgfplotsset{compat=1.18}
-\usepackage{xcolor}
-\usepackage[backend=biber,style=numeric,sorting=none]{biblatex}
-\addbibresource{refs.bib}
-
-% Palette and reusable styles for pipeline diagrams and pgfplots
-\definecolor{cPrimary}{HTML}{1B4F72}   % deep navy
-\definecolor{cAccent}{HTML}{148F77}    % teal
-\definecolor{cWarn}{HTML}{D68910}      % amber
-\definecolor{cErr}{HTML}{C0392B}       % coral red
-\definecolor{cMuted}{HTML}{7F8C8D}     % slate gray
-\definecolor{cLight}{HTML}{EBF5FB}     % pale navy fill
-\definecolor{cLightTeal}{HTML}{E8F8F5} % pale teal fill
-\definecolor{cLightGray}{HTML}{F4F6F7} % soft neutral fill
-\definecolor{cPurple}{HTML}{6C5B9E}    % muted purple (third speaker)
-\definecolor{cLightWarn}{HTML}{FDF2E3} % pale amber fill (fitted on background speakers)
-
-\usetikzlibrary{decorations.pathreplacing}
-
-% Pipeline diagrams: three top-level blocks at fixed x positions, so the
-% overview and the zoomed-in slides line up. Plain style: white boxes with thin
-% grey outlines; navy marks the active block, the output and fitted parts.
-\tikzset{
-  block/.style={
-    rectangle, rounded corners=1.5pt, draw=black!60, line width=0.6pt,
-    fill=white, text=black, minimum width=2.9cm, minimum height=1.1cm,
-    align=center, font=\small\bfseries
-  },
-  blockon/.style={block, draw=cPrimary, line width=1.1pt, text=cPrimary, minimum height=0.7cm},
-  blockoff/.style={block, draw=black!30, text=black!45, font=\small, minimum height=0.7cm},
-  io/.style={font=\small, text=black!80, align=center, inner sep=4pt},
-  stepbox/.style={
-    rectangle, rounded corners=1.5pt, draw=black!60, fill=white,
-    line width=0.6pt, text width=2.05cm, minimum height=1.15cm,
-    align=center, font=\footnotesize
-  },
-  outstep/.style={stepbox, draw=cPrimary, line width=1pt},
-  lib/.style={font=\ttfamily\scriptsize, text=black!55, align=center},
-  flow/.style={-{Stealth[length=2mm,width=1.5mm]}, line width=0.7pt, draw=black!70},
-  flowthin/.style={-{Stealth[length=1.6mm,width=1.2mm]}, line width=0.6pt, draw=black!65},
-  zoom/.style={draw=black!25, line width=0.5pt},
-  lane/.style={rectangle, minimum height=0.4cm, font=\scriptsize, text=black!85,
-  fill=black!8, inner sep=2pt},
-  % parallel branches of a zoomed-in block (one line of text + library)
-  branch/.style={stepbox, text width=4.9cm, minimum height=0.9cm},
-  % embedding stages; fitted = learned from the background speakers
-  emb/.style={stepbox, text width=2.0cm, minimum height=0.85cm},
-  fitted/.style={draw=cPrimary, line width=1pt},
-  % Pau's figures: plain outlined panels and captions
-  panel/.style={draw=black!45, line width=0.6pt, rounded corners=1.5pt},
-  caption/.style={font=\scriptsize, text=black!85, align=center, text width=2.8cm,
-  execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
-}
-\newcommand{\libfont}{\ttfamily\scriptsize\color{black!55}}
-
-% Top strip of the three blocks with block #1 (1, 2 or 3) opened into the
-% frame below it (from y = -1.2 to y = #2).
-\newcommand{\pipestrip}[2]{%
-  \foreach \i/\x/\name in {1/2.6/Feature Extraction, 2/6.2/Embedding, 3/9.8/Diarization} {
-    \ifnum\i=#1
-    \node[blockon] (b\i) at (\x,0) {\name};
-    \else
-    \node[blockoff] (b\i) at (\x,0) {\name};
-    \fi
-  }
-  \draw[flowthin, draw=black!30] (b1) -- (b2);
-  \draw[flowthin, draw=black!30] (b2) -- (b3);
-  \draw[zoom] (b#1.south west) -- (-0.3,-1.2);
-  \draw[zoom] (b#1.south east) -- (12.9,-1.2);
-  \draw[zoom] (-0.3,-1.2) rectangle (12.9,#2);
-}
-
-\input{data/values.tex}
-
-\pgfplotsset{
-  dsapplot/.style={
-    tick label style={font=\scriptsize},
-    label style={font=\scriptsize},
-    legend style={font=\scriptsize, draw=none, fill=none},
-    title style={font=\footnotesize\bfseries, yshift=-0.4em},
-    ymajorgrids=true,
-    grid style={black!12},
-    axis lines*=left,
-    legend cell align=left,
-    every axis plot/.append style={line width=1.1pt},
-  },
-  % bar charts: one swatch per legend entry
-  dsapbars/.style={dsapplot, ybar, area legend,
-  every axis plot/.append style={line width=0.6pt}},
-}
-
-\graphicspath{ {./figures/} }
-
-\hypersetup{colorlinks=true, allcolors=black}
-
-\DeclarePairedDelimiter\abs{\lvert}{\rvert}%
-\DeclarePairedDelimiter\norm{\lVert}{\rVert}%
-
-\DeclareMathOperator*{\argmax}{arg\,max}
-\DeclareMathOperator*{\argmin}{arg\,min}
-
-\sisetup{retain-explicit-plus}
-
-\setbeamertemplate{navigation symbols}{}
-\setbeamertemplate{footline}{%
-\hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.5em}}
-\setbeamertemplate{bibliography item}{\insertbiblabel}
-
-% Speaker notes: only shown when built through notes.tex
-\makeatletter
-\newcommand{\notes@compactlists}{%
-  \setlength\leftmargini{1.2em}%
-  \setlength\leftmarginii{1.2em}%
-  \def\@listi{\leftmargin\leftmargini \topsep1pt \parsep0pt \itemsep1pt}%
-  \let\@listI\@listi
-  \def\@listii{\leftmargin\leftmarginii \topsep0.5pt \parsep0pt \itemsep0.5pt}%
-\@listi}
-\ifdefined\shownotes
-\setbeameroption{show notes}
-\setbeamerfont{note page}{size=\scriptsize}
-\setbeamertemplate{note page}{%
-  \vskip0.6em
-  {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\small
-  Notes: \insertshortframetitle\par}
-  \vskip0.3em
-  \setbeamerfont{itemize/enumerate body}{size=\scriptsize}%
-  \setbeamerfont{itemize/enumerate subbody}{size=\scriptsize}%
-\usebeamerfont{note page}\notes@compactlists\insertnote}
-\fi
-\makeatother
-
-\title{Speaker Identification}
-\subtitle{DSAP Final Project}
-\author{Pau, Philip, Francois}
-\date{\today}
+\input{preamble}
 
 \begin{document}
 
@@ -260,13 +118,6 @@
       \node[font=\scriptsize\bfseries, text=black!75] at (12.3,\y) {\result};
     }
   \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Three blocks: features (incl.\ voice activity detection), embedding (a voice fingerprint per step), diarization (which speaker is that fingerprint).
-      \item All three flows use the same code. Pretraining only runs the first two blocks, on 84 background speakers, to fit the embedding models.
-      \item The evaluation feeds synthetic conversations through exactly the code the live demo uses, so the numbers later describe the demo.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{1 \,|\, Feature Extraction}
@@ -290,14 +141,6 @@
     \draw[flowthin] ([xshift=-1.2cm]pi.south) -- ([xshift=-1.2cm]va.north)
     node[midway, right, font=\scriptsize, text=black!60] {pitch found?};
   \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item MFCC and pitch are computed in parallel from the same audio, every 10\,ms (pYIN uses its own, longer window).
-      \item 13 MFCCs plus their first and second time derivatives (39), pitch in semitones plus its derivative and the voicing probability (3): 42 numbers per frame.
-      \item The VAD never looks at the MFCCs. It keeps a frame only if Silero (a small pretrained neural network on the raw audio) hears speech, pYIN found a pitch, and the zero-crossing rate is low. Its mask selects which 42-d vectors go on.
-      \item Silero is the one neural component; our own energy-based VAD broke down in noise (evaluation slide on bad audio).
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{2 \,|\, Embedding}
@@ -328,14 +171,6 @@
     \node[rectangle, draw=cPrimary, line width=1pt, rounded corners=1.5pt, minimum width=0.5cm, minimum height=0.32cm] (lg) at (8.6,-5.4) {};
     \node[font=\scriptsize, text=black!75, anchor=west] at (lg.east) {fitted on background speakers};
   \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Every 0.25\,s we embed the last 1.5\,s of kept frames, z-scored with the background speakers' statistics.
-      \item Statistics: mean and standard deviation of the 42 features, nothing learned (the baseline). LDA: the same 84 numbers projected onto the directions that separate speakers.
-      \item UBM + LDA: a 64-component Gaussian mixture of ``all voices'' (UBM) is MAP-adapted to the window; its stacked means ($64 \times 42 = 2688$ numbers) are projected by LDA.
-      \item All three are centred and scaled to unit length, and compared with the cosine similarity. Only the navy-outlined parts learn, and only from the 84 background speakers.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{Linear Discriminant Analysis (LDA)}
@@ -477,14 +312,6 @@
     }
     \draw[flowthin] (na) -- (ou);
   \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Online: leader-follower clustering; a step joins the most similar speaker, or opens a new one if nobody is similar enough (threshold tuned on dev).
-      \item Delayed: the same clusters, but each step is labelled 2 s later, when the centroids have seen more of that speaker.
-      \item Spectral (Google's spectralcluster): needs the whole session, estimates the number of speakers itself.
-      \item Naming matches the clusters one-to-one to enrolled voices (Hungarian algorithm); it never changes the clusters.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{Diarization}
@@ -554,18 +381,10 @@
     \item Missed ($\approx\vmissed\,\%$) and false alarm ($\approx\vfalsealarm\,\%$) come from the VAD and are the \emph{same for every model}\\
       $\Rightarrow$ the comparisons focus on \textbf{speaker confusion}
   \end{itemize}
-  \note{%
-    \begin{itemize}
-      \item Conversations are concatenated VCTK utterances (pauses 0.1--0.8 s), so we know the true speaker of every frame.
-      \item DER = fraction of speech time that is labelled wrongly; speakers are matched to clusters with the Hungarian algorithm first.
-      \item The \vmissed\,\% missed speech is mostly short gaps between words: the reference counts them as speech, Silero does not. It is constant across all models, so it is not what we compare.
-      \item AMI: real meetings recorded with headsets and a table microphone; we take 10 minutes from each of the \vamimeetings\ test meetings. Overlapping speech is not scored (our system outputs one speaker at a time). Nothing was retrained or retuned for AMI.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{Pretraining lowers speaker confusion at every stage}
-  \framesubtitle{Embedding method $\times$ clustering mode, 1.5\,s window, eval}
+  \framesubtitle{Embedding method and clustering mode}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
@@ -588,17 +407,10 @@
       \legend{Online (0\,s), Delayed (+2\,s), Spectral (after session)}
     \end{axis}
   \end{tikzpicture}
-  \note{%
-    \begin{itemize}
-      \item Statistics = mean and spread of the window's features, nothing learned. Each pretrained stage lowers confusion.
-      \item Online: \vconfstatsonline\,\% $\rightarrow$ \vconfldaonline\,\% $\rightarrow$ \vconfubmonline\,\%. Waiting helps on top: UBM + LDA delayed \vconfubmdelayed\,\%, spectral \vconfubmspectral\,\%.
-      \item Full DER for UBM + LDA: online \vderubmonline\,\%, delayed \vderubmdelayed\,\%, spectral \vderubmspectral\,\% (includes the constant \vmissed\,\% missed + \vfalsealarm\,\% false alarm).
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{Best case vs.\ real meetings}
-  \framesubtitle{Speaker confusion, delayed mode, 1.5\,s; everything tuned on VCTK only}
+  \framesubtitle{Speaker confusion, delayed diarization, tuned on VCTK}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
@@ -623,133 +435,60 @@
 
   \vspace{0.2em}
   {\small Headset: pretraining still helps. Distant mic: most speakers end up merged into one.}
-  \note{%
-    \begin{itemize}
-      \item Same models and thresholds as before, no retuning. Delayed mode: the demo's mode, and the best one on AMI.
-      \item Headset: \vamistatsdelayedihm\,\% $\rightarrow$ \vamildadelayedihm\,\% $\rightarrow$ \vamiubmdelayedihm\,\%, the same order as on VCTK, but 2--3 times higher.
-      \item Distant mic: room echo makes all voices look alike, so the thresholds tuned on studio audio merge them (speaker-count error \vamicountubmdelayedsdm\ for UBM + LDA, $\approx$\,4 true speakers). Labelling everything as one speaker would give \vamibaseline\,\% confusion (before missed speech).
-      \item Spectral clustering, best on VCTK, undercounts speakers on AMI and is worse than delayed there.
-      \item Missed speech from the VAD: headset \vamimissedihm\,\%, distant \vamimissedsdm\,\%.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{How many speakers can it handle?}
-  \framesubtitle{UBM + LDA, 1.5\,s, tuned on 3-speaker dev conversations, eval}
-  \begin{columns}[c]
-    \begin{column}{0.6\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[
-            dsapplot,
-            width=0.95\linewidth, height=6.0cm,
-            ymin=0, ymax=22,
-            xtick={2,3,4,5},
-            xlabel={Speakers per conversation},
-            ylabel={Speaker confusion (\%)},
-            enlarge x limits=0.08,
-            legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
-          ]
-          \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
-          \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
-          \addplot[color=cWarn, mark=triangle*, mark size=2.3pt] table[x=n, y=spectral] {data/speakers.dat};
-          \legend{Online, Delayed, Spectral}
-        \end{axis}
-      \end{tikzpicture}
-    \end{column}
-    \begin{column}{0.38\textwidth}
-      \small
-      \textbf{Speaker-count error}\\mean $|\hat N - N|$\\[0.4em]
-      \begin{tabular}{@{}cccc@{}}
-        \toprule
-        $N$ & Online                & Delayed                & Spectral \\
-        \midrule
-        2   & \vspkonlinecounttwo   & \vspkdelayedcounttwo   & \vspkspectralcounttwo \\
-        3   & \vspkonlinecountthree & \vspkdelayedcountthree & \vspkspectralcountthree \\
-        4   & \vspkonlinecountfour  & \vspkdelayedcountfour  & \vspkspectralcountfour \\
-        5   & \vspkonlinecountfive  & \vspkdelayedcountfive  & \vspkspectralcountfive \\
-        \bottomrule
-      \end{tabular}
-
-      \vspace{1em}
-      Spectral is best at 2--3 speakers but miscounts from 4 on; delayed stays at 6--11\,\%.
-    \end{column}
-  \end{columns}
-  \note{Nothing is retuned: all thresholds come from 3-speaker dev conversations. Online rises at 5 speakers (more voices fall within the new-speaker threshold and merge). Spectral estimates the number of speakers from the eigengap; with UBM + LDA similarities that estimate is off by about one speaker at $N = 4$--5, so it falls behind the delayed mode there.}
-\end{frame}
-
-\begin{frame}{Waiting 1\,s removes a third of the confusion}
-  \framesubtitle{Delayed mode: how long each step waits before it is labelled (UBM + LDA, 1.5\,s, eval)}
+  \framesubtitle{UBM + LDA, tuned on 3-speaker dev conversations}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
         dsapplot,
-        width=12.5cm, height=6.0cm,
-        xmin=-0.2, xmax=5.4, ymin=0, ymax=34,
-        xtick={0,0.5,1,1.5,2,3,5},
-        xticklabels={0,0.5,1,1.5,2,3,5},
-        xlabel={Waiting time (s)},
-        ylabel={Eval error (\%)},
-        legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
+        width=0.95\linewidth, height=6.0cm,
+        ymin=0, ymax=22,
+        xtick={2,3,4,5},
+        xlabel={Speakers per conversation},
+        ylabel={Speaker confusion (\%)},
+        enlarge x limits=0.08,
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
       ]
-      \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=delay, y=der] {data/latency.dat};
-      \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=delay, y=confusion] {data/latency.dat};
-      \addplot[color=cPrimary, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralder};
-      \addplot[color=cErr, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralconf};
-      \draw[black!45, dotted, line width=0.8pt] (axis cs:2,0) -- (axis cs:2,34)
-      node[pos=1, anchor=north west, font=\scriptsize, text=black!60] {demo};
-      \legend{DER (delayed), Speaker confusion (delayed), DER (spectral{,} whole session), Confusion (spectral{,} whole session)}
+      \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
+      \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
+      \addplot[color=cWarn, mark=triangle*, mark size=2.3pt] table[x=n, y=spectral] {data/speakers.dat};
+      \legend{Online, Delayed, Spectral}
     \end{axis}
   \end{tikzpicture}
   \note{%
     \begin{itemize}
-      \item Online labels switch about 1 s late at speaker changes, because the 1.5 s window still contains the previous voice.
-      \item Waiting 0.5 s: confusion \vlatconfzero\,\% $\rightarrow$ \vlatconfhalf\,\%; 1 s: \vlatconfone\,\%. Longer waits give nothing more (2 s, the demo setting: \vlatconftwo\,\%; 5 s: \vlatconffive\,\%).
-      \item The plain online mode (its own tuned settings) has \vlatonlineconf\,\% confusion.
-      \item The rest of the gap to spectral (\vlatspectralconf\,\%) needs the whole session.
+      \item Run without enrolment, but it makes no difference: enrolment only puts names on the speakers the clustering found and never changes them, so confusion and DER are the same either way.
+      \item Nothing is retuned: thresholds come from 3-speaker dev conversations.
     \end{itemize}
   }
 \end{frame}
 
-\begin{frame}{Bad audio: fix the VAD first, then the training data}
-  \framesubtitle{Simulated noise, reverb and laptop mic; delayed mode, thresholds tuned on clean dev, eval}
+\begin{frame}{Bad audio: a better VAD (Silero) cuts the error}
+  \framesubtitle{Simulated noise, reverb and laptop mic; delayed mode, thresholds tuned on clean dev}
   \centering
   \pgfplotsset{noiseplot/.style={
-      dsapbars, bar width=6pt,
-      width=7.2cm, height=5.5cm, ymin=0, ymax=100,
+      dsapbars, bar width=12pt,
+      width=12.5cm, height=5.8cm, ymin=0, ymax=100,
       symbolic x coords={Clean,Noise15,Noise5,Reverb,Laptop,All},
       xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,All},
-      xticklabel style={align=center, font=\tiny},
-      enlarge x limits=0.09,
+      xticklabel style={align=center, font=\scriptsize},
+      enlarge x limits=0.08,
       legend style={at={(0.03,0.97)}, anchor=north west, legend columns=1, fill=white},
   }}
   \begin{tikzpicture}
-    \begin{axis}[noiseplot, ylabel={Eval DER (\%)}, title={\textbf{1.} Energy VAD $\rightarrow$ Silero}]
+    \begin{axis}[noiseplot, ylabel={DER (\%)}]
       \addplot[fill=cErr!60, draw=cErr] table[x=condition, y=energy] {data/vad.dat};
       \addplot[fill=cAccent!80, draw=cAccent] table[x=condition, y=silero] {data/vad.dat};
       \legend{own energy VAD, Silero}
     \end{axis}
-  \end{tikzpicture}\hfill
-  \begin{tikzpicture}
-    \begin{axis}[noiseplot, title={\textbf{2.} Clean $\rightarrow$ augmented pretraining}]
-      \addplot[fill=cMuted!50, draw=cMuted] table[x=condition, y=clean] {data/augment.dat};
-      \addplot[fill=cPrimary!80, draw=cPrimary] table[x=condition, y=augmented] {data/augment.dat};
-      \legend{clean, augmented}
-    \end{axis}
   \end{tikzpicture}
 
-  \vspace{0.1em}
-  {\scriptsize\color{black!65} Noise from ESC-50~\cite{piczak2015esc}; simulated rooms; UBM + LDA, 1.5\,s in both panels}
-  \note{%
-    \begin{itemize}
-      \item Left: our energy VAD calls 40--73\,\% of pauses speech (or misses speech under laptop hiss); Silero keeps false alarms at 2--6\,\%. DER drops in every condition, e.g.\ noise 5 dB \venergynoisefive\,\% $\rightarrow$ \vsileronoisefive\,\%.
-      \item Right: pretraining on one degraded copy of every background file (room + noise + laptop chain) helps where the \emph{channel} changes: laptop \vcleanlaptop\,\% $\rightarrow$ \vaugmentedlaptop\,\%, reverb \vcleanreverb\,\% $\rightarrow$ \vaugmentedreverb\,\%, even clean \vcleanclean\,\% $\rightarrow$ \vaugmentedclean\,\%. Strong noise (5 dB): no gain.
-      \item This is why the demo uses Silero; augmented pretraining is the next step for a bad room.
-    \end{itemize}
-  }
 \end{frame}
 
-\begin{frame}{More MFCCs do not help: 30--40 double the UBM error}
-  \framesubtitle{Equal error rate of ``same speaker?'' decisions on 1.5\,s windows, eval}
+\begin{frame}{More MFCCs do not help}
+  \framesubtitle{Equal error rate of ``same speaker?'' decisions}
   \begin{columns}[c]
     \begin{column}{0.6\textwidth}
       \begin{tikzpicture}
@@ -760,7 +499,7 @@
             xtick={13,20,30,40},
             legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
             xlabel={MFCCs (each with $\Delta$ + $\Delta\Delta$)},
-            ylabel={Eval EER (\%)},
+            ylabel={EER (\%)},
             enlarge x limits=0.08,
           ]
           \addplot[color=cWarn, mark=triangle*, mark size=2.4pt] table[x=n_mfcc, y=lda] {data/mfcc.dat};
@@ -772,7 +511,7 @@
     \begin{column}{0.38\textwidth}
       \small
       \begin{itemize}
-        \setlength\itemsep{0.8em}
+          \setlength\itemsep{0.8em}
         \item 13 $\approx$ 20 MFCCs
         \item 30--40 MFCCs \textbf{double} the UBM~+~LDA error
       \end{itemize}
@@ -780,15 +519,15 @@
   \end{columns}
   \note{%
     \begin{itemize}
-      \item EER: the error rate at the threshold where false ``same'' and false ``different'' decisions are equally common, on pairs of 1.5 s windows of the eval speakers.
-      \item 13 and 20 MFCCs are about equal (UBM + LDA \veerubmmonethree\,\% vs.\ \veerubmmtwozero\,\%). With 40 MFCCs + deltas the supervector has $64 \times 123 = 7872$ dimensions: too many for 84 background speakers, so the UBM overfits (\veerubmmfourzero\,\%).
-      \item If asked about deltas (13 MFCCs, EER): LDA \veerldadzero\,\% $\rightarrow$ \veerldadone\,\% ($+\Delta$) $\rightarrow$ \veerldadtwo\,\% ($+\Delta\Delta$), UBM + LDA \veerubmdzero\,\% $\rightarrow$ \veerubmdone\,\% $\rightarrow$ \veerubmdtwo\,\%: slightly worse / flat. With PLDA scoring (the live demo) they help: \veerpldadzero\,\% $\rightarrow$ \veerpldadone\,\% $\rightarrow$ \veerpldadtwo\,\%, so we kept 13 + $\Delta$ + $\Delta\Delta$.
+      \item EER (equal error rate): take many pairs of 1.5\,s windows and decide ``same speaker?'' by a threshold on their similarity. Raising the threshold trades wrong ``same'' for wrong ``different''; the EER is the error where both are equally common. It tests the embedding alone, without clustering. Lower is better.
+      \item Statistics is missing because the MFCC experiment only scored LDA, UBM + LDA and PLDA (statistics = the same mean and std as LDA, without the learned projection).
+      \item Why 30--40 MFCCs hurt: with 40 mel bands, the high coefficients describe fine ripples of the spectrum (harmonics, noise) that change from frame to frame, not from speaker to speaker. The 64 UBM components spend their capacity on this noise, and the supervector grows from 2688 to 7872 numbers while LDA still learns from only 84 background speakers, so it overfits. LDA alone (2 numbers per MFCC) hardly changes.
     \end{itemize}
   }
 \end{frame}
 
 \begin{frame}{The live demo runs PLDA scoring}
-  \framesubtitle{Same UBM + LDA embedding, scored with PLDA instead of the cosine; delayed mode, 1.5\,s}
+  \framesubtitle{Same UBM + LDA embedding, scored with PLDA instead of the cosine; delayed diarization}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
@@ -813,12 +552,6 @@
 
   \vspace{0.2em}
   {\small PLDA: a score learned on the background speakers for ``same vs.\ different speaker''}
-  \note{%
-    \begin{itemize}
-      \item The model on the second screen uses the same features and the same UBM + LDA embedding, but compares two embeddings with PLDA instead of the cosine similarity: it models how much a voice varies within one speaker and between speakers, and scores ``same vs.\ different speaker'' as a log-likelihood ratio (details: backup slide).
-      \item Best case: \vconfubmdelayed\,\% $\rightarrow$ \vconfpldadelayed\,\%. Real meetings: headset \vamiubmdelayedihm\,\% $\rightarrow$ \vamipldadelayedihm\,\%, distant mic \vamiubmdelayedsdm\,\% $\rightarrow$ \vamipldadelayedsdm\,\%: the only model that still separates speakers on the distant mic.
-    \end{itemize}
-  }
 \end{frame}
 
 \begin{frame}{Conclusion and Outlook}
@@ -828,7 +561,7 @@
       \begin{itemize}\small
           \setlength\itemsep{0.6em}
         \item Pretraining on other speakers makes unknown voices separable: online confusion \vconfstatsonline\,\% $\rightarrow$ \vconfubmonline\,\%
-        \item Live costs accuracy: waiting 1\,s cuts confusion \vlatconfzero\,\% $\rightarrow$ \vlatconfone\,\%; the whole session reaches \vconfubmspectral\,\%
+        \item Live costs accuracy: online \vconfubmonline\,\% $\rightarrow$ delayed \vconfubmdelayed\,\% $\rightarrow$ whole session \vconfubmspectral\,\%
         \item Real meetings are much harder: tuned on studio audio, a distant mic merges speakers
       \end{itemize}
     \end{column}
@@ -843,6 +576,9 @@
       \end{itemize}
     \end{column}
   \end{columns}
+  \note{%
+    End-to-end diarization (EEND): one neural network replaces features, embeddings and clustering. Audio goes in; out comes, for every frame, the probability that speaker 1, 2, \dots\ is talking. It is trained directly on ``who spoke when'' and can mark two speakers at once, so it handles overlapping speech, which our one-label-per-frame clustering cannot. pyannote combines such a network with embedding clustering for long recordings.
+  }
 \end{frame}
 
 \begin{frame}
@@ -858,142 +594,6 @@
   \footnotesize
   \nocite{*}
   \printbibliography
-\end{frame}
-
-% ---------------------------------------------------------------------------
-\appendix
-\section{Backup Slides}
-
-\begin{frame}{Backup: PLDA scoring}
-  \framesubtitle{Same UBM + LDA embedding, compared with a learned score instead of the cosine, 1.5\,s, eval}
-  \begin{columns}[c]
-    \begin{column}{0.58\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[
-            dsapbars, bar width=14pt,
-            width=0.98\linewidth, height=5.8cm,
-            ymin=0, ymax=18,
-            ylabel={Speaker confusion (\%)},
-            symbolic x coords={online,delayed,spectral},
-            xtick=data,
-            xticklabels={Online, Delayed, Spectral},
-            enlarge x limits=0.25,
-            nodes near coords,
-            nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
-            legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
-          ]
-          \addplot[fill=cMuted!50, draw=cMuted] table[x=mode, y=ubm] {data/scoring.dat};
-          \addplot[fill=cPrimary!80, draw=cPrimary] table[x=mode, y=plda] {data/scoring.dat};
-          \legend{cosine (main slides), PLDA}
-        \end{axis}
-      \end{tikzpicture}
-    \end{column}
-    \begin{column}{0.4\textwidth}
-      \small
-      \begin{itemize}
-        \item PLDA models within- and between-speaker variability; the score is a log-likelihood ratio ``same vs.\ different speaker''
-        \item Fitted with speechbrain on the 84 background speakers, scored with numpy
-        \item Online confusion \vconfubmonline\,\% $\rightarrow$ \vconfpldaonline\,\%; spectral equal
-      \end{itemize}
-      \vspace{0.5em}
-      \scriptsize\color{black!65} The next backup slides used this PLDA model.
-    \end{column}
-  \end{columns}
-\end{frame}
-
-\begin{frame}{Backup: Silero threshold is not the lever on missed speech}
-  \framesubtitle{Silero speech-on threshold (off = on $- 0.15$), PLDA model, delayed mode, eval}
-  \centering
-  \begin{tikzpicture}
-    \begin{axis}[
-        dsapplot,
-        width=11.5cm, height=5.8cm,
-        ymin=0, ymax=25,
-        xtick={0.2,0.3,0.4,0.5,0.6,0.7},
-        xlabel={Silero speech-on threshold (default 0.5)},
-        ylabel={Share (\%)},
-        enlarge x limits=0.06,
-        legend style={at={(0.5,1.03)}, anchor=south, legend columns=3},
-      ]
-      \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=speech_on, y=missedclean] {data/silero.dat};
-      \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=speech_on, y=false_alarmnoise15] {data/silero.dat};
-      \addplot[color=cWarn, mark=triangle*, mark size=2.2pt] table[x=speech_on, y=false_alarmclean] {data/silero.dat};
-      \legend{Missed speech (clean), False alarm (noise 15\,dB), False alarm (clean)}
-    \end{axis}
-  \end{tikzpicture}
-  \note{Going from 0.5 to 0.2 recovers only \vsilmissedfive\,\% $\rightarrow$ \vsilmissedtwo\,\% missed speech, while false alarms in noise quadruple (\vsilfafive\,\% $\rightarrow$ \vsilfatwo\,\%). The missed share is mostly short gaps between words. Default 0.5 / 0.35 kept.}
-\end{frame}
-
-\begin{frame}{Backup: augmented model on clean audio}
-  \framesubtitle{PLDA model: clean vs.\ augmented pretraining, 1.5\,s, eval}
-  \centering
-  \renewcommand{\arraystretch}{1.2}
-  \begin{tabular}{@{}lcccc@{}}
-    \toprule
-                                     & \multicolumn{2}{c}{\textbf{Clean pretraining}}               & \multicolumn{2}{c}{\textbf{Augmented}} \\
-    \cmidrule(lr){2-3}\cmidrule(l){4-5}
-    Mode                             & DER (\%)                                                     & count err.         & DER (\%)                  & count err. \\
-    \midrule
-    Online                           & \textbf{\vcurderonline}                                      & \vcurcountonline   & \vaugderonline            & \vaugcountonline \\
-    Delayed                          & \vcurderdelayed                                              & \vcurcountdelayed  & \textbf{\vaugderdelayed}  & \vaugcountdelayed \\
-    Spectral                         & \vcurderspectral                                             & \vcurcountspectral & \textbf{\vaugderspectral} & \vaugcountspectral \\
-    \midrule
-    Naming$^*$: correct / false (\%) & \multicolumn{2}{c}{\vcuriddelayedfour\ / \vcurfadelayedfour} & \multicolumn{2}{c}{\vaugiddelayedfour\ / \vaugfadelayedfour} \\
-    \bottomrule
-  \end{tabular}
-
-  \vspace{1em}
-  {\scriptsize $^*$delayed mode, 4 enrolled speakers}
-
-  \vspace{0.6em}
-  \small Augmentation costs online accuracy on clean audio and overcounts speakers more often, but wins in reverb and on the laptop mic.
-  \note{Augmented: one degraded copy (room, ESC-50 noise, laptop chain) per background file. Its tuned delayed threshold sits at the edge of the tuning grid, which explains the higher speaker-count error.}
-\end{frame}
-
-\begin{frame}{Backup: naming enrolled speakers}
-  \framesubtitle{1.5\,s, eval; threshold: best dev ID with dev false acceptance $\le 5\,\%$}
-  \centering
-  \renewcommand{\arraystretch}{1.2}
-  \small
-  \begin{tabular}{@{}lccccc@{}}
-    \toprule
-                                                      &                                                             & \multicolumn{2}{c}{\textbf{UBM + LDA} (cosine)} & \multicolumn{2}{c}{\textbf{PLDA} scoring} \\
-    \cmidrule(lr){3-4}\cmidrule(l){5-6}
-    Mode                                              & Enrolled                                                    & correct (\%)                                    & false acc.\ (\%)     & correct (\%)                & false acc.\ (\%) \\
-    \midrule
-    Online                                            & 4                                                           & \vdemoidonlinefour                              & \vdemofaonlinefour   & \vcuridonlinefour           & \vcurfaonlinefour \\
-    Online                                            & 8                                                           & \vdemoidonlineeight                             & \vdemofaonlineeight  & \vcuridonlineeight          & \vcurfaonlineeight \\
-    Delayed                                           & 4                                                           & \textbf{\vdemoiddelayedfour}                    & \vdemofadelayedfour  & \textbf{\vcuriddelayedfour} & \vcurfadelayedfour \\
-    Delayed                                           & 8                                                           & \vdemoiddelayedeight                            & \vdemofadelayedeight & \vcuriddelayedeight         & \vcurfadelayedeight \\
-    \midrule
-    \multicolumn{2}{@{}l}{Threshold online / delayed} & \multicolumn{2}{c}{\vdemothetaonline\ / \vdemothetadelayed} & \multicolumn{2}{c}{\vcurthetaonline\ / \vcurthetadelayed} \\
-    \bottomrule
-  \end{tabular}
-
-  \vspace{1em}
-  \small Naming sits on top of the clusters (cosine similarity, Hungarian matching); it never changes the DER.
-  \note{False acceptance = an unknown speaker gets an enrolled name. It is well above the 5\,\% dev target on eval: tuned on only 12 dev speakers.}
-\end{frame}
-
-\begin{frame}{Backup: example conversation timeline}
-  \framesubtitle{UBM + LDA, 1.5\,s, on one 3-speaker eval conversation}
-  \centering
-  \begin{tikzpicture}[x=0.105cm, y=0.62cm]
-    \input{data/timeline.tex}
-    \foreach \y/\name in {0/truth, 1/online, 2/delayed, 3/spectral}
-    \node[anchor=east, font=\scriptsize] at (-1.5,-\y) {\name};
-    \draw[black!60, line width=0.5pt] (0,-3.6) -- (\timelineend,-3.6);
-    \foreach \s in {0,20,...,100} {
-      \draw[black!60, line width=0.5pt] (\s,-3.6) -- (\s,-3.72);
-      \node[anchor=north, font=\scriptsize, text=black!75] at (\s,-3.72) {\s};
-    }
-    \node[anchor=north, font=\scriptsize, text=black!75] at (\timelineend/2,-4.2) {time (s)};
-  \end{tikzpicture}
-
-  \vspace{0.6em}
-  \footnotesize
-  Each row's speakers are matched to the true ones by overlap, so a colour is one voice in every row (grey: no match). Here the online mode merges two of the voices (orange); delayed and spectral find all three.
-  \note{Matching: Hungarian assignment on overlap time, as in the DER. Gaps are pauses (no speech detected).}
 \end{frame}
 
 \end{document}
