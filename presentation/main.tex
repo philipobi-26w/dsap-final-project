@@ -55,7 +55,7 @@
   flowthin/.style={-{Stealth[length=1.6mm,width=1.2mm]}, line width=0.6pt, draw=black!65},
   zoom/.style={draw=black!25, line width=0.5pt},
   lane/.style={rectangle, minimum height=0.4cm, font=\scriptsize, text=black!85,
-    fill=black!8, inner sep=2pt},
+  fill=black!8, inner sep=2pt},
   % parallel branches of a zoomed-in block (one line of text + library)
   branch/.style={stepbox, text width=4.9cm, minimum height=0.9cm},
   % embedding stages; fitted = learned from the background speakers
@@ -64,7 +64,7 @@
   % Pau's figures: plain outlined panels and captions
   panel/.style={draw=black!45, line width=0.6pt, rounded corners=1.5pt},
   caption/.style={font=\scriptsize, text=black!85, align=center, text width=2.8cm,
-    execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
+  execute at begin node={\hyphenpenalty=10000\exhyphenpenalty=10000}},
 }
 \newcommand{\libfont}{\ttfamily\scriptsize\color{black!55}}
 
@@ -73,9 +73,9 @@
 \newcommand{\pipestrip}[2]{%
   \foreach \i/\x/\name in {1/2.6/Feature Extraction, 2/6.2/Embedding, 3/9.8/Diarization} {
     \ifnum\i=#1
-      \node[blockon] (b\i) at (\x,0) {\name};
+    \node[blockon] (b\i) at (\x,0) {\name};
     \else
-      \node[blockoff] (b\i) at (\x,0) {\name};
+    \node[blockoff] (b\i) at (\x,0) {\name};
     \fi
   }
   \draw[flowthin, draw=black!30] (b1) -- (b2);
@@ -101,7 +101,7 @@
   },
   % bar charts: one swatch per legend entry
   dsapbars/.style={dsapplot, ybar, area legend,
-    every axis plot/.append style={line width=0.6pt}},
+  every axis plot/.append style={line width=0.6pt}},
 }
 
 \graphicspath{ {./figures/} }
@@ -118,7 +118,7 @@
 
 \setbeamertemplate{navigation symbols}{}
 \setbeamertemplate{footline}{%
-  \hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.5em}}
+\hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.5em}}
 \setbeamertemplate{bibliography item}{\insertbiblabel}
 
 % Speaker notes: only shown when built through notes.tex
@@ -129,18 +129,18 @@
   \def\@listi{\leftmargin\leftmargini \topsep1pt \parsep0pt \itemsep1pt}%
   \let\@listI\@listi
   \def\@listii{\leftmargin\leftmarginii \topsep0.5pt \parsep0pt \itemsep0.5pt}%
-  \@listi}
+\@listi}
 \ifdefined\shownotes
-  \setbeameroption{show notes}
-  \setbeamerfont{note page}{size=\scriptsize}
-  \setbeamertemplate{note page}{%
-    \vskip0.6em
-    {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\small
-      Notes: \insertshortframetitle\par}
-    \vskip0.3em
-    \setbeamerfont{itemize/enumerate body}{size=\scriptsize}%
-    \setbeamerfont{itemize/enumerate subbody}{size=\scriptsize}%
-    \usebeamerfont{note page}\notes@compactlists\insertnote}
+\setbeameroption{show notes}
+\setbeamerfont{note page}{size=\scriptsize}
+\setbeamertemplate{note page}{%
+  \vskip0.6em
+  {\usebeamerfont{frametitle}\usebeamercolor[fg]{frametitle}\small
+  Notes: \insertshortframetitle\par}
+  \vskip0.3em
+  \setbeamerfont{itemize/enumerate body}{size=\scriptsize}%
+  \setbeamerfont{itemize/enumerate subbody}{size=\scriptsize}%
+\usebeamerfont{note page}\notes@compactlists\insertnote}
 \fi
 \makeatother
 
@@ -167,15 +167,15 @@
       Methodology:
       \begin{enumerate}
         \item Framing and feature extraction
-        \begin{itemize}
-          \item MFCC, Pitch
-        \end{itemize}
+          \begin{itemize}
+            \item MFCC, Pitch
+          \end{itemize}
         \item VAD
         \item Grouping
         \item Classification (against fixed set)
-        \begin{itemize}
-          \item KNN, GMM
-        \end{itemize}
+          \begin{itemize}
+            \item KNN, GMM
+          \end{itemize}
       \end{enumerate}
     \end{column}
 
@@ -197,14 +197,14 @@
       \begin{itemize}
         \item Unknown target set
         \item Pre-Training
-        \begin{itemize}
-          \item Separation of training and test speakers
-        \end{itemize}
+          \begin{itemize}
+            \item Separation of training and test speakers
+          \end{itemize}
         \item More features
-        \begin{itemize}
-          \item $\Delta$-MFCC
-          \item Universal background model (UBM)
-        \end{itemize}
+          \begin{itemize}
+            \item $\Delta$-MFCC
+            \item Universal background model (UBM)
+          \end{itemize}
       \end{itemize}
     \end{column}
 
@@ -212,15 +212,15 @@
       Methodology:
       \begin{enumerate}
         \item Framing and feature extraction
-        \begin{itemize}
-          \item MFCC, Pitch
-        \end{itemize}
+          \begin{itemize}
+            \item MFCC, Pitch
+          \end{itemize}
         \item VAD
         \item Universal background model
-        \begin{itemize}
-          \item GMM MAP-Adaption
-          \item Supervector
-        \end{itemize}
+          \begin{itemize}
+            \item GMM MAP-Adaption
+            \item Supervector
+          \end{itemize}
         \item Linear Discriminant analysis (LDA)
         \item Diarisation (Clustering)
       \end{enumerate}
@@ -242,15 +242,19 @@
     \draw[flow] (b1) -- (b2);
     \draw[flow] (b2) -- (b3);
     \draw[flow, shorten >=3pt] (b3) -- (out);
-    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b1.south) {frames every 10\,ms};
-    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b2.south) {voice vector every 0.25\,s};
-    \node[font=\scriptsize, text=black!65, anchor=north] at ([yshift=-0.1cm]b3.south) {speaker label per step};
+    \node[font=\scriptsize, text=black!65, anchor=north, align=center, text width=3.6cm] at ([yshift=-0.1cm]b1.south) {STFT frames $\to$\\feature vector};
+    \node[font=\scriptsize, text=black!65, anchor=north, align=center, text width=3.6cm] at ([yshift=-0.1cm]b2.south) {window of frame features $\to$\\voice vector per step};
+    \node[font=\scriptsize, text=black!65, anchor=north, align=center, text width=3.6cm] at ([yshift=-0.1cm]b3.south) {speaker label\\for each step};
     \pause
     % Which blocks each flow runs
+    \node[font=\scriptsize\bfseries, text=black!55, anchor=east] at (1.1,-1.95) {Process};
+    \node[font=\scriptsize\bfseries, text=black!55, anchor=west] at (1.15,-1.95) {Used Pipeline Stages};
+    \node[font=\scriptsize\bfseries, text=black!55] at (12.3,-1.95) {Output};
+    \draw[black!25, line width=0.4pt] (-0.3,-2.15) -- (12.9,-2.15);
     \foreach \y/\name/\col/\xend/\text/\result in {
-        -1.75/Pretraining/cMuted/7.65/{84 background speakers $\rightarrow$ fit the models}/model,
-        -2.45/Live demo/cAccent/11.25/{microphone, causal, real time}/timeline,
-        -3.15/Evaluation/cWarn/11.25/{unseen speakers, \emph{same streaming code}}/DER} {
+      -2.5/Pretraining/cMuted/7.65/{VCTK: background speakers $\rightarrow$ fit the models}/model,
+      -3.2/Live demo/cAccent/11.25/{microphone, causal, real time}/timeline,
+    -3.9/Evaluation/cWarn/11.25/{unseen speakers, \emph{same streaming code}}/DER} {
       \node[font=\scriptsize\bfseries, text=black!75, anchor=east] at (1.1,\y) {\name};
       \node[lane, minimum width={(\xend-1.15)*1cm}, anchor=west] at (1.15,\y) {\text};
       \node[font=\scriptsize\bfseries, text=black!75] at (12.3,\y) {\result};
@@ -269,22 +273,22 @@
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
     \pipestrip{1}{-5.3}
-    \node[stepbox] (au) at (1.0,-3.1) {\textbf{Audio}\\16\,kHz, frames\\30\,ms / 10\,ms\\[-1pt]{\libfont soundfile}};
-    \node[branch] (mf) at (4.9,-1.8)
-      {\textbf{MFCC} \,13 + $\Delta$ + $\Delta\Delta$\\[-1pt]{\libfont librosa.feature.mfcc}};
-    \node[branch] (pi) at (4.9,-3.1)
-      {\textbf{Pitch} \,pYIN $f_0$ + $\Delta$ + voicing\\[-1pt]{\libfont librosa.pyin}};
-    \node[branch] (va) at (4.9,-4.45)
-      {\textbf{VAD} \,Silero $\wedge$ pitch $\wedge$ ZCR $< 0.2$\\[-1pt]{\libfont silero-vad (PyTorch), librosa}};
+    \node[stepbox] (au) at (1.0,-3.1) {\textbf{Audio}\\frames\\30\,ms / 10\,ms\\[-1pt]{\libfont soundfile}};
+    \node[branch, text width=4.75cm] (mf) at (5.7,-1.8)
+    {13 \textbf{MFCC} + $\Delta$ + $\Delta\Delta$\\[-1pt]{\libfont librosa.feature.mfcc}};
+    \node[branch, text width=4.75cm] (pi) at (5.7,-3.1)
+    {\textbf{Pitch} $f_0$ + $\Delta$ + voicing\\[-1pt]{\libfont librosa.pyin}};
+    \node[branch, text width=4.75cm] (va) at (5.7,-4.45)
+    {\textbf{VAD} \,Silero $\wedge$ pitch $\wedge$ ZCR $< 0.2$\\[-1pt]{\libfont silero-vad (PyTorch), librosa}};
     \node[outstep, text width=2.5cm, minimum height=1.7cm] (ke) at (10.6,-3.1)
-      {\textbf{Keep speech frames}\\$13 \cdot 3 + 3 = $ \textbf{42-d}\\per frame\\[-1pt]{\libfont numpy}};
+    {\textbf{Keep speech frames $x_t$}\\$13 \cdot 3 + 3 = $ \textbf{42-d}\\per frame\\[-1pt]{\libfont numpy}};
     \foreach \b in {mf, pi, va} \draw[flowthin] (au.east) -- (\b.west);
     \draw[flowthin] (mf.east) -- ([yshift=0.5cm]ke.west);
     \draw[flowthin] (pi.east) -- (ke.west);
     \draw[flowthin, draw=cPrimary] (va.east) -- ([yshift=-0.5cm]ke.west)
-      node[pos=0.4, below right=-1pt, font=\scriptsize, text=cPrimary] {speech mask};
+    node[pos=0.4, below right=-1pt, font=\scriptsize, text=cPrimary] {speech mask};
     \draw[flowthin] ([xshift=-1.2cm]pi.south) -- ([xshift=-1.2cm]va.north)
-      node[midway, right, font=\scriptsize, text=black!60] {pitch found?};
+    node[midway, right, font=\scriptsize, text=black!60] {pitch found?};
   \end{tikzpicture}
   \note{%
     \begin{itemize}
@@ -299,29 +303,30 @@
 \begin{frame}{2 \,|\, Embedding}
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \pipestrip{2}{-5.45}
-    \node[stepbox, text width=1.6cm] (win) at (0.7,-3.1) {\textbf{Window}\\last 1.5\,s,\\every 0.25\,s};
-    \node[emb] (s1) at (5.2,-1.85) {mean, std\\[-1pt]{\scriptsize 84 numbers}};
-    \node[emb] (s2) at (5.2,-3.1) {mean, std\\[-1pt]{\scriptsize 84 numbers}};
-    \node[emb, fitted, text width=2.2cm] (s3) at (5.2,-4.45) {UBM + MAP\\[-1pt]{\scriptsize 2688 numbers}\\[-1pt]{\libfont sklearn + own}};
-    \node[emb, fitted, text width=1.5cm] (l2) at (7.75,-3.1) {LDA\\[-1pt]{\libfont sklearn}};
-    \node[emb, fitted, text width=1.5cm] (l3) at (7.75,-4.45) {LDA\\[-1pt]{\libfont sklearn}};
-    \node[emb, text width=1.9cm] (un) at (9.95,-3.1) {centre,\\unit length};
+    \pipestrip{2}{-5.85}
+    \node[stepbox, text width=1.6cm] (win) at (0.7,-3.1) {\textbf{Window}\\last 1.5\,s,\\every 0.25\,s\\(step)};
+    \node[emb, text width=2.2cm] (s1) at (5.2,-1.85) {mean, std of $x_t$};
+    \node[emb, text width=2.2cm] (s2) at (5.2,-3.1) {mean, std of $x_t$};
+    \node[emb, fitted, text width=2.2cm] (s3) at (5.2,-4.45) {UBM + MAP\\[-1pt]{\libfont sklearn + own}};
+    \node[emb, fitted, text width=1.5cm] (l2) at (7.55,-3.1) {LDA\\[-1pt]{\libfont sklearn}};
+    \node[emb, fitted, text width=1.5cm] (l3) at (7.55,-4.45) {LDA\\[-1pt]{\libfont sklearn}};
+    \node[emb, text width=1.9cm] (un) at (9.75,-3.1) {centre,\\unit length};
+
     \node[outstep, text width=1.6cm, minimum height=0.85cm] (e) at (12.0,-3.1) {\textbf{Embedding}};
     \coordinate (split) at ([xshift=0.25cm]win.east);
     \draw[flowthin] (win.east) -- (split) |- (s1.west);
     \draw[flowthin] (split) -- (s2.west);
     \draw[flowthin] (split) |- (s3.west);
     \foreach \n/\lab in {s1/statistics, s2/LDA, s3/UBM + LDA}
-      \node[anchor=south west, font=\scriptsize\bfseries, text=black!75, inner sep=1.5pt] at ([xshift=0.05cm]split |- \n.west) {\lab};
+    \node[anchor=south west, font=\scriptsize\bfseries, text=black!75, inner sep=1.5pt] at ([xshift=0.05cm]split |- \n.west) {\lab};
     \draw[flowthin] (s2) -- (l2);
     \draw[flowthin] (s3) -- (l3);
     \draw[flowthin] (s1.east) -| (un.north);
     \draw[flowthin] (l2) -- (un);
     \draw[flowthin] (l3.east) -| (un.south);
     \draw[flowthin] (un) -- (e);
-    \node[rectangle, draw=cPrimary, line width=1pt, rounded corners=1.5pt, minimum width=0.5cm, minimum height=0.32cm] (lg) at (8.85,-5.0) {};
-    \node[font=\scriptsize, text=black!75, anchor=west] at (lg.east) {fitted on 84 background speakers};
+    \node[rectangle, draw=cPrimary, line width=1pt, rounded corners=1.5pt, minimum width=0.5cm, minimum height=0.32cm] (lg) at (8.6,-5.4) {};
+    \node[font=\scriptsize, text=black!75, anchor=west] at (lg.east) {fitted on background speakers};
   \end{tikzpicture}
   \note{%
     \begin{itemize}
@@ -359,26 +364,25 @@
   \end{columns}
 \end{frame}
 
-
 \begin{frame}{Linear Discriminant Analysis (LDA)}
   \begin{itemize}
     \item For a training set with known results (supervised learning). Let $y$ transformed speaker representation and $s$ original speaker vector, find matrix $A$ with $y = A s$ such that we maximize
-  $$ \frac{\text{between-speaker variation}}{\text{within-speaker variation}} = \frac{\text{tr}(A^T S_B A)}{\text{tr}(A^T S_W A)}. $$
-  With $S_W$ within-speaker scatter and $S_B$ between-speaker scatter in the training set.
-  \item This results in eigenvalue problem $ S_b A = \lambda S_W A $.
-  \begin{itemize}
-    \item $A$ determined with training set
-    \item Training set speakers $\neq$ test set speakers
+      $$ \frac{\text{between-speaker variation}}{\text{within-speaker variation}} = \frac{\text{tr}(A^T S_B A)}{\text{tr}(A^T S_W A)}. $$
+      With $S_W$ within-speaker scatter and $S_B$ between-speaker scatter in the training set.
+    \item This results in eigenvalue problem $ S_b A = \lambda S_W A $.
+      \begin{itemize}
+        \item $A$ determined with training set
+        \item Training set speakers $\neq$ test set speakers
+      \end{itemize}
   \end{itemize}
-  \end{itemize}
-  
+
 \end{frame}
 
 \begin{frame}{Pre-Training: UBM + LDA}
   \begin{columns}[c]
     \begin{column}{0.5\textwidth}
       \begin{itemize}
-        \setlength\itemsep{1.2em}
+          \setlength\itemsep{1.2em}
         \item \textbf{General model of speech} trained with many speakers.
         \item Implemented as a \textbf{Gaussian Mixture Model (GMM)} with \textbf{64 components}.
         \item Learns the typical statistical characteristics of speech, not a specific person.
@@ -392,8 +396,8 @@
         \node[font=\small\bfseries] at (0,1.95) {Training data};
         \node[font=\scriptsize, text=black!70] at (0,1.55) {($\approx$ 84 speakers)};
         \foreach \x/\f in {-1.75/2600, 0/3100, 1.75/2300}
-          \draw[black!70, line width=0.5pt] plot[domain=-0.7:0.7, samples=140, variable=\t]
-            ({\x+\t}, {0.75 + 0.42*exp(-5*\t*\t)*(0.55+0.45*sin(900*\t))*sin(\f*\t)});
+        \draw[black!70, line width=0.5pt] plot[domain=-0.7:0.7, samples=140, variable=\t]
+        ({\x+\t}, {0.75 + 0.42*exp(-5*\t*\t)*(0.55+0.45*sin(900*\t))*sin(\f*\t)});
         \node[text=black!60] at (2.65,0.75) {\dots};
         % arrow
         \draw[flow] (0,0.0) -- (0,-0.55);
@@ -402,8 +406,8 @@
         \node[font=\small\bfseries] at (0,-0.98) {UBM (GMM)};
         \draw[black!50, line width=0.5pt] (-2.4,-2.95) -- (2.4,-2.95);
         \foreach \c/\m/\s in {cPrimary/-0.75/0.42, cWarn/0.05/0.35, cPurple/0.75/0.45}
-          \draw[\c, line width=0.9pt] plot[domain=-2.3:2.3, samples=90]
-            (\x, {-2.95 + 1.35*exp(-(\x-\m)*(\x-\m)/(2*\s*\s))});
+        \draw[\c, line width=0.9pt] plot[domain=-2.3:2.3, samples=90]
+        (\x, {-2.95 + 1.35*exp(-(\x-\m)*(\x-\m)/(2*\s*\s))});
         \node[text=black!60] at (-2.05,-2.55) {\dots};
         \node[text=black!60] at (2.05,-2.55) {\dots};
         \node[font=\scriptsize, text=black!70] at (0,-3.3) {64 Gaussian components};
@@ -457,16 +461,16 @@
 \begin{frame}{3 \,|\, Diarization}
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \pipestrip{3}{-5.3}
-    \node[stepbox] (in) at (1.0,-3.25) {\textbf{Embeddings}\\one per 0.25\,s\\+ cosine similarity};
-    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (on) at (4.75,-1.95)
-      {\textbf{Online} \,(0\,s)\\[-2pt]\scriptsize new speaker if no match\\[-2pt]{\libfont own numpy}};
-    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (de) at (4.75,-3.25)
-      {\textbf{Delayed} \,(+2\,s)\\[-2pt]\scriptsize relabel with newer centroids\\[-2pt]{\libfont own numpy}};
-    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (sp) at (4.75,-4.55)
-      {\textbf{Spectral} \,(after session)\\[-2pt]\scriptsize cluster all steps at once\\[-2pt]{\libfont spectralcluster}};
-    \node[stepbox] (na) at (8.75,-3.25) {\textbf{Naming}\\match enrolled\\voices\\[-1pt]{\libfont scipy}};
-    \node[outstep] (ou) at (11.6,-3.25) {\textbf{Timeline}\\live demo\\or DER\\[-1pt]{\libfont matplotlib}};
+    \pipestrip{3}{-6.3}
+    \node[stepbox] (in) at (1.0,-3.7) {\textbf{Embeddings}\\one per step\\compare with cosine similarity};
+    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (on) at (4.75,-1.9)
+    {\textbf{Online} \,(0\,s)\\[2pt]\scriptsize new speaker if no match\\[2pt]{\libfont own numpy}};
+    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (de) at (4.75,-3.7)
+    {\textbf{Delayed} \,(+2\,s)\\[2pt]\scriptsize relabel with newer centroids\\[2pt]{\libfont own numpy}};
+    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (sp) at (4.75,-5.5)
+    {\textbf{Spectral} \,(after session)\\[2pt]\scriptsize cluster all steps at once\\[2pt]{\libfont spectralcluster}};
+    \node[stepbox] (na) at (8.75,-3.7) {\textbf{Naming}\\match enrolled\\voices\\[-1pt]{\libfont scipy}};
+    \node[outstep] (ou) at (11.6,-3.7) {\textbf{Timeline}\\live demo\\or DER\\[-1pt]{\libfont matplotlib}};
     \foreach \m in {on, de, sp} {
       \draw[flowthin] (in.east) -- (\m.west);
       \draw[flowthin] (\m.east) -- (na.west);
@@ -487,14 +491,14 @@
   \begin{columns}[c]
     \begin{column}{0.47\textwidth}
       \begin{itemize}
-        \setlength\itemsep{0.9em}
+          \setlength\itemsep{0.9em}
         \item Group speech segments by speaker using \textbf{speaker embeddings} (UBM + LDA).
         \item Clustering methods:
-        \begin{itemize}
-          \item \textbf{Online:} Leader--Follower.
-          \item \textbf{Delayed:} Leader--Follower, labels assigned 2\,s later.
-          \item \textbf{Offline:} Spectral Clustering (spectralcluster).
-        \end{itemize}
+          \begin{itemize}
+            \item \textbf{Online:} Leader--Follower.
+            \item \textbf{Delayed:} Leader--Follower, labels assigned 2\,s later.
+            \item \textbf{Offline:} Spectral Clustering (spectralcluster).
+          \end{itemize}
         \item \textbf{Output:} a speaker-labelled timeline (Speaker 1, Speaker 2, \dots).
       \end{itemize}
     \end{column}
@@ -508,11 +512,11 @@
           \fill[\c] (\a+0.05,-1.45) rectangle (\b-0.05,-1.95);
         }
         \foreach \a/\b/\l in {0/5/Speaker 1, 5/9/Speaker 2, 9/13/Speaker 3, 13/18/Speaker 1}
-          \node[font=\scriptsize\bfseries, text=white] at ({(\a+\b)/2},-1.7) {\l};
+        \node[font=\scriptsize\bfseries, text=white] at ({(\a+\b)/2},-1.7) {\l};
         % waveform, one voice per region (frequency and loudness differ)
         \foreach \a/\b/\f/\g in {0/5/1300/0.75, 5/9/1650/0.5, 9/13/2000/0.65, 13/18/1300/0.7}
-          \draw[black!75, line width=0.35pt] plot[domain=\a+0.15:\b-0.15, samples=260, variable=\t]
-            (\t, {\g*(0.45+0.55*abs(sin(70*\t)))*(0.6+0.4*sin(530*\t))*sin(\f*(\t-\a))});
+        \draw[black!75, line width=0.35pt] plot[domain=\a+0.15:\b-0.15, samples=260, variable=\t]
+        (\t, {\g*(0.45+0.55*abs(sin(70*\t)))*(0.6+0.4*sin(530*\t))*sin(\f*(\t-\a))});
         % time axis
         \draw[black!60, line width=0.5pt] (0,-2.25) -- (18,-2.25);
         \foreach \s in {0,5,9,13,18} {
@@ -530,9 +534,9 @@
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
     \node[stepbox, text width=5.6cm, minimum height=1.05cm] (v) at (2.0,0.65)
-      {\textbf{Best case:} VCTK~\cite{yamagishi2019vctk}\\[-1pt]synthetic conversations, 3 speakers each\\[-1pt]10 dev + 10 eval, unseen speakers};
+    {\textbf{Best case:} VCTK~\cite{yamagishi2019vctk}\\[-1pt]synthetic conversations, 3 speakers each\\[-1pt]10 dev + 10 eval, unseen speakers};
     \node[stepbox, text width=5.6cm, minimum height=1.05cm] (a) at (2.0,-0.65)
-      {\textbf{Real meetings:} AMI~\cite{carletta2006ami}\\[-1pt]\vamimeetings\ test meetings $\times$ 10\,min, $\approx$\,4 speakers\\[-1pt]headset mix and distant table mic};
+    {\textbf{Real meetings:} AMI~\cite{carletta2006ami}\\[-1pt]\vamimeetings\ test meetings $\times$ 10\,min, $\approx$\,4 speakers\\[-1pt]headset mix and distant table mic};
     \node[stepbox, text width=2.6cm] (p) at (7.2,0) {\textbf{Pipeline}\\same streaming\\code as the demo};
     \node[outstep, text width=2.4cm] (m) at (10.6,0) {\textbf{DER}\\vs.\ the true\\speaker turns};
     \draw[flow] (v.east) -- (p.west);
@@ -548,7 +552,7 @@
   \begin{itemize}\small
     \item Models fitted on 84 VCTK background speakers; thresholds tuned on \textbf{VCTK dev}, never on AMI
     \item Missed ($\approx\vmissed\,\%$) and false alarm ($\approx\vfalsealarm\,\%$) come from the VAD and are the \emph{same for every model}\\
-          $\Rightarrow$ the comparisons focus on \textbf{speaker confusion}
+      $\Rightarrow$ the comparisons focus on \textbf{speaker confusion}
   \end{itemize}
   \note{%
     \begin{itemize}
@@ -565,19 +569,19 @@
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      dsapbars, bar width=14pt,
-      width=12.5cm, height=6.0cm,
-      ymin=0, ymax=27,
-      ylabel={Speaker confusion (\%)},
-      symbolic x coords={stats,lda,ubm},
-      xtick=data,
-      xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM + LDA}},
-      xticklabel style={align=center, font=\small},
-      enlarge x limits=0.22,
-      nodes near coords,
-      nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
-      legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
-    ]
+        dsapbars, bar width=14pt,
+        width=12.5cm, height=6.0cm,
+        ymin=0, ymax=27,
+        ylabel={Speaker confusion (\%)},
+        symbolic x coords={stats,lda,ubm},
+        xtick=data,
+        xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM + LDA}},
+        xticklabel style={align=center, font=\small},
+        enlarge x limits=0.22,
+        nodes near coords,
+        nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
+      ]
       \addplot[fill=cPrimary!80, draw=cPrimary] table[x=method, y=online] {data/pretraining.dat};
       \addplot[fill=cAccent!80, draw=cAccent] table[x=method, y=delayed] {data/pretraining.dat};
       \addplot[fill=cWarn!80, draw=cWarn] table[x=method, y=spectral] {data/pretraining.dat};
@@ -598,18 +602,18 @@
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      dsapbars, bar width=14pt,
-      width=12.5cm, height=5.6cm,
-      ymin=0, ymax=45,
-      ylabel={Speaker confusion (\%)},
-      xmin=0, xmax=2, xtick={0,1,2},
-      xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM + LDA}},
-      xticklabel style={align=center, font=\small},
-      enlarge x limits=0.22,
-      nodes near coords,
-      nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
-      legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
-    ]
+        dsapbars, bar width=14pt,
+        width=12.5cm, height=5.6cm,
+        ymin=0, ymax=45,
+        ylabel={Speaker confusion (\%)},
+        xmin=0, xmax=2, xtick={0,1,2},
+        xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM + LDA}},
+        xticklabel style={align=center, font=\small},
+        enlarge x limits=0.22,
+        nodes near coords,
+        nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
+      ]
       \addplot[fill=cAccent!80, draw=cAccent] table[x expr=\coordindex, y=vctk, skip coords between index={3}{4}] {data/ami.dat};
       \addplot[fill=cPrimary!80, draw=cPrimary] table[x expr=\coordindex, y=ihm, skip coords between index={3}{4}] {data/ami.dat};
       \addplot[fill=cMuted!50, draw=cMuted] table[x expr=\coordindex, y=sdm, skip coords between index={3}{4}] {data/ami.dat};
@@ -630,26 +634,69 @@
   }
 \end{frame}
 
+\begin{frame}{More speakers: online merges voices, spectral stays robust}
+  \framesubtitle{Tuned on 3-speaker dev conversations, eval, 1.5\,s \quad {\color{cErr}\textbf{PLACEHOLDER (PLDA numbers)}}}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[
+            dsapplot,
+            width=0.95\linewidth, height=6.0cm,
+            ymin=0, ymax=19,
+            xtick={2,3,4,5},
+            xlabel={Speakers per conversation},
+            ylabel={Speaker confusion (\%)},
+            enlarge x limits=0.08,
+            legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
+          ]
+          \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
+          \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
+          \addplot[color=cWarn, mark=triangle*, mark size=2.3pt] table[x=n, y=spectral] {data/speakers.dat};
+          \legend{Online, Delayed, Spectral}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \small
+      \textbf{Speaker-count error}\\mean $|\hat N - N|$\\[0.4em]
+      \begin{tabular}{@{}cccc@{}}
+        \toprule
+        $N$ & Online                & Delayed                & Spectral \\
+        \midrule
+        2   & \vspkonlinecounttwo   & \vspkdelayedcounttwo   & \vspkspectralcounttwo \\
+        3   & \vspkonlinecountthree & \vspkdelayedcountthree & \vspkspectralcountthree \\
+        4   & \vspkonlinecountfour  & \vspkdelayedcountfour  & \vspkspectralcountfour \\
+        5   & \vspkonlinecountfive  & \vspkdelayedcountfive  & \vspkspectralcountfive \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{1em}
+      Online merges similar voices as $N$ grows; spectral stays robust.
+    \end{column}
+  \end{columns}
+  \note{The fixed new-speaker threshold was tuned for 3 speakers; with 5 voices more of them fall within it and get merged. At $N = 2$ spectral chose the wrong number of speakers in some conversations.}
+\end{frame}
+
 \begin{frame}{Waiting 1\,s removes a third of the confusion}
   \framesubtitle{Delayed mode: how long each step waits before it is labelled (UBM + LDA, 1.5\,s, eval)}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      dsapplot,
-      width=12.5cm, height=6.0cm,
-      xmin=-0.2, xmax=5.4, ymin=0, ymax=34,
-      xtick={0,0.5,1,1.5,2,3,5},
-      xticklabels={0,0.5,1,1.5,2,3,5},
-      xlabel={Waiting time (s)},
-      ylabel={Eval error (\%)},
-      legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
-    ]
+        dsapplot,
+        width=12.5cm, height=6.0cm,
+        xmin=-0.2, xmax=5.4, ymin=0, ymax=34,
+        xtick={0,0.5,1,1.5,2,3,5},
+        xticklabels={0,0.5,1,1.5,2,3,5},
+        xlabel={Waiting time (s)},
+        ylabel={Eval error (\%)},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
+      ]
       \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=delay, y=der] {data/latency.dat};
       \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=delay, y=confusion] {data/latency.dat};
       \addplot[color=cPrimary, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralder};
       \addplot[color=cErr, dashed, line width=0.9pt, domain=-0.2:5.4, samples=2] {\vlatspectralconf};
       \draw[black!45, dotted, line width=0.8pt] (axis cs:2,0) -- (axis cs:2,34)
-        node[pos=1, anchor=north west, font=\scriptsize, text=black!60] {demo};
+      node[pos=1, anchor=north west, font=\scriptsize, text=black!60] {demo};
       \legend{DER (delayed), Speaker confusion (delayed), DER (spectral{,} whole session), Confusion (spectral{,} whole session)}
     \end{axis}
   \end{tikzpicture}
@@ -667,13 +714,13 @@
   \framesubtitle{Simulated noise, reverb and laptop mic; delayed mode, thresholds tuned on clean dev, eval}
   \centering
   \pgfplotsset{noiseplot/.style={
-    dsapbars, bar width=6pt,
-    width=7.2cm, height=5.5cm, ymin=0, ymax=100,
-    symbolic x coords={Clean,Noise15,Noise5,Reverb,Laptop,All},
-    xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,All},
-    xticklabel style={align=center, font=\tiny},
-    enlarge x limits=0.09,
-    legend style={at={(0.03,0.97)}, anchor=north west, legend columns=1, fill=white},
+      dsapbars, bar width=6pt,
+      width=7.2cm, height=5.5cm, ymin=0, ymax=100,
+      symbolic x coords={Clean,Noise15,Noise5,Reverb,Laptop,All},
+      xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,All},
+      xticklabel style={align=center, font=\tiny},
+      enlarge x limits=0.09,
+      legend style={at={(0.03,0.97)}, anchor=north west, legend columns=1, fill=white},
   }}
   \begin{tikzpicture}
     \begin{axis}[noiseplot, ylabel={Eval DER (\%)}, title={\textbf{1.} Energy VAD $\rightarrow$ Silero}]
@@ -707,15 +754,15 @@
     \begin{column}{0.6\textwidth}
       \begin{tikzpicture}
         \begin{axis}[
-          dsapplot,
-          width=0.95\linewidth, height=6.0cm,
-          ymin=0, ymax=26,
-          xtick={13,20,30,40},
-          legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
-          xlabel={MFCCs (each with $\Delta$ + $\Delta\Delta$)},
-          ylabel={Eval EER (\%)},
-          enlarge x limits=0.08,
-        ]
+            dsapplot,
+            width=0.95\linewidth, height=6.0cm,
+            ymin=0, ymax=26,
+            xtick={13,20,30,40},
+            legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
+            xlabel={MFCCs (each with $\Delta$ + $\Delta\Delta$)},
+            ylabel={Eval EER (\%)},
+            enlarge x limits=0.08,
+          ]
           \addplot[color=cWarn, mark=triangle*, mark size=2.4pt] table[x=n_mfcc, y=lda] {data/mfcc.dat};
           \addplot[color=cAccent, mark=square*, mark size=1.9pt] table[x=n_mfcc, y=ubm] {data/mfcc.dat};
           \legend{LDA, UBM + LDA}
@@ -723,23 +770,11 @@
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.38\textwidth}
-      \footnotesize
-      \textbf{Deltas at 13 MFCCs} (EER \%)\\[0.4em]
-      \begin{tabular}{@{}lcc@{}}
-        \toprule
-        & LDA & UBM + LDA \\
-        \midrule
-        MFCC only               & \veerldadzero & \veerubmdzero \\
-        + $\Delta$              & \veerldadone  & \veerubmdone \\
-        + $\Delta$ + $\Delta\Delta$ & \veerldadtwo & \veerubmdtwo \\
-        \bottomrule
-      \end{tabular}
-
-      \vspace{1em}
+      \small
       \begin{itemize}
+        \setlength\itemsep{0.8em}
         \item 13 $\approx$ 20 MFCCs
         \item 30--40 MFCCs \textbf{double} the UBM~+~LDA error
-        \item Deltas: no gain in EER
       \end{itemize}
     \end{column}
   \end{columns}
@@ -747,47 +782,40 @@
     \begin{itemize}
       \item EER: the error rate at the threshold where false ``same'' and false ``different'' decisions are equally common, on pairs of 1.5 s windows of the eval speakers.
       \item 13 and 20 MFCCs are about equal (UBM + LDA \veerubmmonethree\,\% vs.\ \veerubmmtwozero\,\%). With 40 MFCCs + deltas the supervector has $64 \times 123 = 7872$ dimensions: too many for 84 background speakers, so the UBM overfits (\veerubmmfourzero\,\%).
-      \item Deltas do not lower the EER of these two; we kept 13 + $\Delta$ + $\Delta\Delta$ (the MathWorks coefficients plus the usual deltas).
+      \item If asked about deltas (13 MFCCs, EER): LDA \veerldadzero\,\% $\rightarrow$ \veerldadone\,\% ($+\Delta$) $\rightarrow$ \veerldadtwo\,\% ($+\Delta\Delta$), UBM + LDA \veerubmdzero\,\% $\rightarrow$ \veerubmdone\,\% $\rightarrow$ \veerubmdtwo\,\%: slightly worse / flat. With PLDA scoring (the live demo) they help: \veerpldadzero\,\% $\rightarrow$ \veerpldadone\,\% $\rightarrow$ \veerpldadtwo\,\%, so we kept 13 + $\Delta$ + $\Delta\Delta$.
     \end{itemize}
   }
 \end{frame}
 
-\begin{frame}{Live demo}
-  \centering
-  \vfill
-  {\Huge\bfseries\color{cPrimary} Live demo}
-
-  \vspace{1.5em}
-  {\small\color{black!70} A phone as the microphone $\cdot$ delayed mode (labels 2\,s late) $\cdot$ the system has never heard our voices}
-  \vfill
-\end{frame}
-
-\begin{frame}{The demo ran a further improvement}
-  \framesubtitle{Same UBM + LDA embedding, a better way to compare two embeddings (details in backup); delayed mode, 1.5\,s}
+\begin{frame}{The live demo runs PLDA scoring}
+  \framesubtitle{Same UBM + LDA embedding, scored with PLDA instead of the cosine; delayed mode, 1.5\,s}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      dsapbars, bar width=18pt,
-      width=11.5cm, height=5.8cm,
-      ymin=0, ymax=42,
-      ylabel={Speaker confusion (\%)},
-      symbolic x coords={vctk,ihm,sdm},
-      xtick=data,
-      xticklabels={{Best case\\\scriptsize(VCTK)},{Real meetings\\\scriptsize(AMI, headset)},{Real meetings\\\scriptsize(AMI, distant mic)}},
-      xticklabel style={align=center, font=\small},
-      enlarge x limits=0.25,
-      nodes near coords,
-      nodes near coords style={font=\scriptsize, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
-      legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
-    ]
+        dsapbars, bar width=18pt,
+        width=11.5cm, height=5.8cm,
+        ymin=0, ymax=42,
+        ylabel={Speaker confusion (\%)},
+        symbolic x coords={vctk,ihm,sdm},
+        xtick=data,
+        xticklabels={{Best case\\\scriptsize(VCTK)},{Real meetings\\\scriptsize(AMI, headset)},{Real meetings\\\scriptsize(AMI, distant mic)}},
+        xticklabel style={align=center, font=\small},
+        enlarge x limits=0.25,
+        nodes near coords,
+        nodes near coords style={font=\scriptsize, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+        legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
+      ]
       \addplot[fill=cMuted!50, draw=cMuted] coordinates {(vctk,\vconfubmdelayed) (ihm,\vamiubmdelayedihm) (sdm,\vamiubmdelayedsdm)};
       \addplot[fill=cPrimary!80, draw=cPrimary] coordinates {(vctk,\vconfpldadelayed) (ihm,\vamipldadelayedihm) (sdm,\vamipldadelayedsdm)};
-      \legend{UBM + LDA, + better scoring (the demo)}
+      \legend{UBM + LDA (cosine), UBM + LDA + PLDA (live demo)}
     \end{axis}
   \end{tikzpicture}
+
+  \vspace{0.2em}
+  {\small PLDA: a score learned on the background speakers for ``same vs.\ different speaker''}
   \note{%
     \begin{itemize}
-      \item The demo used the same features and the same UBM + LDA embedding, but compares two embeddings with a learned score instead of the cosine similarity (PLDA, backup slide).
+      \item The model on the second screen uses the same features and the same UBM + LDA embedding, but compares two embeddings with PLDA instead of the cosine similarity: it models how much a voice varies within one speaker and between speakers, and scores ``same vs.\ different speaker'' as a log-likelihood ratio (details: backup slide).
       \item Best case: \vconfubmdelayed\,\% $\rightarrow$ \vconfpldadelayed\,\%. Real meetings: headset \vamiubmdelayedihm\,\% $\rightarrow$ \vamipldadelayedihm\,\%, distant mic \vamiubmdelayedsdm\,\% $\rightarrow$ \vamipldadelayedsdm\,\%: the only model that still separates speakers on the distant mic.
     \end{itemize}
   }
@@ -798,7 +826,7 @@
     \begin{column}{0.5\textwidth}
       \textbf{Conclusion}
       \begin{itemize}\small
-        \setlength\itemsep{0.6em}
+          \setlength\itemsep{0.6em}
         \item Pretraining on other speakers makes unknown voices separable: online confusion \vconfstatsonline\,\% $\rightarrow$ \vconfubmonline\,\%
         \item Live costs accuracy: waiting 1\,s cuts confusion \vlatconfzero\,\% $\rightarrow$ \vlatconfone\,\%; the whole session reaches \vconfubmspectral\,\%
         \item Real meetings are much harder: tuned on studio audio, a distant mic merges speakers
@@ -807,7 +835,7 @@
     \begin{column}{0.46\textwidth}
       \textbf{Outlook}
       \begin{itemize}\small
-        \setlength\itemsep{0.6em}
+          \setlength\itemsep{0.6em}
         \item Train and tune on real, far-field recordings
         \item A VAD that keeps the gaps between words (\vmissed\,\% missed speech)
         \item Handle overlapping speech
@@ -842,18 +870,18 @@
     \begin{column}{0.58\textwidth}
       \begin{tikzpicture}
         \begin{axis}[
-          dsapbars, bar width=14pt,
-          width=0.98\linewidth, height=5.8cm,
-          ymin=0, ymax=18,
-          ylabel={Speaker confusion (\%)},
-          symbolic x coords={online,delayed,spectral},
-          xtick=data,
-          xticklabels={Online, Delayed, Spectral},
-          enlarge x limits=0.25,
-          nodes near coords,
-          nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
-          legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
-        ]
+            dsapbars, bar width=14pt,
+            width=0.98\linewidth, height=5.8cm,
+            ymin=0, ymax=18,
+            ylabel={Speaker confusion (\%)},
+            symbolic x coords={online,delayed,spectral},
+            xtick=data,
+            xticklabels={Online, Delayed, Spectral},
+            enlarge x limits=0.25,
+            nodes near coords,
+            nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+            legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
+          ]
           \addplot[fill=cMuted!50, draw=cMuted] table[x=mode, y=ubm] {data/scoring.dat};
           \addplot[fill=cPrimary!80, draw=cPrimary] table[x=mode, y=plda] {data/scoring.dat};
           \legend{cosine (main slides), PLDA}
@@ -873,63 +901,20 @@
   \end{columns}
 \end{frame}
 
-\begin{frame}{Backup: more speakers per conversation}
-  \framesubtitle{PLDA model (UBM + LDA, PLDA scoring), tuned on 3-speaker dev conversations, eval}
-  \begin{columns}[c]
-    \begin{column}{0.6\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[
-          dsapplot,
-          width=0.95\linewidth, height=6.0cm,
-          ymin=0, ymax=19,
-          xtick={2,3,4,5},
-          xlabel={Speakers per conversation},
-          ylabel={Speaker confusion (\%)},
-          enlarge x limits=0.08,
-          legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
-        ]
-          \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
-          \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
-          \addplot[color=cWarn, mark=triangle*, mark size=2.3pt] table[x=n, y=spectral] {data/speakers.dat};
-          \legend{Online, Delayed, Spectral}
-        \end{axis}
-      \end{tikzpicture}
-    \end{column}
-    \begin{column}{0.38\textwidth}
-      \small
-      \textbf{Speaker-count error}\\mean $|\hat N - N|$\\[0.4em]
-      \begin{tabular}{@{}cccc@{}}
-        \toprule
-        $N$ & Online & Delayed & Spectral \\
-        \midrule
-        2 & \vspkonlinecounttwo & \vspkdelayedcounttwo & \vspkspectralcounttwo \\
-        3 & \vspkonlinecountthree & \vspkdelayedcountthree & \vspkspectralcountthree \\
-        4 & \vspkonlinecountfour & \vspkdelayedcountfour & \vspkspectralcountfour \\
-        5 & \vspkonlinecountfive & \vspkdelayedcountfive & \vspkspectralcountfive \\
-        \bottomrule
-      \end{tabular}
-
-      \vspace{1em}
-      Online merges similar voices as $N$ grows; spectral stays robust.
-    \end{column}
-  \end{columns}
-  \note{The fixed new-speaker threshold was tuned for 3 speakers; with 5 voices more of them fall within it and get merged. At $N = 2$ spectral chose the wrong number of speakers in some conversations.}
-\end{frame}
-
 \begin{frame}{Backup: Silero threshold is not the lever on missed speech}
   \framesubtitle{Silero speech-on threshold (off = on $- 0.15$), PLDA model, delayed mode, eval}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      dsapplot,
-      width=11.5cm, height=5.8cm,
-      ymin=0, ymax=25,
-      xtick={0.2,0.3,0.4,0.5,0.6,0.7},
-      xlabel={Silero speech-on threshold (default 0.5)},
-      ylabel={Share (\%)},
-      enlarge x limits=0.06,
-      legend style={at={(0.5,1.03)}, anchor=south, legend columns=3},
-    ]
+        dsapplot,
+        width=11.5cm, height=5.8cm,
+        ymin=0, ymax=25,
+        xtick={0.2,0.3,0.4,0.5,0.6,0.7},
+        xlabel={Silero speech-on threshold (default 0.5)},
+        ylabel={Share (\%)},
+        enlarge x limits=0.06,
+        legend style={at={(0.5,1.03)}, anchor=south, legend columns=3},
+      ]
       \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=speech_on, y=missedclean] {data/silero.dat};
       \addplot[color=cErr, mark=square*, mark size=1.8pt] table[x=speech_on, y=false_alarmnoise15] {data/silero.dat};
       \addplot[color=cWarn, mark=triangle*, mark size=2.2pt] table[x=speech_on, y=false_alarmclean] {data/silero.dat};
@@ -945,13 +930,13 @@
   \renewcommand{\arraystretch}{1.2}
   \begin{tabular}{@{}lcccc@{}}
     \toprule
-    & \multicolumn{2}{c}{\textbf{Clean pretraining}} & \multicolumn{2}{c}{\textbf{Augmented}} \\
+                                     & \multicolumn{2}{c}{\textbf{Clean pretraining}}               & \multicolumn{2}{c}{\textbf{Augmented}} \\
     \cmidrule(lr){2-3}\cmidrule(l){4-5}
-    Mode & DER (\%) & count err. & DER (\%) & count err. \\
+    Mode                             & DER (\%)                                                     & count err.         & DER (\%)                  & count err. \\
     \midrule
-    Online   & \textbf{\vcurderonline}  & \vcurcountonline  & \vaugderonline  & \vaugcountonline \\
-    Delayed  & \vcurderdelayed & \vcurcountdelayed & \textbf{\vaugderdelayed} & \vaugcountdelayed \\
-    Spectral & \vcurderspectral & \vcurcountspectral & \textbf{\vaugderspectral} & \vaugcountspectral \\
+    Online                           & \textbf{\vcurderonline}                                      & \vcurcountonline   & \vaugderonline            & \vaugcountonline \\
+    Delayed                          & \vcurderdelayed                                              & \vcurcountdelayed  & \textbf{\vaugderdelayed}  & \vaugcountdelayed \\
+    Spectral                         & \vcurderspectral                                             & \vcurcountspectral & \textbf{\vaugderspectral} & \vaugcountspectral \\
     \midrule
     Naming$^*$: correct / false (\%) & \multicolumn{2}{c}{\vcuriddelayedfour\ / \vcurfadelayedfour} & \multicolumn{2}{c}{\vaugiddelayedfour\ / \vaugfadelayedfour} \\
     \bottomrule
@@ -972,14 +957,14 @@
   \small
   \begin{tabular}{@{}lccccc@{}}
     \toprule
-    & & \multicolumn{2}{c}{\textbf{UBM + LDA} (cosine)} & \multicolumn{2}{c}{\textbf{PLDA} scoring} \\
+                                                      &                                                             & \multicolumn{2}{c}{\textbf{UBM + LDA} (cosine)} & \multicolumn{2}{c}{\textbf{PLDA} scoring} \\
     \cmidrule(lr){3-4}\cmidrule(l){5-6}
-    Mode & Enrolled & correct (\%) & false acc.\ (\%) & correct (\%) & false acc.\ (\%) \\
+    Mode                                              & Enrolled                                                    & correct (\%)                                    & false acc.\ (\%)     & correct (\%)                & false acc.\ (\%) \\
     \midrule
-    Online  & 4 & \vdemoidonlinefour & \vdemofaonlinefour & \vcuridonlinefour & \vcurfaonlinefour \\
-    Online  & 8 & \vdemoidonlineeight & \vdemofaonlineeight & \vcuridonlineeight & \vcurfaonlineeight \\
-    Delayed & 4 & \textbf{\vdemoiddelayedfour} & \vdemofadelayedfour & \textbf{\vcuriddelayedfour} & \vcurfadelayedfour \\
-    Delayed & 8 & \vdemoiddelayedeight & \vdemofadelayedeight & \vcuriddelayedeight & \vcurfadelayedeight \\
+    Online                                            & 4                                                           & \vdemoidonlinefour                              & \vdemofaonlinefour   & \vcuridonlinefour           & \vcurfaonlinefour \\
+    Online                                            & 8                                                           & \vdemoidonlineeight                             & \vdemofaonlineeight  & \vcuridonlineeight          & \vcurfaonlineeight \\
+    Delayed                                           & 4                                                           & \textbf{\vdemoiddelayedfour}                    & \vdemofadelayedfour  & \textbf{\vcuriddelayedfour} & \vcurfadelayedfour \\
+    Delayed                                           & 8                                                           & \vdemoiddelayedeight                            & \vdemofadelayedeight & \vcuriddelayedeight         & \vcurfadelayedeight \\
     \midrule
     \multicolumn{2}{@{}l}{Threshold online / delayed} & \multicolumn{2}{c}{\vdemothetaonline\ / \vdemothetadelayed} & \multicolumn{2}{c}{\vcurthetaonline\ / \vcurthetadelayed} \\
     \bottomrule
@@ -996,7 +981,7 @@
   \begin{tikzpicture}[x=0.105cm, y=0.62cm]
     \input{data/timeline.tex}
     \foreach \y/\name in {0/truth, 1/online, 2/delayed, 3/spectral}
-      \node[anchor=east, font=\scriptsize] at (-1.5,-\y) {\name};
+    \node[anchor=east, font=\scriptsize] at (-1.5,-\y) {\name};
     \draw[black!60, line width=0.5pt] (0,-3.6) -- (\timelineend,-3.6);
     \foreach \s in {0,20,...,100} {
       \draw[black!60, line width=0.5pt] (\s,-3.6) -- (\s,-3.72);
