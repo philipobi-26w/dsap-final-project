@@ -6,8 +6,9 @@ are per coefficient, so every smaller setting is a column slice of that. For
 each setting the UBM and embedders are refitted on the background speakers;
 the EER of single-speaker windows (as in background-size) and the DER of the
 dev-tuned online / delayed / spectral modes on eval conversations are
-reported. Results are appended per setting, and settings already in the CSVs
-are skipped, so an interrupted run can resume.
+reported. Results are appended per setting, and rows already in the CSVs are
+skipped, so an interrupted run can resume. ``--eer-methods stats`` adds the
+plain-statistics EER without a UBM, conversations or DER.
 """
 
 import argparse
@@ -41,6 +42,7 @@ SOURCE = FeatureConfig(n_mfcc=40, n_mels=40, delta_order=2)
 N_MFCC = (13, 20, 30, 40)
 DELTA_ORDERS = (0, 1, 2)
 EER_METHODS = ("lda", "ubm", "plda")
+UBM_METHODS = ("ubm", "plda")
 DER_METHODS = ("ubm", "plda")
 WINDOWS_S = (1.5, 3.0)
 TEST_FILES = 20
@@ -97,6 +99,21 @@ def done(path: Path) -> set[tuple[int, int]]:
     return set(zip(table["n_mfcc"], table["delta_order"], strict=True))
 
 
+def done_eer(path: Path) -> set[tuple[int, int, str, float]]:
+    if not path.is_file():
+        return set()
+    table = pd.read_csv(path)
+    return set(
+        zip(
+            table["n_mfcc"],
+            table["delta_order"],
+            table["method"],
+            table["window_s"],
+            strict=True,
+        )
+    )
+
+
 def append(path: Path, rows: list[dict]) -> None:
     table = pd.DataFrame(rows)
     table.to_csv(path, mode="a", header=not path.is_file(), index=False)
@@ -106,7 +123,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     parser.add_argument("--cache-dir", type=Path, default=ExperimentConfig().cache_dir)
+    parser.add_argument(
+        "--eer-methods",
+        nargs="+",
+        choices=("stats", *EER_METHODS),
+        default=list(EER_METHODS),
+    )
     args = parser.parse_args()
+    der_methods = [m for m in args.eer_methods if m in DER_METHODS]
     args.results_dir.mkdir(parents=True, exist_ok=True)
     eer_path, der_path = args.results_dir / "eer.csv", args.results_dir / "der.csv"
     config = replace(ExperimentConfig(), features=SOURCE, cache_dir=args.cache_dir)
@@ -130,15 +154,25 @@ def main() -> None:
         )
         for name, speakers in (("dev", groups.dev), ("eval", groups.eval))
     }
-    recordings = {
-        "dev": load_recordings(groups.dev, config),
-        "eval": load_recordings(groups.eval, config),
-    }
+    recordings = (
+        {
+            "dev": load_recordings(groups.dev, config),
+            "eval": load_recordings(groups.eval, config),
+        }
+        if der_methods
+        else {}
+    )
     print(f"  features ready after {time.time() - t:.0f} s", flush=True)
 
-    finished = done(der_path) & done(eer_path)
+    finished_eer, finished_der = done_eer(eer_path), done(der_path)
     for n_mfcc, delta_order in product(N_MFCC, DELTA_ORDERS):
-        if (n_mfcc, delta_order) in finished:
+        pending = [
+            (method, window_s)
+            for method, window_s in product(args.eer_methods, WINDOWS_S)
+            if (n_mfcc, delta_order, method, window_s) not in finished_eer
+            or (method in der_methods and (n_mfcc, delta_order) not in finished_der)
+        ]
+        if not pending:
             continue
         columns = cepstrum_columns(n_mfcc, delta_order)
         features = replace(SOURCE, n_mfcc=n_mfcc, delta_order=delta_order)
@@ -162,12 +196,14 @@ def main() -> None:
             )
             for name, r in recordings.items()
         }
-        t = time.time()
-        ubm = fit_ubm(sliced_background, config.embedding)
-        print(f"{key}: UBM {time.time() - t:.0f} s", flush=True)
+        ubm = None
+        if any(method in UBM_METHODS for method, _ in pending):
+            t = time.time()
+            ubm = fit_ubm(sliced_background, config.embedding)
+            print(f"{key}: UBM {time.time() - t:.0f} s", flush=True)
 
         eer_rows, der_rows = [], []
-        for method, window_s in product(EER_METHODS, WINDOWS_S):
+        for method, window_s in pending:
             t = time.time()
             embedding = replace(config.embedding, method=method, window_s=window_s)
             embedder = fit_embedder(sliced_background, embedding, hop_s=hop_s, ubm=ubm)
@@ -177,9 +213,10 @@ def main() -> None:
                     embedder, files, window_frames=round(window_s / hop_s)
                 )
             row["fit_s"] = round(time.time() - t)
-            eer_rows.append(row)
+            if (n_mfcc, delta_order, method, window_s) not in finished_eer:
+                eer_rows.append(row)
             print(row, flush=True)
-            if method not in DER_METHODS:
+            if method not in der_methods:
                 continue
 
             steps = {
