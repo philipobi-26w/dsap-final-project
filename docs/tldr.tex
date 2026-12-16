@@ -300,7 +300,12 @@ One step at a time (every 0.25\,s), with no going back:
 It is fast and causal. Its weaknesses: after a change of speaker the window still contains the previous voice, so labels switch about 1\,s late; and early centroids rest on little data.
 
 \subsection{Delayed mode}
-The same online clusterer runs underneath, but each step is labelled \textbf{2\,s later}:
+The same online clusterer runs underneath, but each step is labelled \textbf{2\,s later}. Each step is assigned twice:
+\begin{enumerate}
+  \item \textbf{immediately (internal):} the online clusterer assigns it and adds it to that speaker's centroid; this builds the speakers and is never shown;
+  \item \textbf{2\,s later (shown):} the step is compared with the centroids as they are \emph{now}; this only reads them and may differ from the first assignment.
+\end{enumerate}
+Why this helps:
 \begin{itemize}
   \item the centroids have then absorbed 2 more seconds of every voice, so they are more reliable;
   \item it uses the window \textbf{centred} on the step instead of the one ending there, which contains less of the previous voice;
