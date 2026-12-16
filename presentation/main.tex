@@ -495,16 +495,17 @@
         \begin{axis}[
             dsapplot,
             width=0.95\linewidth, height=6.0cm,
-            ymin=0, ymax=26,
+            ymin=0, ymax=32,
             xtick={13,20,30,40},
-            legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.6em}},
+            legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
             xlabel={MFCCs (each with $\Delta$ + $\Delta\Delta$)},
             ylabel={EER (\%)},
             enlarge x limits=0.08,
           ]
+          \addplot[color=cMuted, mark=*, mark size=2pt] table[x=n_mfcc, y=stats] {data/mfcc.dat};
           \addplot[color=cWarn, mark=triangle*, mark size=2.4pt] table[x=n_mfcc, y=lda] {data/mfcc.dat};
           \addplot[color=cAccent, mark=square*, mark size=1.9pt] table[x=n_mfcc, y=ubm] {data/mfcc.dat};
-          \legend{LDA, UBM + LDA}
+          \legend{statistics, LDA, UBM + LDA}
         \end{axis}
       \end{tikzpicture}
     \end{column}
@@ -519,8 +520,8 @@
   \end{columns}
   \note{%
     \begin{itemize}
-      \item EER (equal error rate): take many pairs of 1.5\,s windows and decide ``same speaker?'' by a threshold on their similarity. Raising the threshold trades wrong ``same'' for wrong ``different''; the EER is the error where both are equally common. It tests the embedding alone, without clustering. Lower is better.
-      \item Statistics is missing because the MFCC experiment only scored LDA, UBM + LDA and PLDA (statistics = the same mean and std as LDA, without the learned projection).
+      \item EER (equal error rate): take many pairs of 1.5\,s windows and decide ``same speaker?'' by a threshold on their similarity. Raising the threshold trades wrong ``same'' for wrong ``different''. The EER is the rate at the threshold where the two rates are equal: e.g.\ 11\,\% means 11\,\% of different-speaker pairs are called ``same'' \emph{and} 11\,\% of same-speaker pairs ``different'' (not 5.5\,\% each). It tests the embedding alone, without clustering. Lower is better.
+      \item Statistics (mean and std, nothing learned) is the worst throughout (\veerstatsmtwozero\,\% at 20 MFCCs) and also gets worse above 20 MFCCs; its deltas make no difference (\veerstatsdzero / \veerstatsdone / \veerstatsdtwo\,\% at 13).
       \item Why 30--40 MFCCs hurt: with 40 mel bands, the high coefficients describe fine ripples of the spectrum (harmonics, noise) that change from frame to frame, not from speaker to speaker. The 64 UBM components spend their capacity on this noise, and the supervector grows from 2688 to 7872 numbers while LDA still learns from only 84 background speakers, so it overfits. LDA alone (2 numbers per MFCC) hardly changes.
     \end{itemize}
   }
