@@ -249,7 +249,7 @@
     % Which blocks each flow runs
     \node[font=\scriptsize\bfseries, text=black!55, anchor=east] at (1.1,-1.95) {Process};
     \node[font=\scriptsize\bfseries, text=black!55, anchor=west] at (1.15,-1.95) {Used Pipeline Stages};
-    \node[font=\scriptsize\bfseries, text=black!55] at (12.3,-1.95) {Result};
+    \node[font=\scriptsize\bfseries, text=black!55] at (12.3,-1.95) {Output};
     \draw[black!25, line width=0.4pt] (-0.3,-2.15) -- (12.9,-2.15);
     \foreach \y/\name/\col/\xend/\text/\result in {
       -2.5/Pretraining/cMuted/7.65/{VCTK: background speakers $\rightarrow$ fit the models}/model,
@@ -308,9 +308,9 @@
     \node[emb, text width=2.2cm] (s1) at (5.2,-1.85) {mean, std of $x_t$};
     \node[emb, text width=2.2cm] (s2) at (5.2,-3.1) {mean, std of $x_t$};
     \node[emb, fitted, text width=2.2cm] (s3) at (5.2,-4.45) {UBM + MAP\\[-1pt]{\libfont sklearn + own}};
-    \node[emb, fitted, text width=1.5cm] (l2) at (7.75,-3.1) {LDA\\[-1pt]{\libfont sklearn}};
-    \node[emb, fitted, text width=1.5cm] (l3) at (7.75,-4.45) {LDA\\[-1pt]{\libfont sklearn}};
-    \node[emb, text width=1.9cm] (un) at (9.95,-3.1) {centre,\\unit length};
+    \node[emb, fitted, text width=1.5cm] (l2) at (7.55,-3.1) {LDA\\[-1pt]{\libfont sklearn}};
+    \node[emb, fitted, text width=1.5cm] (l3) at (7.55,-4.45) {LDA\\[-1pt]{\libfont sklearn}};
+    \node[emb, text width=1.9cm] (un) at (9.75,-3.1) {centre,\\unit length};
 
     \node[outstep, text width=1.6cm, minimum height=0.85cm] (e) at (12.0,-3.1) {\textbf{Embedding}};
     \coordinate (split) at ([xshift=0.25cm]win.east);
@@ -461,16 +461,16 @@
 \begin{frame}{3 \,|\, Diarization}
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \pipestrip{3}{-5.3}
-    \node[stepbox] (in) at (1.0,-3.25) {\textbf{Embeddings}\\one per step\\+ cosine similarity};
-    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (on) at (4.75,-1.95)
-    {\textbf{Online} \,(0\,s)\\[-2pt]\scriptsize new speaker if no match\\[-2pt]{\libfont own numpy}};
-    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (de) at (4.75,-3.25)
-    {\textbf{Delayed} \,(+2\,s)\\[-2pt]\scriptsize relabel with newer centroids\\[-2pt]{\libfont own numpy}};
-    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (sp) at (4.75,-4.55)
-    {\textbf{Spectral} \,(after session)\\[-2pt]\scriptsize cluster all steps at once\\[-2pt]{\libfont spectralcluster}};
-    \node[stepbox] (na) at (8.75,-3.25) {\textbf{Naming}\\match enrolled\\voices\\[-1pt]{\libfont scipy}};
-    \node[outstep] (ou) at (11.6,-3.25) {\textbf{Timeline}\\live demo\\or DER\\[-1pt]{\libfont matplotlib}};
+    \pipestrip{3}{-6.3}
+    \node[stepbox] (in) at (1.0,-3.7) {\textbf{Embeddings}\\one per step\\compare with cosine similarity};
+    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (on) at (4.75,-1.9)
+    {\textbf{Online} \,(0\,s)\\[2pt]\scriptsize new speaker if no match\\[2pt]{\libfont own numpy}};
+    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (de) at (4.75,-3.7)
+    {\textbf{Delayed} \,(+2\,s)\\[2pt]\scriptsize relabel with newer centroids\\[2pt]{\libfont own numpy}};
+    \node[stepbox, text width=3.6cm, minimum height=1.0cm] (sp) at (4.75,-5.5)
+    {\textbf{Spectral} \,(after session)\\[2pt]\scriptsize cluster all steps at once\\[2pt]{\libfont spectralcluster}};
+    \node[stepbox] (na) at (8.75,-3.7) {\textbf{Naming}\\match enrolled\\voices\\[-1pt]{\libfont scipy}};
+    \node[outstep] (ou) at (11.6,-3.7) {\textbf{Timeline}\\live demo\\or DER\\[-1pt]{\libfont matplotlib}};
     \foreach \m in {on, de, sp} {
       \draw[flowthin] (in.east) -- (\m.west);
       \draw[flowthin] (\m.east) -- (na.west);
@@ -634,6 +634,49 @@
   }
 \end{frame}
 
+\begin{frame}{More speakers: online merges voices, spectral stays robust}
+  \framesubtitle{Tuned on 3-speaker dev conversations, eval, 1.5\,s \quad {\color{cErr}\textbf{PLACEHOLDER (PLDA numbers)}}}
+  \begin{columns}[c]
+    \begin{column}{0.6\textwidth}
+      \begin{tikzpicture}
+        \begin{axis}[
+            dsapplot,
+            width=0.95\linewidth, height=6.0cm,
+            ymin=0, ymax=19,
+            xtick={2,3,4,5},
+            xlabel={Speakers per conversation},
+            ylabel={Speaker confusion (\%)},
+            enlarge x limits=0.08,
+            legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
+          ]
+          \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
+          \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
+          \addplot[color=cWarn, mark=triangle*, mark size=2.3pt] table[x=n, y=spectral] {data/speakers.dat};
+          \legend{Online, Delayed, Spectral}
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \small
+      \textbf{Speaker-count error}\\mean $|\hat N - N|$\\[0.4em]
+      \begin{tabular}{@{}cccc@{}}
+        \toprule
+        $N$ & Online                & Delayed                & Spectral \\
+        \midrule
+        2   & \vspkonlinecounttwo   & \vspkdelayedcounttwo   & \vspkspectralcounttwo \\
+        3   & \vspkonlinecountthree & \vspkdelayedcountthree & \vspkspectralcountthree \\
+        4   & \vspkonlinecountfour  & \vspkdelayedcountfour  & \vspkspectralcountfour \\
+        5   & \vspkonlinecountfive  & \vspkdelayedcountfive  & \vspkspectralcountfive \\
+        \bottomrule
+      \end{tabular}
+
+      \vspace{1em}
+      Online merges similar voices as $N$ grows; spectral stays robust.
+    \end{column}
+  \end{columns}
+  \note{The fixed new-speaker threshold was tuned for 3 speakers; with 5 voices more of them fall within it and get merged. At $N = 2$ spectral chose the wrong number of speakers in some conversations.}
+\end{frame}
+
 \begin{frame}{Waiting 1\,s removes a third of the confusion}
   \framesubtitle{Delayed mode: how long each step waits before it is labelled (UBM + LDA, 1.5\,s, eval)}
   \centering
@@ -727,23 +770,11 @@
       \end{tikzpicture}
     \end{column}
     \begin{column}{0.38\textwidth}
-      \footnotesize
-      \textbf{Deltas at 13 MFCCs} (EER \%)\\[0.4em]
-      \begin{tabular}{@{}lcc@{}}
-        \toprule
-                                    & LDA           & UBM + LDA \\
-        \midrule
-        MFCC only                   & \veerldadzero & \veerubmdzero \\
-        + $\Delta$                  & \veerldadone  & \veerubmdone \\
-        + $\Delta$ + $\Delta\Delta$ & \veerldadtwo  & \veerubmdtwo \\
-        \bottomrule
-      \end{tabular}
-
-      \vspace{1em}
+      \small
       \begin{itemize}
+        \setlength\itemsep{0.8em}
         \item 13 $\approx$ 20 MFCCs
         \item 30--40 MFCCs \textbf{double} the UBM~+~LDA error
-        \item Deltas: no gain in EER
       \end{itemize}
     \end{column}
   \end{columns}
@@ -751,23 +782,13 @@
     \begin{itemize}
       \item EER: the error rate at the threshold where false ``same'' and false ``different'' decisions are equally common, on pairs of 1.5 s windows of the eval speakers.
       \item 13 and 20 MFCCs are about equal (UBM + LDA \veerubmmonethree\,\% vs.\ \veerubmmtwozero\,\%). With 40 MFCCs + deltas the supervector has $64 \times 123 = 7872$ dimensions: too many for 84 background speakers, so the UBM overfits (\veerubmmfourzero\,\%).
-      \item Deltas do not lower the EER of these two; we kept 13 + $\Delta$ + $\Delta\Delta$ (the MathWorks coefficients plus the usual deltas).
+      \item If asked about deltas (13 MFCCs, EER): LDA \veerldadzero\,\% $\rightarrow$ \veerldadone\,\% ($+\Delta$) $\rightarrow$ \veerldadtwo\,\% ($+\Delta\Delta$), UBM + LDA \veerubmdzero\,\% $\rightarrow$ \veerubmdone\,\% $\rightarrow$ \veerubmdtwo\,\%: slightly worse / flat. With PLDA scoring (the live demo) they help: \veerpldadzero\,\% $\rightarrow$ \veerpldadone\,\% $\rightarrow$ \veerpldadtwo\,\%, so we kept 13 + $\Delta$ + $\Delta\Delta$.
     \end{itemize}
   }
 \end{frame}
 
-\begin{frame}{Live demo}
-  \centering
-  \vfill
-  {\Huge\bfseries\color{cPrimary} Live demo}
-
-  \vspace{1.5em}
-  {\small\color{black!70} A phone as the microphone $\cdot$ delayed mode (labels 2\,s late) $\cdot$ our voices were never in the training data}
-  \vfill
-\end{frame}
-
-\begin{frame}{The demo ran a further improvement}
-  \framesubtitle{Same UBM + LDA embedding, a better way to compare two embeddings (details in backup); delayed mode, 1.5\,s}
+\begin{frame}{The live demo runs PLDA scoring}
+  \framesubtitle{Same UBM + LDA embedding, scored with PLDA instead of the cosine; delayed mode, 1.5\,s}
   \centering
   \begin{tikzpicture}
     \begin{axis}[
@@ -786,12 +807,15 @@
       ]
       \addplot[fill=cMuted!50, draw=cMuted] coordinates {(vctk,\vconfubmdelayed) (ihm,\vamiubmdelayedihm) (sdm,\vamiubmdelayedsdm)};
       \addplot[fill=cPrimary!80, draw=cPrimary] coordinates {(vctk,\vconfpldadelayed) (ihm,\vamipldadelayedihm) (sdm,\vamipldadelayedsdm)};
-      \legend{UBM + LDA, + better scoring (the demo)}
+      \legend{UBM + LDA (cosine), UBM + LDA + PLDA (live demo)}
     \end{axis}
   \end{tikzpicture}
+
+  \vspace{0.2em}
+  {\small PLDA: a score learned on the background speakers for ``same vs.\ different speaker''}
   \note{%
     \begin{itemize}
-      \item The demo used the same features and the same UBM + LDA embedding, but compares two embeddings with a learned score instead of the cosine similarity (PLDA, backup slide).
+      \item The model on the second screen uses the same features and the same UBM + LDA embedding, but compares two embeddings with PLDA instead of the cosine similarity: it models how much a voice varies within one speaker and between speakers, and scores ``same vs.\ different speaker'' as a log-likelihood ratio (details: backup slide).
       \item Best case: \vconfubmdelayed\,\% $\rightarrow$ \vconfpldadelayed\,\%. Real meetings: headset \vamiubmdelayedihm\,\% $\rightarrow$ \vamipldadelayedihm\,\%, distant mic \vamiubmdelayedsdm\,\% $\rightarrow$ \vamipldadelayedsdm\,\%: the only model that still separates speakers on the distant mic.
     \end{itemize}
   }
@@ -875,49 +899,6 @@
       \scriptsize\color{black!65} The next backup slides used this PLDA model.
     \end{column}
   \end{columns}
-\end{frame}
-
-\begin{frame}{Backup: more speakers per conversation}
-  \framesubtitle{PLDA model (UBM + LDA, PLDA scoring), tuned on 3-speaker dev conversations, eval}
-  \begin{columns}[c]
-    \begin{column}{0.6\textwidth}
-      \begin{tikzpicture}
-        \begin{axis}[
-            dsapplot,
-            width=0.95\linewidth, height=6.0cm,
-            ymin=0, ymax=19,
-            xtick={2,3,4,5},
-            xlabel={Speakers per conversation},
-            ylabel={Speaker confusion (\%)},
-            enlarge x limits=0.08,
-            legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
-          ]
-          \addplot[color=cPrimary, mark=*, mark size=2pt] table[x=n, y=online] {data/speakers.dat};
-          \addplot[color=cAccent, mark=square*, mark size=1.8pt] table[x=n, y=delayed] {data/speakers.dat};
-          \addplot[color=cWarn, mark=triangle*, mark size=2.3pt] table[x=n, y=spectral] {data/speakers.dat};
-          \legend{Online, Delayed, Spectral}
-        \end{axis}
-      \end{tikzpicture}
-    \end{column}
-    \begin{column}{0.38\textwidth}
-      \small
-      \textbf{Speaker-count error}\\mean $|\hat N - N|$\\[0.4em]
-      \begin{tabular}{@{}cccc@{}}
-        \toprule
-        $N$ & Online                & Delayed                & Spectral \\
-        \midrule
-        2   & \vspkonlinecounttwo   & \vspkdelayedcounttwo   & \vspkspectralcounttwo \\
-        3   & \vspkonlinecountthree & \vspkdelayedcountthree & \vspkspectralcountthree \\
-        4   & \vspkonlinecountfour  & \vspkdelayedcountfour  & \vspkspectralcountfour \\
-        5   & \vspkonlinecountfive  & \vspkdelayedcountfive  & \vspkspectralcountfive \\
-        \bottomrule
-      \end{tabular}
-
-      \vspace{1em}
-      Online merges similar voices as $N$ grows; spectral stays robust.
-    \end{column}
-  \end{columns}
-  \note{The fixed new-speaker threshold was tuned for 3 speakers; with 5 voices more of them fall within it and get merged. At $N = 2$ spectral chose the wrong number of speakers in some conversations.}
 \end{frame}
 
 \begin{frame}{Backup: Silero threshold is not the lever on missed speech}
