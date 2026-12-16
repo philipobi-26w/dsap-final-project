@@ -134,26 +134,26 @@ def noise(macros: dict[str, float]) -> None:
 
 def features(macros: dict[str, float]) -> None:
     eer = pd.read_csv(EXPERIMENTS / "feature-count-v3/eer.csv")
-    eer = eer[(eer.window_s == WINDOW_S) & (eer.method != "stats")]
+    eer = eer[eer.window_s == WINDOW_S]
     table = eer.pivot_table(
         index=["n_mfcc", "delta_order"], columns="method", values="eer_eval"
     )
     table = table.map(percent)
     full = table.xs(2, level="delta_order").reset_index()
-    write_table(full[["n_mfcc", "lda", "ubm"]], "mfcc.dat")
+    write_table(full[["n_mfcc", "stats", "lda", "ubm"]], "mfcc.dat")
     deltas = table.xs(13, level="n_mfcc")
     for order, row in deltas.iterrows():
-        for method in ("lda", "ubm", "plda"):
+        for method in ("stats", "lda", "ubm", "plda"):
             macros[f"eer{method}d{order}"] = row[method]
     for n, row in table.xs(2, level="delta_order").iterrows():
-        for method in ("lda", "ubm", "plda"):
+        for method in ("stats", "lda", "ubm", "plda"):
             macros[f"eer{method}m{n}"] = row[method]
 
 
 def speakers(macros: dict[str, float]) -> None:
     rows = []
     for n in (2, 3, 4, 5):
-        runs = pd.read_csv(EXPERIMENTS / f"speakers/{n}/model-eval.csv").set_index(
+        runs = pd.read_csv(EXPERIMENTS / f"speakers-ubm/{n}/model-eval.csv").set_index(
             "mode"
         )
         row: dict[str, float] = {"n": n}
