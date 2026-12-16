@@ -146,7 +146,7 @@
 
 \title{Speaker Identification}
 \subtitle{DSAP Final Project}
-\author{Pau, Phillip, Francois}
+\author{Pau, Philip, Francois}
 \date{\today}
 
 \begin{document}
@@ -524,29 +524,29 @@
   \end{columns}
 \end{frame}
 
-\begin{frame}{Online vs Offline}
-  difference in handling, performance probably better discussed in evaluation
-\end{frame}
-
 \section{Evaluation}
 
 \begin{frame}{How we evaluate}
   \centering
   \begin{tikzpicture}[x=1cm, y=1cm]
-    \node[stepbox, text width=2.6cm] (d) at (0.6,0) {\textbf{VCTK}~\cite{yamagishi2019vctk}\\84 background\\12 dev $\mid$ 12 eval\\\scriptsize(disjoint speakers)};
-    \node[stepbox, text width=2.6cm] (c) at (4.0,0) {\textbf{Conversations}\\3 speakers, 16 turns\\10 dev + 10 eval};
-    \node[stepbox, text width=2.6cm] (p) at (7.4,0) {\textbf{Pipeline}\\same streaming\\code as the demo};
-    \node[outstep, text width=2.6cm] (m) at (10.8,0) {\textbf{DER}\\vs.\ the true\\speaker turns};
-    \foreach \a/\b in {d/c, c/p, p/m} \draw[flow] (\a) -- (\b);
+    \node[stepbox, text width=5.6cm, minimum height=1.05cm] (v) at (2.0,0.65)
+      {\textbf{Best case:} VCTK~\cite{yamagishi2019vctk}\\[-1pt]synthetic conversations, 3 speakers each\\[-1pt]10 dev + 10 eval, unseen speakers};
+    \node[stepbox, text width=5.6cm, minimum height=1.05cm] (a) at (2.0,-0.65)
+      {\textbf{Real meetings:} AMI~\cite{carletta2006ami}\\[-1pt]\vamimeetings\ test meetings $\times$ 10\,min, $\approx$\,4 speakers\\[-1pt]headset mix and distant table mic};
+    \node[stepbox, text width=2.6cm] (p) at (7.2,0) {\textbf{Pipeline}\\same streaming\\code as the demo};
+    \node[outstep, text width=2.4cm] (m) at (10.6,0) {\textbf{DER}\\vs.\ the true\\speaker turns};
+    \draw[flow] (v.east) -- (p.west);
+    \draw[flow] (a.east) -- (p.west);
+    \draw[flow] (p) -- (m);
   \end{tikzpicture}
 
-  \vspace{1.1em}
+  \vspace{0.2em}
   \[
     \text{DER} \;=\; \frac{\text{missed speech} + \text{false alarm} + \textcolor{cPrimary}{\textbf{speaker confusion}}}{\text{total speech}}
   \]
   \vspace{0.2em}
   \begin{itemize}\small
-    \item Thresholds and settings are tuned on \textbf{dev}; all numbers are on the \textbf{unseen eval} speakers
+    \item Models fitted on 84 VCTK background speakers; thresholds tuned on \textbf{VCTK dev}, never on AMI
     \item Missed ($\approx\vmissed\,\%$) and false alarm ($\approx\vfalsealarm\,\%$) come from the VAD and are the \emph{same for every model}\\
           $\Rightarrow$ the comparisons focus on \textbf{speaker confusion}
   \end{itemize}
@@ -555,6 +555,7 @@
       \item Conversations are concatenated VCTK utterances (pauses 0.1--0.8 s), so we know the true speaker of every frame.
       \item DER = fraction of speech time that is labelled wrongly; speakers are matched to clusters with the Hungarian algorithm first.
       \item The \vmissed\,\% missed speech is mostly short gaps between words: the reference counts them as speech, Silero does not. It is constant across all models, so it is not what we compare.
+      \item AMI: real meetings recorded with headsets and a table microphone; we take 10 minutes from each of the \vamimeetings\ test meetings. Overlapping speech is not scored (our system outputs one speaker at a time). Nothing was retrained or retuned for AMI.
     \end{itemize}
   }
 \end{frame}
@@ -587,7 +588,44 @@
     \begin{itemize}
       \item Statistics = mean and spread of the window's features, nothing learned. Each pretrained stage lowers confusion.
       \item Online: \vconfstatsonline\,\% $\rightarrow$ \vconfldaonline\,\% $\rightarrow$ \vconfubmonline\,\%. Waiting helps on top: UBM + LDA delayed \vconfubmdelayed\,\%, spectral \vconfubmspectral\,\%.
-      \item Full DER for UBM + LDA (the demo model): online \vderubmonline\,\%, delayed \vderubmdelayed\,\%, spectral \vderubmspectral\,\% (includes the constant \vmissed\,\% missed + \vfalsealarm\,\% false alarm).
+      \item Full DER for UBM + LDA: online \vderubmonline\,\%, delayed \vderubmdelayed\,\%, spectral \vderubmspectral\,\% (includes the constant \vmissed\,\% missed + \vfalsealarm\,\% false alarm).
+    \end{itemize}
+  }
+\end{frame}
+
+\begin{frame}{Best case vs.\ real meetings}
+  \framesubtitle{Speaker confusion, delayed mode, 1.5\,s; everything tuned on VCTK only}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      dsapbars, bar width=14pt,
+      width=12.5cm, height=5.6cm,
+      ymin=0, ymax=45,
+      ylabel={Speaker confusion (\%)},
+      xmin=0, xmax=2, xtick={0,1,2},
+      xticklabels={{statistics\\\scriptsize(no pretraining)},{LDA},{UBM + LDA}},
+      xticklabel style={align=center, font=\small},
+      enlarge x limits=0.22,
+      nodes near coords,
+      nodes near coords style={font=\tiny, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=3, /tikz/every even column/.append style={column sep=0.6em}},
+    ]
+      \addplot[fill=cAccent!80, draw=cAccent] table[x expr=\coordindex, y=vctk, skip coords between index={3}{4}] {data/ami.dat};
+      \addplot[fill=cPrimary!80, draw=cPrimary] table[x expr=\coordindex, y=ihm, skip coords between index={3}{4}] {data/ami.dat};
+      \addplot[fill=cMuted!50, draw=cMuted] table[x expr=\coordindex, y=sdm, skip coords between index={3}{4}] {data/ami.dat};
+      \legend{Best case (VCTK), Real meetings: headset (AMI), Real meetings: distant mic (AMI)}
+    \end{axis}
+  \end{tikzpicture}
+
+  \vspace{0.2em}
+  {\small Headset: pretraining still helps. Distant mic: most speakers end up merged into one.}
+  \note{%
+    \begin{itemize}
+      \item Same models and thresholds as before, no retuning. Delayed mode: the demo's mode, and the best one on AMI.
+      \item Headset: \vamistatsdelayedihm\,\% $\rightarrow$ \vamildadelayedihm\,\% $\rightarrow$ \vamiubmdelayedihm\,\%, the same order as on VCTK, but 2--3 times higher.
+      \item Distant mic: room echo makes all voices look alike, so the thresholds tuned on studio audio merge them (speaker-count error \vamicountubmdelayedsdm\ for UBM + LDA, $\approx$\,4 true speakers). Labelling everything as one speaker would give \vamibaseline\,\% confusion (before missed speech).
+      \item Spectral clustering, best on VCTK, undercounts speakers on AMI and is worse than delayed there.
+      \item Missed speech from the VAD: headset \vamimissedihm\,\%, distant \vamimissedsdm\,\%.
     \end{itemize}
   }
 \end{frame}
@@ -653,7 +691,7 @@
   \end{tikzpicture}
 
   \vspace{0.1em}
-  {\scriptsize\color{black!65} Noise from ESC-50~\cite{piczak2015esc}; simulated rooms; UBM + LDA, 1.5\,s (demo model) in both panels}
+  {\scriptsize\color{black!65} Noise from ESC-50~\cite{piczak2015esc}; simulated rooms; UBM + LDA, 1.5\,s in both panels}
   \note{%
     \begin{itemize}
       \item Left: our energy VAD calls 40--73\,\% of pauses speech (or misses speech under laptop hiss); Silero keeps false alarms at 2--6\,\%. DER drops in every condition, e.g.\ noise 5 dB \venergynoisefive\,\% $\rightarrow$ \vsileronoisefive\,\%.
@@ -714,10 +752,69 @@
   }
 \end{frame}
 
+\begin{frame}{Live demo}
+  \centering
+  \vfill
+  {\Huge\bfseries\color{cPrimary} Live demo}
+
+  \vspace{1.5em}
+  {\small\color{black!70} A phone as the microphone $\cdot$ delayed mode (labels 2\,s late) $\cdot$ the system has never heard our voices}
+  \vfill
+\end{frame}
+
+\begin{frame}{The demo ran a further improvement}
+  \framesubtitle{Same UBM + LDA embedding, a better way to compare two embeddings (details in backup); delayed mode, 1.5\,s}
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      dsapbars, bar width=18pt,
+      width=11.5cm, height=5.8cm,
+      ymin=0, ymax=42,
+      ylabel={Speaker confusion (\%)},
+      symbolic x coords={vctk,ihm,sdm},
+      xtick=data,
+      xticklabels={{Best case\\\scriptsize(VCTK)},{Real meetings\\\scriptsize(AMI, headset)},{Real meetings\\\scriptsize(AMI, distant mic)}},
+      xticklabel style={align=center, font=\small},
+      enlarge x limits=0.25,
+      nodes near coords,
+      nodes near coords style={font=\scriptsize, text=black!80, /pgf/number format/.cd, fixed, precision=1, fixed zerofill},
+      legend style={at={(0.5,1.02)}, anchor=south, legend columns=2, /tikz/every even column/.append style={column sep=0.8em}},
+    ]
+      \addplot[fill=cMuted!50, draw=cMuted] coordinates {(vctk,\vconfubmdelayed) (ihm,\vamiubmdelayedihm) (sdm,\vamiubmdelayedsdm)};
+      \addplot[fill=cPrimary!80, draw=cPrimary] coordinates {(vctk,\vconfpldadelayed) (ihm,\vamipldadelayedihm) (sdm,\vamipldadelayedsdm)};
+      \legend{UBM + LDA, + better scoring (the demo)}
+    \end{axis}
+  \end{tikzpicture}
+  \note{%
+    \begin{itemize}
+      \item The demo used the same features and the same UBM + LDA embedding, but compares two embeddings with a learned score instead of the cosine similarity (PLDA, backup slide).
+      \item Best case: \vconfubmdelayed\,\% $\rightarrow$ \vconfpldadelayed\,\%. Real meetings: headset \vamiubmdelayedihm\,\% $\rightarrow$ \vamipldadelayedihm\,\%, distant mic \vamiubmdelayedsdm\,\% $\rightarrow$ \vamipldadelayedsdm\,\%: the only model that still separates speakers on the distant mic.
+    \end{itemize}
+  }
+\end{frame}
+
 \begin{frame}{Conclusion and Outlook}
-  What and why are the problems \\
-  What is the state of the art \\
-  Which design decision should we change
+  \begin{columns}[t]
+    \begin{column}{0.5\textwidth}
+      \textbf{Conclusion}
+      \begin{itemize}\small
+        \setlength\itemsep{0.6em}
+        \item Pretraining on other speakers makes unknown voices separable: online confusion \vconfstatsonline\,\% $\rightarrow$ \vconfubmonline\,\%
+        \item Live costs accuracy: waiting 1\,s cuts confusion \vlatconfzero\,\% $\rightarrow$ \vlatconfone\,\%; the whole session reaches \vconfubmspectral\,\%
+        \item Real meetings are much harder: tuned on studio audio, a distant mic merges speakers
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{Outlook}
+      \begin{itemize}\small
+        \setlength\itemsep{0.6em}
+        \item Train and tune on real, far-field recordings
+        \item A VAD that keeps the gaps between words (\vmissed\,\% missed speech)
+        \item Handle overlapping speech
+        \item State of the art: neural speaker embeddings and end-to-end diarization, e.g.\ pyannote~\cite{bredin2020pyannote}
+      \end{itemize}
+    \end{column}
+  \end{columns}
 \end{frame}
 
 \begin{frame}
@@ -869,17 +966,22 @@
 \end{frame}
 
 \begin{frame}{Backup: naming enrolled speakers}
-  \framesubtitle{Demo model, UBM + LDA 1.5\,s, eval; threshold: best dev ID with dev false acceptance $\le 5\,\%$}
+  \framesubtitle{1.5\,s, eval; threshold: best dev ID with dev false acceptance $\le 5\,\%$}
   \centering
   \renewcommand{\arraystretch}{1.2}
-  \begin{tabular}{@{}lcccc@{}}
+  \small
+  \begin{tabular}{@{}lccccc@{}}
     \toprule
-    Mode & Enrolled & Threshold & Correct name (\%) & False acceptance (\%) \\
+    & & \multicolumn{2}{c}{\textbf{UBM + LDA} (cosine)} & \multicolumn{2}{c}{\textbf{PLDA} scoring} \\
+    \cmidrule(lr){3-4}\cmidrule(l){5-6}
+    Mode & Enrolled & correct (\%) & false acc.\ (\%) & correct (\%) & false acc.\ (\%) \\
     \midrule
-    Online  & 4  & \vdemothetaonline & \vdemoidonlinefour & \vdemofaonlinefour \\
-    Online  & 8  & \vdemothetaonline & \vdemoidonlineeight & \vdemofaonlineeight \\
-    Delayed & 4  & \vdemothetadelayed & \textbf{\vdemoiddelayedfour} & \vdemofadelayedfour \\
-    Delayed & 8  & \vdemothetadelayed & \vdemoiddelayedeight & \vdemofadelayedeight \\
+    Online  & 4 & \vdemoidonlinefour & \vdemofaonlinefour & \vcuridonlinefour & \vcurfaonlinefour \\
+    Online  & 8 & \vdemoidonlineeight & \vdemofaonlineeight & \vcuridonlineeight & \vcurfaonlineeight \\
+    Delayed & 4 & \textbf{\vdemoiddelayedfour} & \vdemofadelayedfour & \textbf{\vcuriddelayedfour} & \vcurfadelayedfour \\
+    Delayed & 8 & \vdemoiddelayedeight & \vdemofadelayedeight & \vcuriddelayedeight & \vcurfadelayedeight \\
+    \midrule
+    \multicolumn{2}{@{}l}{Threshold online / delayed} & \multicolumn{2}{c}{\vdemothetaonline\ / \vdemothetadelayed} & \multicolumn{2}{c}{\vcurthetaonline\ / \vcurthetadelayed} \\
     \bottomrule
   \end{tabular}
 
@@ -889,7 +991,7 @@
 \end{frame}
 
 \begin{frame}{Backup: example conversation timeline}
-  \framesubtitle{Demo model (UBM + LDA, 1.5\,s) on one 3-speaker eval conversation}
+  \framesubtitle{UBM + LDA, 1.5\,s, on one 3-speaker eval conversation}
   \centering
   \begin{tikzpicture}[x=0.105cm, y=0.62cm]
     \input{data/timeline.tex}
