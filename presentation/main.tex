@@ -364,7 +364,7 @@
     {\textbf{Best case:} VCTK~\cite{yamagishi2019vctk}\\[-1pt]synthetic conversations, 3 speakers each\\[-1pt]10 dev + 10 eval, unseen speakers};
     \node[stepbox, text width=5.6cm, minimum height=1.05cm] (a) at (2.0,-0.65)
     {\textbf{Real meetings:} AMI~\cite{carletta2006ami}\\[-1pt]\vamimeetings\ test meetings $\times$ 10\,min, $\approx$\,4 speakers\\[-1pt]headset mix and distant table mic};
-    \node[stepbox, text width=2.6cm] (p) at (7.2,0) {\textbf{Pipeline}\\same streaming\\code as the demo};
+    \node[stepbox, text width=2.6cm] (p) at (7.2,0) {\textbf{Pipeline}};
     \node[outstep, text width=2.4cm] (m) at (10.6,0) {\textbf{DER}\\vs.\ the true\\speaker turns};
     \draw[flow] (v.east) -- (p.west);
     \draw[flow] (a.east) -- (p.west);
@@ -378,7 +378,7 @@
   \vspace{0.2em}
   \begin{itemize}\small
     \item Models fitted on 84 VCTK background speakers; thresholds tuned on \textbf{VCTK dev}, never on AMI
-    \item Missed ($\approx\vmissed\,\%$) and false alarm ($\approx\vfalsealarm\,\%$) come from the VAD and are the \emph{same for every model}\\
+    \item Missed and false alarm come from the VAD and are the \emph{same for every model}\\
       $\Rightarrow$ the comparisons focus on \textbf{speaker confusion}
   \end{itemize}
 \end{frame}
@@ -472,7 +472,7 @@
       dsapbars, bar width=12pt,
       width=12.5cm, height=5.8cm, ymin=0, ymax=100,
       symbolic x coords={Clean,Noise15,Noise5,Reverb,Laptop,All},
-      xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,All},
+      xtick=data, xticklabels={Clean,Noise\\15\,dB,Noise\\5\,dB,Reverb,Laptop\\mic,Room +\\noise +\\laptop},
       xticklabel style={align=center, font=\scriptsize},
       enlarge x limits=0.08,
       legend style={at={(0.03,0.97)}, anchor=north west, legend columns=1, fill=white},
