@@ -4,7 +4,7 @@
 **Model:** VCTK-tuned **PLDA 1.5 s, delayed mode** (`data/runs/default-plda`, tuned threshold `−13`, 2 s delay).
 **Primary mic:** iPhone via **Continuity** (`--device "iPhone"`). **Backup mic:** SonoBus + BlackHole 2ch (`--device "BlackHole"`).
 
-Run every command below from the repo root (or `.worktrees/demo`) with `.venv/bin/python` — never `uv run`, and never write to `data/runs/default`.
+Run every command below from the **main repo root** with `uv run python` (never write to `data/runs/default`). For a 1-page stage version, see `presentation/demo-cheatsheet.md`.
 
 ---
 
@@ -20,10 +20,10 @@ Before the talk, connect the iPhone via Continuity (Auto-Lock → Never, Low Pow
 
 ```sh
 # Enrol Pau (15 s)
-.venv/bin/python scripts/enrol.py Pau --run-dir data/runs/default-plda --record 15 --device "iPhone"
+uv run python scripts/enrol.py Pau --run-dir data/runs/default-plda --record 15 --device "iPhone"
 
 # Enrol Francois (15 s)
-.venv/bin/python scripts/enrol.py Francois --run-dir data/runs/default-plda --record 15 --device "iPhone"
+uv run python scripts/enrol.py Francois --run-dir data/runs/default-plda --record 15 --device "iPhone"
 ```
 *(To re-enrol Philip if needed: `rm -rf data/runs/default-plda/enrolled/Philip` then run the same command with `Philip`.)*
 
@@ -39,7 +39,7 @@ Sample ~15 s enrolment paragraphs (read at normal presentation volume):
 Run once with all three presenters before the talk to verify separation, naming, and record a real rehearsal WAV as a replay fallback:
 
 ```sh
-.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --record data/real/phone-rehearsal.wav
+uv run python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --record data/real/phone-rehearsal.wav
 ```
 
 **Checklist — what to look at:**
@@ -56,11 +56,11 @@ Run once with all three presenters before the talk to verify separation, naming,
 
 1. **Before stepping up:** Confirm iPhone Auto-Lock = Never, Low Power Mode = off, and verify the device is listed:
    ```sh
-   .venv/bin/python -c "import sounddevice as sd; print(sd.query_devices())"
+   uv run python -c "import sounddevice as sd; print(sd.query_devices())"
    ```
 2. **Launch `live.py` before slide 1** (add `--threshold -10` or `-16` only if the group check needed it):
    ```sh
-   .venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --record data/real/phone-live.wav
+   uv run python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --record data/real/phone-live.wav
    ```
 3. **Place on the second monitor:** Drag the matplotlib window onto the second screen and maximize/fullscreen it so the audience can watch the timeline and talk-time bars update live throughout the whole presentation.
 4. **During the talk — phone-passing rules:**
@@ -83,12 +83,12 @@ Run once with all three presenters before the talk to verify separation, naming,
 
 | Symptom | Fix / command |
 |---|---|
-| **Two presenters merge into one colour** | Restart with `--threshold -10` (keep holding distance steady; `-10` can split big distance/volume jumps):<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --threshold -10` |
-| **One presenter splits into two colours** | Restart with `--threshold -16` (or `-19`):<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --threshold -16` |
-| **Continuity won't connect or drops** | Switch to **SonoBus + BlackHole 2ch** (use iPhone Personal Hotspot if eduroam blocks UDP):<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --device "BlackHole"` |
-| **Enrolled names are wrong / confusing** | Drop automatic naming and use `Speaker 1..n` (name them in the terminal at the end):<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --no-enrolled` |
-| **Phone completely unavailable** | Use the MacBook mic (drop `--device`, add `--no-enrolled` since laptop ≠ phone channel; sit close and speak clearly):<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --no-enrolled` |
-| **Mic or room unusable (last resort)** | Replay the recorded group rehearsal in real time:<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --replay data/real/phone-rehearsal.wav`<br>Or replay the synthetic 3-speaker VCTK conversation:<br>`.venv/bin/python scripts/live.py --run-dir data/runs/default-plda --delay --no-enrolled --replay data/runs/default/demo_conversation.wav` |
+| **Two presenters merge into one colour** | Restart with `--threshold -10` (keep holding distance steady; `-10` can split big distance/volume jumps):<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --threshold -10` |
+| **One presenter splits into two colours** | Restart with `--threshold -16` (or `-19`):<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --threshold -16` |
+| **Continuity won't connect or drops** | Switch to **SonoBus + BlackHole 2ch** (use iPhone Personal Hotspot if eduroam blocks UDP):<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --device "BlackHole"` |
+| **Enrolled names are wrong / confusing** | Drop automatic naming and use `Speaker 1..n` (name them in the terminal at the end):<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --device "iPhone" --no-enrolled` |
+| **Phone completely unavailable** | Use the MacBook mic (drop `--device`, add `--no-enrolled` since laptop ≠ phone channel; sit close and speak clearly):<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --no-enrolled` |
+| **Mic or room unusable (last resort)** | Replay the recorded group rehearsal in real time:<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --replay data/real/phone-rehearsal.wav`<br>Or replay the synthetic 3-speaker VCTK conversation:<br>`uv run python scripts/live.py --run-dir data/runs/default-plda --delay --no-enrolled --replay data/runs/default/demo_conversation.wav` |
 
 ---
 
