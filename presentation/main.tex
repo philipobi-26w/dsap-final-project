@@ -634,15 +634,15 @@
   }
 \end{frame}
 
-\begin{frame}{More speakers: online merges voices, spectral stays robust}
-  \framesubtitle{Tuned on 3-speaker dev conversations, eval, 1.5\,s \quad {\color{cErr}\textbf{PLACEHOLDER (PLDA numbers)}}}
+\begin{frame}{How many speakers can it handle?}
+  \framesubtitle{UBM + LDA, 1.5\,s, tuned on 3-speaker dev conversations, eval}
   \begin{columns}[c]
     \begin{column}{0.6\textwidth}
       \begin{tikzpicture}
         \begin{axis}[
             dsapplot,
             width=0.95\linewidth, height=6.0cm,
-            ymin=0, ymax=19,
+            ymin=0, ymax=22,
             xtick={2,3,4,5},
             xlabel={Speakers per conversation},
             ylabel={Speaker confusion (\%)},
@@ -671,10 +671,10 @@
       \end{tabular}
 
       \vspace{1em}
-      Online merges similar voices as $N$ grows; spectral stays robust.
+      Spectral is best at 2--3 speakers but miscounts from 4 on; delayed stays at 6--11\,\%.
     \end{column}
   \end{columns}
-  \note{The fixed new-speaker threshold was tuned for 3 speakers; with 5 voices more of them fall within it and get merged. At $N = 2$ spectral chose the wrong number of speakers in some conversations.}
+  \note{Nothing is retuned: all thresholds come from 3-speaker dev conversations. Online rises at 5 speakers (more voices fall within the new-speaker threshold and merge). Spectral estimates the number of speakers from the eigengap; with UBM + LDA similarities that estimate is off by about one speaker at $N = 4$--5, so it falls behind the delayed mode there.}
 \end{frame}
 
 \begin{frame}{Waiting 1\,s removes a third of the confusion}

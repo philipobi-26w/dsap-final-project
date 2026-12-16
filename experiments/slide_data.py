@@ -153,7 +153,7 @@ def features(macros: dict[str, float]) -> None:
 def speakers(macros: dict[str, float]) -> None:
     rows = []
     for n in (2, 3, 4, 5):
-        runs = pd.read_csv(EXPERIMENTS / f"speakers/{n}/model-eval.csv").set_index(
+        runs = pd.read_csv(EXPERIMENTS / f"speakers-ubm/{n}/model-eval.csv").set_index(
             "mode"
         )
         row: dict[str, float] = {"n": n}
