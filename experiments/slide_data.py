@@ -222,6 +222,42 @@ def augmented_model(macros: dict[str, float]) -> None:
             macros[f"{name}theta{mode}"] = naming.loc[(mode, 4), "enrolled_threshold"]
 
 
+def ami(macros: dict[str, float]) -> None:
+    """Synthetic VCTK (best case) vs AMI (real meetings), 1.5 s window."""
+    vctk = pd.read_csv(RUN_DIR / "eval.csv")
+    vctk = vctk[vctk.window_s == WINDOW_S].set_index(["method", "mode"])
+    real = pd.read_csv(EXPERIMENTS / "ami-eval/eval.csv").set_index(
+        ["channel", "method", "mode"]
+    )
+    all_methods = (*METHODS, "plda")
+    rows = [
+        {
+            "method": m,
+            "vctk": percent(vctk.loc[(m, "delayed"), "confusion"]),
+            "ihm": percent(real.loc[("ihm", m, "delayed"), "confusion"]),
+            "sdm": percent(real.loc[("sdm", m, "delayed"), "confusion"]),
+        }
+        for m in all_methods
+    ]
+    write_table(pd.DataFrame(rows), "ami.dat")
+    for ch in ("ihm", "sdm"):
+        for m in all_methods:
+            for mode in MODES:
+                row = real.loc[(ch, m, mode)]
+                macros[f"ami{m}{mode}{ch}"] = percent(row.confusion)
+                macros[f"amider{m}{mode}{ch}"] = percent(row.der)
+                macros[f"amicount{m}{mode}{ch}"] = round(
+                    float(row.speaker_count_error), 1
+                )
+        ref = real.loc[(ch, "ubm", "delayed")]
+        macros[f"amimissed{ch}"] = percent(ref.missed)
+        macros[f"amifa{ch}"] = percent(ref.false_alarm)
+    macros["amibaseline"] = percent(
+        real.loc[("ihm", "ubm", "delayed"), "one_speaker_confusion"]
+    )
+    macros["amimeetings"] = int(real.loc[("ihm", "ubm", "delayed"), "excerpts"])
+
+
 def latex_name(key: str) -> str:
     digits = [
         "zero",
@@ -249,6 +285,7 @@ def main() -> None:
     silero_threshold(macros)
     augmented_model(macros)
     naming(macros)
+    ami(macros)
     lines = [
         f"\\newcommand{{\\v{latex_name(key)}}}{{{value:g}}}"
         for key, value in sorted(macros.items())
