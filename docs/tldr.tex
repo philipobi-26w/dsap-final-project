@@ -276,4 +276,36 @@ VCTK (Yamagishi et al.\ 2019, CC BY 4.0), AMI (Carletta et al.\ 2006), Silero VA
   \item[Open-set] Test speakers are never seen in training.
 \end{description}
 
+\section{Explained in more detail}
+
+\subsection{Pitch delta}
+The pitch delta is the local slope of the pitch contour in semitones per frame (10\,ms):
+\begin{enumerate}
+  \item pYIN gives $f_0$ in Hz on voiced frames (NaN elsewhere); \texttt{hz\_to\_midi} converts it to semitones (12 per octave), so a rise is the same step for low and high voices.
+  \item Unvoiced gaps are filled by linear interpolation, so the slope is defined everywhere.
+  \item \texttt{librosa.feature.delta} (width 9, frames $t\pm4$, i.e.\ $\pm$40\,ms) takes the slope, with the same formula as the MFCC $\Delta$.
+\end{enumerate}
+The frame vector holds pitch (semitones), pitch delta and voicing probability: the ``+3'' in $13\cdot3+3=42$. The filled-in values only serve the slope; unvoiced frames are dropped.\\
+\say It captures intonation (rising or falling), not how high the voice is.
+
+\subsection{Leader--follower clustering (online)}
+One step at a time (every 0.25\,s), with no going back:
+\begin{enumerate}
+  \item Each step gives one embedding (the last 1.5\,s).
+  \item Compare it with each known speaker's \textbf{centroid}, the average of that speaker's embeddings so far.
+  \item If the best match is above the threshold, the step \textbf{follows} that speaker, and its embedding is added to the centroid.
+  \item If nothing matches, it \textbf{leads} a new speaker, but only after a few steps in a row match no one (\emph{confirm steps}); until then it keeps the current label.
+  \item Optionally, two speakers whose centroids become very similar are merged.
+\end{enumerate}
+It is fast and causal. Its weaknesses: after a change of speaker the window still contains the previous voice, so labels switch about 1\,s late; and early centroids rest on little data.
+
+\subsection{Delayed mode}
+The same online clusterer runs underneath, but each step is labelled \textbf{2\,s later}:
+\begin{itemize}
+  \item the centroids have then absorbed 2 more seconds of every voice, so they are more reliable;
+  \item it uses the window \textbf{centred} on the step instead of the one ending there, which contains less of the previous voice;
+  \item the step goes to the most similar current centroid. Opening new speakers is still the online clusterer's job.
+\end{itemize}
+\say Online decides instantly with what it knows so far; delayed waits 2 seconds, so the better centroids and a centred window put the label switch at the turn instead of a second late.
+
 \end{document}
