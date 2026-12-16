@@ -19,69 +19,27 @@
 
 \section{Architecture}
 
-\begin{frame}{Initial Architecture}
-  \begin{columns}
+\begin{frame}{Speaker Identification}
+  \begin{columns}[t]
     \begin{column}{0.48\textwidth}
-      Methodology:
-      \begin{enumerate}
-        \item Framing and feature extraction
-          \begin{itemize}
-            \item MFCC, Pitch
-          \end{itemize}
-        \item VAD
-        \item Grouping
-        \item Classification (against fixed set)
-          \begin{itemize}
-            \item KNN, GMM
-          \end{itemize}
-      \end{enumerate}
-    \end{column}
-
-    \begin{column}{0.48\textwidth}
-      What we noticed:
+      Initial architecture:
       \begin{itemize}
-        \item Computationally intensive
-        \item Straightforward to implement (librosa)
-        \item More modern approaches exist
+        \item Fixed target set
+        \item Features: MFCC, Pitch
+        \item Classification: KNN, GMM
+        \item Straightforward implementation (librosa)
       \end{itemize}
     \end{column}
-  \end{columns}
-\end{frame}
 
-\begin{frame}{Improved Architecture}
-  \begin{columns}
     \begin{column}{0.48\textwidth}
-      Key improvements:
+      Improved architecture:
       \begin{itemize}
         \item Unknown target set
         \item Pre-Training
-          \begin{itemize}
-            \item Separation of training and test speakers
-          \end{itemize}
-        \item More features
-          \begin{itemize}
-            \item $\Delta$-MFCC
-            \item Universal background model (UBM)
-          \end{itemize}
+        \item Features: MFCC, Pitch
+        \item Embedding: UBM, LDA
+        \item Diarization
       \end{itemize}
-    \end{column}
-
-    \begin{column}{0.48\textwidth}
-      Methodology:
-      \begin{enumerate}
-        \item Framing and feature extraction
-          \begin{itemize}
-            \item MFCC, Pitch
-          \end{itemize}
-        \item VAD
-        \item Universal background model
-          \begin{itemize}
-            \item GMM MAP-Adaption
-            \item Supervector
-          \end{itemize}
-        \item Linear Discriminant analysis (LDA)
-        \item Diarisation (Clustering)
-      \end{enumerate}
     \end{column}
   \end{columns}
 \end{frame}
