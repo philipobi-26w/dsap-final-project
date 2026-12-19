@@ -1,0 +1,253 @@
+% DSAP final project report, ICASSP format (spconf.sty, IEEEbib.bst from the ICASSP 2020 paper kit).
+% Build: tectonic -X compile /abs/path/report/main.tex --synctex --keep-logs
+% Numbers come from the same macros as the slides (../presentation/data/values.tex).
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage{spconf,amsmath,amssymb,graphicx,booktabs,url}
+\usepackage{mathptmx} % Times text and maths, as spconf intends (XeTeX ignores its ptm default otherwise)
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\definecolor{cPrimary}{HTML}{1B4F72}
+\definecolor{cWarn}{HTML}{D68910}
+\definecolor{cPurple}{HTML}{6C5B9E}
+\input{../presentation/data/values.tex}
+
+\newcommand{\vect}[1]{\mathbf{#1}}
+\newcommand{\one}[1]{\pgfmathprintnumber[fixed, fixed zerofill, precision=1]{#1}}
+
+\title{Real-time open-set speaker attribution with classical embeddings}
+\name{Pau ??, Philip Obi, Francois ??}
+\address{DSAP course project. Autumn 2026-27. Masters MET\&MATT,\\ Barcelona School of Telecommunication Engineering (ETSETB), UPC}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+  We present a real-time system that labels who is speaking while a recording runs, for voices it has never heard before: unknown speakers become ``Speaker 1..$n$'', and enrolled speakers are shown by name. Apart from a pretrained voice activity detector, only classical signal processing and machine learning are used. Frame features (MFCC and pitch) are turned every 0.25\,s into a speaker embedding of the last 1.5\,s, by one of four methods of increasing pretraining: window statistics, LDA, a MAP-adapted UBM supervector with LDA, and the latter scored by PLDA. Embeddings are clustered online (leader--follower), with a 2\,s delay, or after the session (spectral clustering). On synthetic VCTK conversations of unseen speakers, pretraining lowers the online speaker confusion from \vconfstatsonline\,\% to \vconfpldaonline\,\%, a 2\,s delay to \vconfpldadelayed\,\%, and offline clustering to \vconfpldaspectral\,\%. On real AMI meetings, without any retuning, the delayed confusion rises to \vamipldadelayedihm\,\% on headsets and \vamipldadelayedsdm\,\% on a distant microphone.
+\end{abstract}
+
+\begin{keywords}
+  Speaker diarization, open-set, GMM-UBM, LDA, PLDA, online clustering
+\end{keywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+Speaker diarization answers ``who spoke when'' in a recording~\cite{anguera2012diarization,park2022review}. Our course project started as a port of a closed-set speaker identification example~\cite{mathworks2026speakerid}: MFCC and pitch features classified frame by frame by KNN or a GMM, trained on the ten speakers that are later tested. Our port reached 99.5\,\% accuracy on 3\,s files of the ten enrolled speakers, but a classifier only knows the speakers it was trained on. In the use case we have in mind, a meeting or a classroom, most voices are new.
+
+We therefore changed the task to \emph{open-set, real-time} speaker attribution. While the audio streams in (a microphone or a replayed file), the system labels every 0.25\,s who is speaking; voices it has never heard become ``Speaker 1..$n$'' and can be named by a human after the session, while speakers who recorded a short enrolment are named directly. Instead of the speakers themselves, the system learns from \emph{other} speakers what makes voices different, and then compares windows of the stream with each other.
+
+The constraints of the course shaped the design: classical DSP and machine learning for features, embeddings and clustering (a pretrained neural diarization system such as pyannote~\cite{bredin2020pyannote} is the state of the art but appears only as a reference), causal processing for the live mode, and one code path for the live demo and the evaluation. Our contributions are a streaming pipeline with four embeddings that differ only in how much they learn from background speakers (Sec.~\ref{sec:techniques}), a delayed labelling mode that trades 2\,s of latency for much of the gap between online and offline clustering, and an evaluation on synthetic conversations of unseen speakers and on real meetings, both run through the live code (Sec.~\ref{sec:experiments}).
+
+\textbf{Related work.} Classical diarization systems segment the audio, describe each segment by a statistical speaker model and cluster the segments, mostly offline~\cite{anguera2012diarization}. GMM supervectors adapted from a UBM~\cite{reynolds2000adapted,campbell2006supervector} and PLDA scoring~\cite{prince2007plda,sell2014plda} came from speaker verification. Online systems with GMM-UBM speaker models~\cite{markov2007online,geiger2010online} open a new speaker when no existing model explains a segment well, as our leader--follower clusterer does with embeddings. Offline, spectral clustering of an affinity matrix~\cite{ning2006spectral,wang2018spectral} also estimates the number of speakers.
+
+\section{Techniques}
+\label{sec:techniques}
+
+Fig.~\ref{fig:pipeline} shows the pipeline. Everything that learns from data (the feature normaliser, UBM, LDA and PLDA) is fitted once on \emph{background} speakers who never occur in the tuning or test conversations. At run time only the speaker models of the clusterer change; the thresholds are tuned on separate development speakers.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      x=1cm, y=1cm, font=\scriptsize,
+      blk/.style={draw, rounded corners=1.5pt, align=center, inner sep=2pt, minimum height=0.85cm, text width=1.75cm},
+      fit/.style={blk, draw=cPrimary, line width=1pt},
+      arr/.style={-{Stealth[length=1.6mm]}, line width=0.5pt},
+    ]
+    \node[blk] (au) at (0,0) {Audio\\mic / WAV};
+    \node[fit] (fe) at (2.1,0) {Features\\42-d / 10\,ms};
+    \node[blk] (va) at (2.1,1.25) {VAD (Silero)};
+    \node[blk] (wi) at (4.2,0) {Window\\1.5\,s / 0.25\,s};
+    \node[fit] (em) at (6.3,0) {Embedding\\stats, LDA,\\UBM+LDA (+PLDA)};
+    \node[blk] (cl) at (6.3,-1.45) {Clustering\\online, delayed,\\spectral};
+    \node[blk] (na) at (4.2,-1.45) {Naming\\enrolled voices};
+    \node[blk] (ou) at (2.1,-1.45) {Timeline\\or DER};
+    \draw[arr] (au) -- (fe);
+    \draw[arr] (au) |- (va);
+    \draw[arr] (fe) -- node[right, font=\tiny, align=left] {pitch,\\ZCR} (va);
+    \draw[arr] (fe) -- (wi);
+    \draw[arr] (va) -| (wi);
+    \node[above, font=\tiny] at (3.55,1.25) {speech mask};
+    \draw[arr] (wi) -- (em);
+    \draw[arr] (em) -- (cl);
+    \draw[arr] (cl) -- (na);
+    \draw[arr] (na) -- (ou);
+  \end{tikzpicture}
+  \caption{Streaming pipeline, one step every 0.25\,s. Clustering compares embeddings by cosine similarity or PLDA score. Blue: normaliser, UBM, LDA and PLDA, fitted on background speakers only; clustering and naming thresholds are tuned on development speakers.}
+  \label{fig:pipeline}
+\end{figure}
+
+\subsection{Frame features and speech detection}
+
+The audio is resampled to 16\,kHz and cut into 30\,ms Hamming frames with a 10\,ms hop. Each frame gives 13 MFCCs from 40 mel bands~\cite{davis1980mfcc} with their first and second time derivatives ($\Delta$, $\Delta\Delta$, 9-frame regression), and the pitch from pYIN~\cite{mauch2014pyin} in semitones, its $\Delta$ and the voicing probability, so
+\begin{equation}
+  \vect{x}_t = [\,\vect{c}_t,\ \Delta\vect{c}_t,\ \Delta^2\vect{c}_t,\ p_t,\ \Delta p_t,\ v_t\,] \in \mathbb{R}^{42}.
+\end{equation}
+MFCCs describe the vocal tract, pitch the voice source. Semitones make a rise of the same musical interval equal for low and high voices. Features are computed with librosa~\cite{mcfee2015librosa} in chunks that give identical results for any audio block size, and they are z-scored with the mean and standard deviation of the voiced background frames.
+
+Two masks select the frames. The Silero VAD~\cite{silero2024vad}, run causally on 32\,ms chunks with hysteresis, decides whether a step is speech at all. Within speech, a frame enters the embedding only if pYIN also finds a pitch and its zero-crossing rate is below 0.2: unvoiced frames carry little speaker identity and have no pitch. A window with fewer than 20 such frames keeps the previous label. Silero is the one neural component; it replaced our adaptive energy detector (Sec.~\ref{sec:vad}).
+
+\subsection{Speaker embeddings}
+
+Every 0.25\,s (a \emph{step}), the voiced frames $\vect{X}=\{\vect{x}_t\}$ of the last 1.5\,s are turned into an embedding $\vect{e}$, centred with the background mean and scaled to unit length~\cite{garciaromero2011lengthnorm}. Four methods form a ladder of increasing pretraining:
+
+\textbf{Statistics.} $\vect{s}=[\mathrm{mean}(\vect{X}),\,\mathrm{std}(\vect{X})]\in\mathbb{R}^{84}$: nothing is learned about speakers.
+
+\textbf{LDA.} The same statistics projected by linear discriminant analysis~\cite{fisher1936lda}, fitted on statistics of background windows labelled by speaker. LDA finds the projection $\vect{A}$ that maximises between-speaker relative to within-speaker scatter,
+\begin{equation}
+  \vect{A}^\star = \arg\max_{\vect{A}} \frac{\operatorname{tr}(\vect{A}^\top \vect{S}_B \vect{A})}{\operatorname{tr}(\vect{A}^\top \vect{S}_W \vect{A})},
+  \quad \vect{S}_B \vect{a} = \lambda \vect{S}_W \vect{a},
+\end{equation}
+which keeps at most $S-1=83$ dimensions for $S=84$ speakers. $\vect{S}_W$ is estimated with Ledoit--Wolf shrinkage, which keeps it well conditioned for the high-dimensional supervectors below. It learns which directions separate \emph{people} rather than phonemes.
+
+\textbf{UBM + LDA.} A universal background model, a diagonal-covariance GMM with $K=64$ components fitted by EM on background frames, models speech in general~\cite{reynolds2000adapted}. For each window its means are MAP-adapted~\cite{gauvain1994map} with relevance factor $r=16$:
+\begin{equation}
+  \hat{\boldsymbol\mu}_k = \alpha_k \frac{\sum_t \gamma_{tk}\vect{x}_t}{n_k} + (1-\alpha_k)\boldsymbol\mu_k,
+  \quad \alpha_k = \frac{n_k}{n_k + r},
+\end{equation}
+where $\gamma_{tk}$ is the posterior of component $k$ for frame $t$ and $n_k=\sum_t\gamma_{tk}$. Components that explain few frames stay at the UBM. The offsets $\sqrt{w_k}\,\operatorname{diag}(\boldsymbol\sigma_k)^{-1}(\hat{\boldsymbol\mu}_k-\boldsymbol\mu_k)$, with the UBM weights $w_k$ and standard deviations $\boldsymbol\sigma_k$, are stacked into a supervector of $64\times42=2688$ dimensions~\cite{campbell2006supervector}, whose Euclidean distances approximate a KL divergence between the adapted models. LDA then reduces it to 83 dimensions.
+
+\textbf{UBM + LDA + PLDA.} The same embedding, but two embeddings are compared by a two-covariance PLDA model~\cite{prince2007plda,sell2014plda} instead of the cosine. PLDA models an embedding as a speaker term plus a within-speaker term, both Gaussian, and scores a pair by the log-likelihood ratio of ``same speaker'' against ``different speakers''. It is fitted by EM on the background embeddings with speechbrain~\cite{ravanelli2021speechbrain}; we precompute the closed-form scoring matrices so that a step costs two matrix products. The other components use scikit-learn~\cite{pedregosa2011sklearn}; MAP adaptation and the clusterers are our own.
+
+\subsection{Diarization}
+
+All three modes see the embeddings only through the similarity $s(\cdot,\cdot)$, cosine or PLDA score.
+
+\textbf{Online (leader--follower)}~\cite{hartigan1975clustering,markov2007online,geiger2010online}. Each speaker is represented by the centroid of its embeddings so far. A step joins the most similar speaker if $s\geq\theta$ and updates its centroid; otherwise it may open a new speaker, but only after $c$ consecutive dissimilar steps (\emph{confirm steps}), so that a single odd window does not create a speaker; until then the step keeps the current label. Optionally (a tuned choice), two speakers whose centroids reach $\theta$ are merged. The decision is causal: it uses only the past plus the 70\,ms look-ahead of the feature derivatives.
+
+\textbf{Delayed.} Online labels switch about 1\,s late, because right after a speaker change the 1.5\,s window still holds the previous voice. In the delayed mode the online clusterer runs underneath, with its own tuned $\theta$ and $c$, and builds the speakers, but each step is \emph{shown} 2\,s later: it is then assigned to the speaker whose current centroid is most similar to the window \emph{centred} on the step. By then the centroids have absorbed 2 more seconds of every voice, and the centred window holds less of the previous speaker.
+
+\textbf{Spectral (offline).} After the session, all step embeddings are clustered at once with the refined spectral clustering of Wang et al.~\cite{wang2018spectral,ning2006spectral}: the similarities are min-max scaled to an affinity matrix in $[0,1]$, which is pruned to the top $p$-percentile per row, and the number of speakers is chosen by the eigengap. Each step takes the label of the window centred on it.
+
+\textbf{Naming.} An enrolled speaker records about 15\,s in the live demo; the sum of its step embeddings is its voice print. At each step the online speaker centroids are matched one-to-one to the voice prints by the Hungarian algorithm~\cite{kuhn1955hungarian} on their cosine similarity, and a speaker is named if the similarity exceeds a threshold. Naming only relabels clusters, so it never changes the diarization error.
+
+\section{Experiments and Discussion}
+\label{sec:experiments}
+
+\subsection{Setup}
+
+\textbf{Data.} VCTK 0.92~\cite{yamagishi2019vctk}, microphone 2 only. The speakers are split into 84 background speakers (100 utterances each for pretraining), 12 development and 12 evaluation speakers, all disjoint. From the development and evaluation speakers we render 10 + 10 conversations of 3 speakers each, with 16 turns of 1--3 utterances and pauses of 0.1--0.8\,s, about 2\,min each. These are a \emph{best case}: studio audio, digital silence between turns and no overlap. As \emph{real meetings} we use AMI~\cite{carletta2006ami}: \vamimeetings\ test meetings (10-minute excerpts, 3.9 speakers on average), both the individual headset mix (IHM) and a single distant table microphone (SDM).
+
+\textbf{Protocol.} Thresholds ($\theta$, $c$, merging, spectral $p$) are tuned per mode on the VCTK development conversations by a grid search for the lowest DER and reported on the evaluation conversations; AMI is never used for tuning. The evaluation streams the audio through the same code as the live demo. We report the diarization error rate, $\text{DER}=(\text{missed}+\text{false alarm}+\text{confusion})/\text{speech}$, on the 10\,ms frame grid without a forgiveness collar, after an optimal one-to-one mapping of hypothesis to reference speakers. Missed speech (\vmissed\,\% on VCTK) and false alarm (\vfalsealarm\,\%) come from the VAD and are identical for all embeddings, so the tables compare speaker \emph{confusion}. Overlapping speech in AMI is excluded from scoring, since the system outputs one speaker at a time.
+
+\subsection{Pretraining and latency}
+
+\begin{table}[t]
+  \centering
+  \caption{Speaker confusion (\%) on VCTK evaluation conversations, 1.5\,s window. Last row: full DER (\%) of the PLDA system.}
+  \label{tab:ladder}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Embedding      & Online                    & Delayed                    & Spectral \\
+    \midrule
+    Statistics     & \vconfstatsonline         & \vconfstatsdelayed         & \vconfstatsspectral \\
+    LDA            & \vconfldaonline           & \vconfldadelayed           & \vconfldaspectral \\
+    UBM + LDA      & \vconfubmonline           & \vconfubmdelayed           & \vconfubmspectral \\
+    + PLDA scoring & \textbf{\vconfpldaonline} & \textbf{\vconfpldadelayed} & \textbf{\vconfpldaspectral} \\
+    \midrule
+    DER, PLDA      & \vderpldaonline           & \vderpldadelayed           & \vderpldaspectral \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:ladder} shows that each rung of pretraining lowers the confusion in every mode. LDA, trained on other speakers, removes about a quarter of the online confusion of the raw statistics; the UBM supervector, which describes where a window's speech lies relative to average speech for each acoustic class, lowers it further, most of all in the delayed and spectral modes; PLDA scoring removes about half of what remains online and delayed, while spectral clustering is already near its floor. Latency is the second lever: delaying the label by 2\,s cuts the online confusion by 18--45\,\%, more for the better embeddings, and seeing the whole session lets spectral clustering repair early merges and choose the number of speakers, reaching \vconfpldaspectral\,\% with PLDA. Fig.~\ref{fig:timeline} shows a typical failure of the online mode: two voices that are similar early in the session end up in one speaker and are never split again. The full DER is dominated by the constant missed speech, mostly short gaps between words that the reference counts as speech and Silero does not.
+
+\begin{figure*}[t]
+  \centering
+  \begin{tikzpicture}[x=0.148cm, y=0.36cm]
+    \input{../presentation/data/timeline.tex}
+    \foreach \y/\name in {0/truth, 1/online, 2/delayed, 3/spectral}
+    \node[anchor=east, font=\footnotesize] at (-1,-\y) {\name};
+    \draw[black!60, line width=0.4pt] (0,-3.65) -- (\timelineend,-3.65);
+    \foreach \s in {0,10,...,100} {
+      \draw[black!60, line width=0.4pt] (\s,-3.65) -- (\s,-3.8);
+      \node[anchor=north, font=\scriptsize] at (\s,-3.8) {\s};
+    }
+    \node[anchor=north west, font=\scriptsize] at (\timelineend,-3.8) {s};
+  \end{tikzpicture}
+  \caption{One 3-speaker VCTK evaluation conversation, UBM + LDA, 1.5\,s. Each row's speakers are matched to the true ones, so a colour is one voice in every row. Online merges two voices (amber); the delayed and spectral modes find all three.}
+  \label{fig:timeline}
+\end{figure*}
+
+\subsection{Real meetings}
+
+\begin{table}[t]
+  \centering
+  \caption{Speaker confusion (\%), delayed mode, all models tuned on VCTK. AMI: \vamimeetings\ test meetings, headset (IHM) and distant microphone (SDM).}
+  \label{tab:ami}
+  \begin{tabular}{@{}lccc@{}}
+    \toprule
+    Embedding      & VCTK                       & AMI IHM                      & AMI SDM \\
+    \midrule
+    Statistics     & \vconfstatsdelayed         & \vamistatsdelayedihm         & \vamistatsdelayedsdm \\
+    LDA            & \vconfldadelayed           & \vamildadelayedihm           & \vamildadelayedsdm \\
+    UBM + LDA      & \vconfubmdelayed           & \vamiubmdelayedihm           & \vamiubmdelayedsdm \\
+    + PLDA scoring & \textbf{\vconfpldadelayed} & \textbf{\vamipldadelayedihm} & \textbf{\vamipldadelayedsdm} \\
+    \midrule
+    Missed speech  & \vmissed                   & \vamimissedihm               & \vamimissedsdm \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:ami} moves the same models to real meetings. On headsets the ladder keeps its order, but confusion is 1.7 to 4.6 times higher than on VCTK: speech is spontaneous, turns are short, and the 1.5\,s window often spans two speakers. On the distant microphone, reverberation and a shared channel make all voices look alike, and thresholds tuned on studio audio merge them: the UBM + LDA system misses the number of speakers by \vamicountubmdelayedsdm\ on average (of about four). Labelling all speech as one speaker would give \vamibaseline\,\% confusion; since missed speech is counted as missed, this becomes $(1-0.233)\times\vamibaseline\,\%\approx37\,\%$ on SDM, which is where the three cosine systems end up. Only PLDA scoring still separates speakers there (\vamipldadelayedsdm\,\%). Spectral clustering, best on VCTK, undercounts speakers on AMI and is worse than the delayed mode for all pretrained embeddings (PLDA: \vamipldaspectralihm\,\% and \vamipldaspectralsdm\,\%). On the distant microphone, missed speech also rises from \vamimissedihm\,\% to \vamimissedsdm\,\%, since Silero drops soft and distant speech.
+
+\subsection{Degraded audio and the VAD}
+\label{sec:vad}
+
+\begin{table}[t]
+  \centering
+  \caption{DER (\%) on degraded VCTK evaluation conversations with our energy VAD and with Silero; UBM + LDA, 1.5\,s, delayed, tuned on clean audio.}
+  \label{tab:vad}
+  \begin{tabular}{@{}lcc@{}}
+    \toprule
+    Condition             & Energy VAD                 & Silero \\
+    \midrule
+    Clean                 & \one{\venergyclean}        & \one{\vsileroclean} \\
+    Noise, 15\,dB SNR     & \one{\venergynoiseonefive} & \one{\vsileronoiseonefive} \\
+    Noise, 5\,dB SNR      & \one{\venergynoisefive}    & \one{\vsileronoisefive} \\
+    Reverberant room      & \one{\venergyreverb}       & \one{\vsileroreverb} \\
+    Laptop microphone     & \one{\venergylaptop}       & \one{\vsilerolaptop} \\
+    Room + noise + laptop & \one{\venergyall}          & \one{\vsileroall} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+We degraded the evaluation conversations with simulated rooms (pyroomacoustics), environmental noise from ESC-50~\cite{piczak2015esc} at 15 and 5\,dB SNR, and a laptop microphone chain (filtering and hiss). Our original VAD thresholded the frame energy 12\,dB above an adaptive noise floor. Since the VAD itself changes here, Table~\ref{tab:vad} reports the full DER. Most of the damage came from the VAD: except on the laptop microphone, the energy detector marked 40--73\,\% of the pauses as speech, which counts as false alarm and creates spurious speakers, while Silero keeps false alarms at 2--6\,\% of the pauses. Replacing it lowered the DER in every condition but the laptop microphone, where the energy floor rides on the hiss and instead misses speech, with the same embeddings and clustering. Pretraining on one degraded copy of each background file lowered the delayed DER in most conditions (laptop: \vsilerolaptop\,$\to$\,\vaugmentedlaptop\,\%) but not at 5\,dB SNR, and on clean audio it raised the online DER of the PLDA system (\vderpldaonline\,$\to$\,\vaugderonline\,\%) and made it overcount speakers, so we did not adopt it.
+
+\subsection{Feature dimension}
+
+\begin{table}[t]
+  \centering
+  \caption{Equal error rate (\%) of same-speaker decisions on pairs of 1.5\,s VCTK evaluation windows, by number of MFCCs (each with $\Delta$ and $\Delta\Delta$).}
+  \label{tab:mfcc}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    MFCCs      & 13                        & 20                       & 30                         & 40 \\
+    \midrule
+    Statistics & \one{\veerstatsmonethree} & \one{\veerstatsmtwozero} & \one{\veerstatsmthreezero} & \one{\veerstatsmfourzero} \\
+    LDA        & \one{\veerldamonethree}   & \one{\veerldamtwozero}   & \one{\veerldamthreezero}   & \one{\veerldamfourzero} \\
+    UBM + LDA  & \one{\veerubmmonethree}   & \one{\veerubmmtwozero}   & \one{\veerubmmthreezero}   & \one{\veerubmmfourzero} \\
+    + PLDA     & \one{\veerpldamonethree}  & \one{\veerpldamtwozero}  & \one{\veerpldamthreezero}  & \one{\veerpldamfourzero} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:mfcc} tests the embeddings alone, without clustering: a threshold on the similarity of two single-speaker windows decides ``same speaker?'', and the EER is the error rate where false acceptances equal false rejections. 13 and 20 MFCCs perform alike, but 30 or 40 about \emph{double} the UBM + LDA and PLDA errors. The high coefficients describe fine spectral ripple (harmonics, noise) that changes from frame to frame rather than from speaker to speaker; the 64 UBM components spend their capacity on it, and the supervector grows to 7872 dimensions while LDA still learns from only 84 speakers, so it overfits. We keep 13 MFCCs, as in~\cite{mathworks2026speakerid}, which also keeps the supervector small. The derivatives help PLDA (EER \veerpldadzero\,\% without, \veerpldadtwo\,\% with $\Delta$ and $\Delta\Delta$).
+
+\subsection{Naming enrolled speakers}
+
+Each speaker is enrolled from 10 held-out utterances (about 30\,s), and we score the name shown at the time of each 10\,ms frame of true speech, averaged over five random sets of enrolled speakers. Frames missed by the VAD count as wrong, which bounds the identification rate. The naming threshold is the one with the highest identification rate on development data at most 5\,\% false acceptance. With four evaluation speakers enrolled, the delayed PLDA system shows the correct name for \vcuriddelayedfour\,\% of the speech of enrolled speakers and wrongly names \vcurfadelayedfour\,\% of the speech of the others (UBM + LDA: \vdemoiddelayedfour\,\% / \vdemofadelayedfour\,\%); on unseen speakers it exceeds the 5\,\% target, and it grows with more enrolled speakers (\vcurfadelayedeight\,\% with eight).
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+Open-set, real-time speaker attribution is feasible with classical tools when the embedding is learned from other speakers: each step of pretraining (LDA, the UBM supervector, PLDA scoring) lowers the speaker confusion on unseen voices, from \vconfstatsonline\,\% to \vconfpldaonline\,\% online. Latency is the second lever: a 2\,s delay removes up to 45\,\% of the online confusion, and the offline result (\vconfpldaspectral\,\%) shows how much more waiting can buy. Real meetings are much harder than synthetic conversations, and a distant microphone merges most speakers when the system is tuned on studio audio; a robust VAD matters more than the embedding in noise. The live demo (PLDA, delayed, a phone as microphone) showed the same limit: voices about 1\,m from a laptop microphone merge. Future work would tune and train on real far-field audio, use a VAD that keeps the short gaps inside speech turns, handle overlapping speech, and compare with neural embeddings and end-to-end diarization~\cite{park2022review,bredin2020pyannote}.
+
+\vfill\pagebreak
+
+{\small
+  \bibliographystyle{IEEEbib}
+  \bibliography{refs}
+}
+
+\end{document}
