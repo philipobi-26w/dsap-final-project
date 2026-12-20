@@ -4,6 +4,7 @@ test conversations and for degraded copies of the background files."""
 
 import hashlib
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
@@ -22,15 +23,7 @@ from speakerid.features import (
     save_frames,
     stream_features,
 )
-from speakerid.protocol import (
-    AugmentConfig,
-    Conversation,
-    Degradation,
-    FeatureConfig,
-    FrameFeatures,
-    NoisePool,
-    Utterance,
-)
+from speakerid.protocol import Conversation, FeatureConfig, FrameFeatures, Utterance
 
 # Chance of each stage in a pretraining copy (at least one is applied).
 REVERB_P, NOISE_P, LAPTOP_P = 0.7, 0.8, 0.7
@@ -51,6 +44,42 @@ LAPTOP_HISS_SNR_DB = (35.0, 45.0)
 # ESC-50 clips are padded with digital silence; only their sounding parts mix in.
 CLIP_TOP_DB = 40.0
 BABBLE_TALKERS = (3, 6)
+
+
+@dataclass(frozen=True)
+class Degradation:
+    """The acoustic path of one recording: room, background noise, microphone."""
+
+    # Reverberation time of a simulated shoebox room; None: no room.
+    rt60_s: float | None = None
+    # Distance of each talker from the microphone.
+    distance_m: tuple[float, float] = (1.0, 2.5)
+    # Speech-to-noise ratio of the background noise; None: no noise.
+    snr_db: float | None = None
+    # Band-limited, coloured, compressed and hissing, like a laptop microphone.
+    laptop: bool = False
+
+
+@dataclass(frozen=True)
+class NoisePool:
+    """Where background noise comes from; the pretraining and test pools are
+    disjoint."""
+
+    clips: tuple[Path, ...]  # environmental sounds (ESC-50)
+    babble: tuple[Utterance, ...] = ()  # utterances summed into babble
+
+
+@dataclass(frozen=True)
+class AugmentConfig:
+    """Degraded copies of the background files for pretraining, each with a
+    random room, noise and microphone drawn from these ranges."""
+
+    esc50_root: Path = Path("data/ESC-50")
+    copies: int = 1
+    rt60_s: tuple[float, float] = (0.2, 0.9)
+    distance_m: tuple[float, float] = (0.5, 3.0)
+    snr_db: tuple[float, float] = (5.0, 20.0)
+    seed: int = 0
 
 
 class _Talk(NamedTuple):

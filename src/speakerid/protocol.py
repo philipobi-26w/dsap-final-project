@@ -20,7 +20,6 @@ Training (``training.train``: one model per method and window)
 Streaming (``streaming.Diarizer``; the live demo and the testing share it)
     features.StreamingFeatures  audio blocks -> FrameFeatures (causal chunks)
     vad.SileroVad               audio samples, FrameFeatures -> VadMasks
-                                (the energy Vad is kept for the VAD experiment)
     streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
                                 (one embedding per step over a sliding window)
     diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
@@ -44,14 +43,6 @@ the dev conversations tune the model, the eval ones are reported)
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
                                 (testing.score_mode) => one row per mode
-
-Worse audio (``augment``; the audio-quality experiment)
-    augment.degrade_conversation
-                                Conversation, Degradation, NoisePool -> audio
-                                (a simulated room, noise, a laptop microphone)
-    augment.stream_degraded     Conversations, Degradation -> FrameFeatures
-    augment.extract_augmented   background Utterances, AugmentConfig
-                                -> FrameFeatures of degraded copies
 
 Enrolment (``enrolment``; ``training.tune_enrolment`` tunes the naming
 thresholds, ``testing.evaluate_enrolment`` measures them)
@@ -111,46 +102,7 @@ class SpeakerGroups:
     eval: tuple[str, ...]
 
 
-# --- augment: worse audio on purpose ------------------------------------------
-
-
-@dataclass(frozen=True)
-class Degradation:
-    """The acoustic path of one recording: room, background noise, microphone."""
-
-    # Reverberation time of a simulated shoebox room; None: no room.
-    rt60_s: float | None = None
-    # Distance of each talker from the microphone.
-    distance_m: tuple[float, float] = (1.0, 2.5)
-    # Speech-to-noise ratio of the background noise; None: no noise.
-    snr_db: float | None = None
-    # Band-limited, coloured, compressed and hissing, like a laptop microphone.
-    laptop: bool = False
-
-
-@dataclass(frozen=True)
-class NoisePool:
-    """Where background noise comes from; the pretraining and test pools are
-    disjoint."""
-
-    clips: tuple[Path, ...]  # environmental sounds (ESC-50)
-    babble: tuple[Utterance, ...] = ()  # utterances summed into babble
-
-
-@dataclass(frozen=True)
-class AugmentConfig:
-    """Degraded copies of the background files for pretraining, each with a
-    random room, noise and microphone drawn from these ranges."""
-
-    esc50_root: Path = Path("data/ESC-50")
-    copies: int = 1
-    rt60_s: tuple[float, float] = (0.2, 0.9)
-    distance_m: tuple[float, float] = (0.5, 3.0)
-    snr_db: tuple[float, float] = (5.0, 20.0)
-    seed: int = 0
-
-
-# --- features: per-frame MFCC, pitch, ZCR, energy -----------------------------
+# --- features: per-frame MFCC, pitch, voicing, ZCR ----------------------------
 
 
 @dataclass(frozen=True)
@@ -188,7 +140,6 @@ class FrameFeatures:
     pitch_delta: NDArray[np.float64]  # (n_frames,), semitones per frame
     voicing: NDArray[np.float64]  # (n_frames,), pYIN's voicing probability
     zcr: NDArray[np.float64]  # (n_frames,), crossings per sample
-    energy: NDArray[np.float64]  # (n_frames,), sum of squared windowed samples
 
     @property
     def n_frames(self) -> int:
@@ -200,29 +151,19 @@ class FrameFeatures:
 
 @dataclass(frozen=True)
 class VadConfig:
-    # Speech detection: the pretrained Silero VAD on the audio (default), or
-    # an energy threshold over a running noise floor (kept for the VAD
-    # comparison in experiments/vad.py). Voiced frames are pitched and not
-    # noise-like under either; with Silero they must also be speech.
-    method: Literal["silero", "energy"] = "silero"
-    # Energy method only: a frame needs this much energy above the noise
-    # floor. The floor is relative, so the VAD survives a different gain.
-    margin_db: float = 12.0
-    floor_quantile: float = 0.05
-    history_s: float = 20.0
-    # ZCR is crossings per sample, independent of scale (MathWorks' 0.2).
-    # None: voiced frames need a pitch only.
+    # A voiced frame has fewer crossings per sample than this (MathWorks' 0.2;
+    # independent of scale). None: voiced frames need a pitch only.
     max_zcr: float | None = 0.2
-    # Silero only: speech starts at this speech probability and ends below
-    # speech_off (hysteresis; experiments/vad.py measured 0.5 / 0.35).
+    # Speech starts at this Silero speech probability and ends below
+    # speech_off (hysteresis).
     speech_on: float = 0.5
     speech_off: float = 0.35
 
 
 class VadMasks(NamedTuple):
-    # Loud enough to count as speech: decides speech vs silence on the timeline.
+    # Decides speech vs silence on the timeline.
     speech: NDArray[np.bool_]
-    # Pitched and not noise-like: the frames that are embedded.
+    # Speech, pitched and not noise-like: the frames that are embedded.
     voiced: NDArray[np.bool_]
 
 
@@ -392,14 +333,13 @@ class Conversation:
 @dataclass(frozen=True)
 class Recordings:
     """Conversations of one speaker group, streamed to features, with the true
-    speaker of every frame ("" in pauses) and the waveform behind every
-    frames tuple (the Silero VAD runs on it; empty where only features were
-    kept, which the energy VAD does not mind)."""
+    speaker of every frame ("" in pauses) and the waveforms, which the VAD
+    runs on."""
 
     conversations: tuple[Conversation, ...]
     frames: tuple[FrameFeatures, ...]
     truth: tuple[NDArray[np.str_], ...]
-    audio: tuple[NDArray[np.float32], ...] = ()
+    audio: tuple[NDArray[np.float32], ...]
 
 
 # --- evaluation: diarization error rate ---------------------------------------

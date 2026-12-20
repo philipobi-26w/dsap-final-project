@@ -30,9 +30,9 @@ from speakerid.protocol import (
     VadConfig,
     VadMasks,
 )
-from speakerid.vad import SileroVad, Vad, stack_features
+from speakerid.vad import SileroVad, stack_features
 
-# A step counts as speech when at least half of its frames are loud enough.
+# A step counts as speech when at least half of its frames are speech.
 MIN_STEP_SPEECH = 0.5
 
 
@@ -41,49 +41,23 @@ class StepEmbedder:
     frames and, in speech, embeds the voiced frames of the last ``window_s``
     seconds, z-scored with the background statistics."""
 
-    def __init__(
-        self, embedder: Embedder, *, features: FeatureConfig, vad: VadConfig
-    ) -> None:
+    def __init__(self, embedder: Embedder, *, hop_s: float) -> None:
         config = embedder.config
         self._embedder = embedder
-        # Models saved before VadConfig.method existed used the energy VAD.
-        method = getattr(vad, "method", "energy")
-        self._silero_vad = SileroVad(vad, features) if method == "silero" else None
-        self._energy_vad = Vad(vad, features) if method == "energy" else None
-        self._hop_s = features.hop_s
-        self._step = max(1, round(config.step_s / features.hop_s))
-        self._window = max(self._step, round(config.window_s / features.hop_s))
+        self._hop_s = hop_s
+        self._step = max(1, round(config.step_s / hop_s))
+        self._window = max(self._step, round(config.window_s / hop_s))
         self._rows: deque[tuple[int, NDArray[np.float64]]] = deque()
         # Speech flags of the frames from the start of the next step on.
         self._speech = np.empty(0, dtype=bool)
         self._n_frames = 0
         self._next_end = self._step
 
-    def push(
-        self,
-        frames: FrameFeatures,
-        masks: VadMasks | None = None,
-        audio: NDArray[np.float32] | None = None,
-    ) -> list[Step]:
-        """``masks``, if given, replace the built-in VAD's (e.g. from a VAD
-        that runs on the audio); otherwise the built-in VAD masks ``frames``,
-        the Silero VAD after seeing ``audio`` — the block it came from, which
-        may hold more audio than ``frames`` covers, as the features lag it."""
-        if masks is None:
-            if self._silero_vad is not None:
-                if audio is not None:
-                    self._silero_vad.push_audio(audio)
-                masks = self._silero_vad.masks(frames)
-            elif self._energy_vad is not None:
-                masks = self._energy_vad.masks(frames)
-            else:  # pragma: no cover - method is always one of the two
-                msg = "StepEmbedder without a VAD"
-                raise AssertionError(msg)
+    def push(self, frames: FrameFeatures, masks: VadMasks) -> list[Step]:
         self._speech = np.concatenate([self._speech, masks.speech])
-        mask = masks.voiced
-        if mask.any():
-            rows = self._embedder.normalise(stack_features(frames, mask))
-            indices = self._n_frames + np.flatnonzero(mask)
+        if masks.voiced.any():
+            rows = self._embedder.normalise(stack_features(frames, masks.voiced))
+            indices = self._n_frames + np.flatnonzero(masks.voiced)
             self._rows.extend(zip(indices.tolist(), rows, strict=True))
         self._n_frames += frames.n_frames
         steps = []
@@ -91,20 +65,6 @@ class StepEmbedder:
             steps.append(self._emit(self._next_end))
             self._next_end += self._step
         return steps
-
-    def finish(self) -> None:
-        """End of the audio stream: let the Silero VAD decide its last chunk.
-        Call before pushing the final frames (StreamingFeatures.flush), whose
-        centres may sit in that chunk."""
-        if self._silero_vad is not None:
-            self._silero_vad.finish()
-
-    def push_audio(self, audio: NDArray[np.float32]) -> None:
-        """Feed the Silero VAD audio ahead of the frames from it (the energy
-        VAD needs none). A whole recording's audio goes in before its frames
-        are pushed, so the last chunk is decided by finish()."""
-        if self._silero_vad is not None:
-            self._silero_vad.push_audio(audio)
 
     def flush(self) -> list[Step]:
         """The last, partial step."""
@@ -129,33 +89,19 @@ class StepEmbedder:
 
 def embed_steps(
     frames: FrameFeatures,
+    audio: NDArray[np.float32],
     embedder: Embedder,
     *,
     features: FeatureConfig,
     vad: VadConfig,
-    masks: VadMasks | None = None,
-    audio: NDArray[np.float32] | None = None,
 ) -> list[Step]:
-    """Steps of a whole recording, exactly as the live stream produces them.
-    The Silero VAD (the default) runs on ``audio``, the waveform behind
-    ``frames``; ``masks`` overrides it, as in StepEmbedder.push."""
-    if (
-        masks is None
-        and audio is None
-        and frames.n_frames
-        and getattr(vad, "method", "energy") == "silero"
-    ):
-        msg = (
-            "the Silero VAD needs the recording's audio: pass audio=... "
-            "(recordings from testing.load_recordings carry it)"
-        )
-        raise ValueError(msg)
-    stepper = StepEmbedder(embedder, features=features, vad=vad)
-    if masks is None and audio is not None:
-        stepper.push_audio(audio)
-        stepper.finish()
-    steps = stepper.push(frames, masks)
-    return steps + stepper.flush()
+    """Steps of a whole recording, exactly as the live stream produces them,
+    from its ``audio`` (for the VAD) and the ``frames`` extracted from it."""
+    silero = SileroVad(vad, features)
+    silero.push_audio(audio)
+    silero.finish()
+    stepper = StepEmbedder(embedder, hop_s=features.hop_s)
+    return stepper.push(frames, silero.masks(frames)) + stepper.flush()
 
 
 class Diarizer:
@@ -173,9 +119,8 @@ class Diarizer:
     ) -> None:
         self.model = model
         self._features = StreamingFeatures(model.features)
-        self._stepper = StepEmbedder(
-            model.embedder, features=model.features, vad=model.vad
-        )
+        self._vad = SileroVad(model.vad, model.features)
+        self._stepper = StepEmbedder(model.embedder, hop_s=model.features.hop_s)
         similarity = model.embedder.similarity
         clustering = model.clustering
         self._delayed: DelayedClusterer | None = None
@@ -202,11 +147,12 @@ class Diarizer:
         return self.steps[-1].end_s if self.steps else 0.0
 
     def push(self, samples: NDArray[np.float32]) -> None:
-        self._add(self._stepper.push(self._features.push(samples), audio=samples))
+        self._vad.push_audio(samples)
+        self._embed(self._features.push(samples))
 
     def finish(self) -> None:
-        self._stepper.finish()
-        self._add(self._stepper.push(self._features.flush()))
+        self._vad.finish()
+        self._embed(self._features.flush())
         self._add(self._stepper.flush())
         if self._delayed is not None:
             self.labels += self._delayed.finish()
@@ -240,6 +186,9 @@ class Diarizer:
         return to_spans(
             self.steps[: len(self.labels)], self.labels, self.names | (names or {})
         )
+
+    def _embed(self, frames: FrameFeatures) -> None:
+        self._add(self._stepper.push(frames, self._vad.masks(frames)))
 
     def _add(self, steps: Sequence[Step]) -> None:
         for step in steps:

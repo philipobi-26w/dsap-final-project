@@ -65,8 +65,7 @@ def load_recordings(speakers: tuple[str, ...], config: ExperimentConfig) -> Reco
         frame_truth(c, f.n_frames, config.features.hop_s)
         for c, f in zip(conversations, frames, strict=True)
     )
-    # The waveforms behind the features, rendered again (the feature cache
-    # holds no audio): the Silero VAD runs on them.
+    # The VAD runs on the waveforms, which the feature cache does not hold.
     audio = tuple(
         joblib.Parallel(n_jobs=-1)(
             joblib.delayed(render)(c, config.features.sample_rate)
@@ -84,20 +83,9 @@ def embed_recordings(
     vad: VadConfig,
 ) -> list[list[Step]]:
     """The steps of every recording, as the live stream produces them."""
-    audios: tuple[NDArray[np.float32] | None, ...] = recordings.audio or (
-        (None,) * len(recordings.frames)
-    )
-    if len(audios) != len(recordings.frames):
-        msg = (
-            f"recordings carry {len(audios)} waveforms for "
-            f"{len(recordings.frames)} feature tuples"
-        )
-        raise ValueError(msg)
     tasks = (
-        joblib.delayed(embed_steps)(
-            frames, embedder, features=features, vad=vad, audio=audio
-        )
-        for frames, audio in zip(recordings.frames, audios, strict=True)
+        joblib.delayed(embed_steps)(frames, audio, embedder, features=features, vad=vad)
+        for frames, audio in zip(recordings.frames, recordings.audio, strict=True)
     )
     return list(joblib.Parallel(n_jobs=-1)(tasks))
 
@@ -242,10 +230,10 @@ def enrol_group(
             speaker,
             embed_steps(
                 f,
+                a,
                 model.embedder,
                 features=model.features,
                 vad=model.vad,
-                audio=a,
             ),
         )
         for speaker, f, a in zip(held_out, frames, audio, strict=True)

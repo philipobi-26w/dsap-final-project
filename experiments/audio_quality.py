@@ -9,14 +9,6 @@ fixed degradations (other rooms, ESC-50 folds 4-5). Thresholds are tuned once
 on the pooled dev conversations of all conditions (the condition is unknown
 live), and for comparison on clean dev only. Also reports the EER of
 single-speaker windows within each conversation.
-
-``--vad`` picks the speech detector (default Silero, as deployed; ``energy``
-with ``--methods ubm plda --windows 1.5 3`` reproduces the first run, in
-``data/experiments/audio-quality``). By default only the pinned setting
-(plda, 1.5 s) is fitted.
-
-``--real DIR`` adds each ``*.wav`` there with an Audacity label file of the
-same name (``start<TAB>end<TAB>speaker`` per line) as a scored-only condition.
 """
 
 import argparse
@@ -26,47 +18,33 @@ from itertools import product
 from pathlib import Path
 
 import joblib
-import matplotlib as mpl
-
-mpl.use("Agg")
-import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
-import soundfile as sf
-from numpy.typing import NDArray
-
-from speakerid.augment import (
+from augment import (
+    AugmentConfig,
+    Degradation,
+    NoisePool,
     degrade_conversation,
     esc50_clips,
     extract_augmented,
     stream_degraded,
 )
-from speakerid.conversations import frame_truth, render
-from speakerid.data import list_utterances, load_audio, split_speakers
+from eer import conversation_eer
+
+from speakerid.conversations import frame_truth
+from speakerid.data import list_utterances, split_speakers
 from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
-from speakerid.evaluation import conversation_eer
-from speakerid.features import stream_features
 from speakerid.protocol import (
+    EMBEDDING_METHODS,
     MODES,
-    AugmentConfig,
-    Conversation,
-    Degradation,
     ExperimentConfig,
-    FeatureConfig,
-    NoisePool,
     Recordings,
     SpeakerGroups,
-    Step,
     VoicedFrames,
 )
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import load_background, tune_clustering
 
-RESULTS_DIRS = {
-    "energy": Path("data/experiments/audio-quality"),
-    "silero": Path("data/experiments/audio-quality-silero"),
-}
-EXAMPLES_DIR = Path("data/scratch/audio-quality")
+RESULTS_DIR = Path("data/experiments/audio-quality-silero-ubm")
 
 CONDITIONS = {
     "clean": Degradation(),
@@ -80,8 +58,6 @@ TRAIN_FOLDS, TEST_FOLDS = (1, 2, 3), (4, 5)
 # Seeds the test rooms, noise and microphones (pretraining copies use
 # AugmentConfig.seed and their own hashes).
 TEST_SEED = 1
-METHODS = ("plda",)
-WINDOWS_S = (1.5,)
 
 
 def degraded(
@@ -89,11 +65,8 @@ def degraded(
     degradation: Degradation,
     pool: NoisePool,
     config: ExperimentConfig,
-    *,
-    with_audio: bool = False,
 ) -> Recordings:
-    """The clean recordings through ``degradation``; ``with_audio`` also keeps
-    the degraded waveforms (the Silero VAD needs them)."""
+    """The clean recordings through ``degradation``."""
     if degradation == Degradation():
         return clean
     frames = stream_degraded(
@@ -108,21 +81,13 @@ def degraded(
         frame_truth(c, f.n_frames, config.features.hop_s)
         for c, f in zip(clean.conversations, frames, strict=True)
     )
-    audio = ()
-    if with_audio:
-        audio = tuple(
-            joblib.Parallel(n_jobs=-1)(
-                joblib.delayed(degrade_conversation)(
-                    c,
-                    degradation,
-                    pool,
-                    config.features.sample_rate,
-                    seed=TEST_SEED,
-                )
-                for c in clean.conversations
-            )
+    audio = joblib.Parallel(n_jobs=-1)(
+        joblib.delayed(degrade_conversation)(
+            c, degradation, pool, config.features.sample_rate, seed=TEST_SEED
         )
-    return Recordings(clean.conversations, frames, truth, audio)
+        for c in clean.conversations
+    )
+    return Recordings(clean.conversations, frames, truth, tuple(audio))
 
 
 def pooled(parts: Sequence[Recordings]) -> Recordings:
@@ -130,61 +95,8 @@ def pooled(parts: Sequence[Recordings]) -> Recordings:
         tuple(c for p in parts for c in p.conversations),
         tuple(f for p in parts for f in p.frames),
         tuple(t for p in parts for t in p.truth),
-        # Waveforms only if every part has them (else the energy VAD is used).
-        tuple(a for p in parts for a in p.audio) if all(p.audio for p in parts) else (),
+        tuple(a for p in parts for a in p.audio),
     )
-
-
-def label_truth(labels: Path, n_frames: int, hop_s: float) -> NDArray[np.str_]:
-    table = pd.read_csv(
-        labels, sep="\t", header=None, names=["start_s", "end_s", "speaker"]
-    )
-    centres = np.arange(n_frames) * hop_s
-    truth = np.full(n_frames, "", dtype=f"<U{table['speaker'].str.len().max()}")
-    for start_s, end_s, speaker in zip(
-        table["start_s"], table["end_s"], table["speaker"], strict=True
-    ):
-        truth[(centres >= start_s) & (centres < end_s)] = speaker
-    return truth
-
-
-def real_recordings(directory: Path, features: FeatureConfig) -> Recordings:
-    """Labelled real recordings; they have no Conversation layout."""
-    frames, truth, audio = [], [], []
-    for wav in sorted(directory.glob("*.wav")):
-        signal = load_audio(wav, features.sample_rate)
-        f = stream_features(signal, features)
-        frames.append(f)
-        truth.append(label_truth(wav.with_suffix(".txt"), f.n_frames, features.hop_s))
-        audio.append(signal)
-    if not frames:
-        msg = f"no .wav files in {directory}"
-        raise FileNotFoundError(msg)
-    return Recordings((), tuple(frames), tuple(truth), tuple(audio))
-
-
-def save_examples(
-    conversation: Conversation, pool: NoisePool, features: FeatureConfig
-) -> None:
-    """Each condition of one conversation as WAV, and their spectrograms."""
-    EXAMPLES_DIR.mkdir(parents=True, exist_ok=True)
-    rate = features.sample_rate
-    figure, axes = plt.subplots(len(CONDITIONS), 1, figsize=(10, 2 * len(CONDITIONS)))
-    for axis, (name, degradation) in zip(axes, CONDITIONS.items(), strict=True):
-        audio = (
-            render(conversation, rate)
-            if degradation == Degradation()
-            else degrade_conversation(
-                conversation, degradation, pool, rate, seed=TEST_SEED
-            )
-        )
-        sf.write(EXAMPLES_DIR / f"{name}.wav", audio, rate)
-        excerpt = audio[: 20 * rate]
-        axis.specgram(excerpt, NFFT=512, Fs=rate, noverlap=384, cmap="magma")
-        axis.set_ylabel(name)
-    figure.tight_layout()
-    figure.savefig(EXAMPLES_DIR / "spectrograms.png", dpi=80)
-    plt.close(figure)
 
 
 def augmented_copies(
@@ -217,30 +129,22 @@ def augmented_copies(
     return copies
 
 
-def concat_steps(parts: Sequence[list[list[Step]]]) -> list[list[Step]]:
-    return [s for part in parts for s in part]
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--real", type=Path, help="folder of labelled recordings")
-    parser.add_argument("--vad", choices=["silero", "energy"], default="silero")
-    parser.add_argument("--methods", nargs="+", default=list(METHODS))
-    parser.add_argument("--windows", nargs="+", type=float, default=list(WINDOWS_S))
-    parser.add_argument("--results-dir", type=Path)
+    parser.add_argument(
+        "--methods", nargs="+", choices=EMBEDDING_METHODS, default=["ubm"]
+    )
+    parser.add_argument("--windows", nargs="+", type=float, default=[1.5])
+    parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     args = parser.parse_args()
 
-    results_dir: Path = args.results_dir or RESULTS_DIRS[args.vad]
+    results_dir: Path = args.results_dir
     results_dir.mkdir(parents=True, exist_ok=True)
-    config = replace(
-        ExperimentConfig(), vad=replace(ExperimentConfig().vad, method=args.vad)
-    )
-    with_audio = args.vad == "silero"
-    augment = AugmentConfig()
+    config = ExperimentConfig()
     hop_s = config.features.hop_s
     groups = split_speakers(config.data)
 
-    test_pool = NoisePool(esc50_clips(augment.esc50_root, TEST_FOLDS))
+    test_pool = NoisePool(esc50_clips(AugmentConfig().esc50_root, TEST_FOLDS))
 
     clean_background = load_background(config, groups)
     backgrounds = {
@@ -254,13 +158,8 @@ def main() -> None:
         clean = load_recordings(speakers, config)
         for condition, degradation in CONDITIONS.items():
             recordings[group, condition] = degraded(
-                clean, degradation, test_pool, config, with_audio=with_audio
+                clean, degradation, test_pool, config
             )
-    save_examples(
-        recordings["eval", "clean"].conversations[0], test_pool, config.features
-    )
-    if args.real is not None:
-        recordings["real", "real"] = real_recordings(args.real, config.features)
 
     der_rows, eer_rows = [], []
     for model, background in backgrounds.items():
@@ -278,7 +177,7 @@ def main() -> None:
             tunings = {
                 "pooled": tune_clustering(
                     embedder,
-                    concat_steps([steps[k] for k in dev_keys]),
+                    [s for k in dev_keys for s in steps[k]],
                     pooled([recordings[k] for k in dev_keys]),
                     config,
                 ),

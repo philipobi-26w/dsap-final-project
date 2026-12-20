@@ -1,131 +1,105 @@
 """Does a pretrained VAD (Silero) fix the speech detection on bad audio?
 
-The audio-quality experiment found that noise, reverberation and a laptop
-microphone break the VAD before the embedding: the energy margin over the
-noise floor misses speech, and the ZCR < 0.2 rule drops most voiced frames
-after a high-pass and hiss. Four VADs, all with the clean-pretrained model:
+Noise, reverberation and a laptop microphone break an energy VAD before the
+embedding: the energy margin over the noise floor misses speech, and the
+ZCR < 0.2 rule drops most voiced frames after a high-pass and hiss. Four VADs,
+all with the clean-pretrained model:
 
-    energy        energy over the noise floor; voiced = pitch & ZCR (default)
+    energy        energy over the noise floor; voiced = pitch & ZCR
     energy-nozcr  energy over the noise floor; voiced = pitch
-    silero        Silero speech;  voiced = pitch & ZCR & Silero speech
-    silero-nozcr  Silero speech;  voiced = pitch & Silero speech
+    silero        Silero speech; voiced = pitch & ZCR & Silero (the pipeline's VAD)
+    silero-nozcr  Silero speech; voiced = pitch & Silero
 
-The background speakers' voiced frames follow the same ZCR rule. Silero runs
-causally, chunk by chunk (32 ms) with its state, on the same audio as the
-features. Test conditions, seeds and tuning are those of audio_quality.py.
+The background speakers' voiced frames follow the same ZCR rule. Test
+conditions, seeds and tuning are those of audio_quality.py.
 """
 
 import argparse
-import time
 from dataclasses import replace
 from itertools import product
 from pathlib import Path
 
 import joblib
+import librosa
 import numpy as np
 import pandas as pd
-import torch
-from audio_quality import CONDITIONS, TEST_FOLDS, TEST_SEED, degraded, pooled
+from audio_quality import CONDITIONS, TEST_FOLDS, degraded, pooled
+from augment import AugmentConfig, NoisePool, esc50_clips
 from numpy.typing import NDArray
-from silero_vad import load_silero_vad
+from scipy.signal import get_window
 
-from speakerid.augment import degrade_conversation, esc50_clips
-from speakerid.conversations import render
 from speakerid.data import split_speakers
 from speakerid.embedding import fit_embedder, fit_ubm
+from speakerid.features import CHUNK_FRAMES
 from speakerid.protocol import (
     MODES,
-    AugmentConfig,
-    Conversation,
-    Degradation,
     Embedder,
     ExperimentConfig,
+    FeatureConfig,
     FrameFeatures,
-    NoisePool,
     Recordings,
     Step,
     VadConfig,
     VadMasks,
 )
-from speakerid.streaming import embed_steps
+from speakerid.streaming import StepEmbedder
 from speakerid.testing import load_recordings, score_mode
 from speakerid.training import load_background, tune_clustering
-from speakerid.vad import Vad, voiced
+from speakerid.vad import SileroVad, voiced
 
 RESULTS_DIR = Path("data/experiments/vad")
 
 VARIANTS = ("energy", "energy-nozcr", "silero", "silero-nozcr")
 SETTINGS = (("ubm", 1.5), ("plda", 3.0))
-# Silero's streaming chunk at 16 kHz and its own hysteresis (speech starts at
-# a probability of 0.5 and ends below 0.35).
-CHUNK = 512
-SPEECH_ON, SPEECH_OFF = 0.5, 0.35
+
+# The energy VAD: speech is this far above the noise floor, a low quantile of
+# the recent frame energies. The floor makes it independent of the gain.
+MARGIN_DB = 12.0
+FLOOR_QUANTILE = 0.05
+HISTORY_S = 20.0
+# Digital silence would give -inf dB; clamp it to a level no microphone reaches.
+SILENCE_DB = -120.0
 
 
-# One model per worker process, loaded on first use. (A functools.cache
-# wrapper defined in __main__ cannot be sent to joblib's workers.)
-_models: list[torch.jit.ScriptModule] = []
+def energy_db(audio: NDArray[np.float32], config: FeatureConfig) -> NDArray[np.float64]:
+    """Short-time energy on the frame grid of ``features.extract_features``."""
+    n = config.frame_length
+    window = get_window("hamming", n, fftbins=True)
+    frames = librosa.util.frame(
+        np.pad(audio, n // 2), frame_length=n, hop_length=config.hop_length
+    )
+    energy = np.sum((frames * window[:, np.newaxis]) ** 2, axis=0)
+    return np.maximum(10 * np.log10(energy + 1e-30), SILENCE_DB)
 
 
-def _silero() -> torch.jit.ScriptModule:
-    if not _models:
-        torch.set_num_threads(1)
-        _models.append(load_silero_vad())
-    return _models[0]
+def energy_speech(
+    audio: NDArray[np.float32], config: FeatureConfig
+) -> NDArray[np.bool_]:
+    """Causal energy VAD; the floor is updated once per feature chunk."""
+    level = energy_db(audio, config)
+    history = round(HISTORY_S / config.hop_s)
+    speech = np.empty(len(level), dtype=bool)
+    for start in range(0, len(level), CHUNK_FRAMES):
+        recent = level[max(0, start + 1 - history) : start + 1]
+        chunk = slice(start, start + CHUNK_FRAMES)
+        speech[chunk] = level[chunk] > np.quantile(recent, FLOOR_QUANTILE) + MARGIN_DB
+    return speech
 
 
-def silero_speech(
-    audio: NDArray[np.float32], n_frames: int, sample_rate: int, hop_s: float
-) -> tuple[NDArray[np.bool_], float]:
-    """Silero's decision for every frame (the chunk holding the frame's
-    centre), and the seconds it took."""
-    start = time.perf_counter()
-    model = _silero()
-    model.reset_states()
-    n_chunks = max(1, len(audio) // CHUNK)
-    decisions = np.zeros(n_chunks, dtype=bool)
-    speaking = False
-    with torch.no_grad():
-        for i in range(n_chunks):
-            chunk = torch.from_numpy(audio[i * CHUNK : (i + 1) * CHUNK].copy())
-            if len(chunk) < CHUNK:
-                break
-            p = float(model(chunk, sample_rate))
-            speaking = p >= (SPEECH_OFF if speaking else SPEECH_ON)
-            decisions[i] = speaking
-    centres = np.arange(n_frames) * round(hop_s * sample_rate)
-    chunk_of = np.minimum(centres // CHUNK, n_chunks - 1)
-    return decisions[chunk_of], time.perf_counter() - start
-
-
-def condition_audio(
-    conversation: Conversation, degradation: Degradation, pool: NoisePool, rate: int
-) -> NDArray[np.float32]:
-    if degradation == Degradation():
-        return render(conversation, rate)
-    return degrade_conversation(conversation, degradation, pool, rate, seed=TEST_SEED)
-
-
-def _silero_task(
-    conversation: Conversation,
-    degradation: Degradation,
-    pool: NoisePool,
-    n_frames: int,
-    rate: int,
-    hop_s: float,
-) -> tuple[NDArray[np.bool_], float, float]:
-    audio = condition_audio(conversation, degradation, pool, rate)
-    speech, seconds = silero_speech(audio, n_frames, rate, hop_s)
-    return speech, seconds, len(audio) / rate
-
-
-def masks_for(
-    variant: str, frames: FrameFeatures, silero: NDArray[np.bool_], vad: VadConfig
-) -> VadMasks | None:
-    """None: the built-in energy VAD of StepEmbedder."""
+def variant_masks(
+    variant: str,
+    frames: FrameFeatures,
+    audio: NDArray[np.float32],
+    vad: VadConfig,
+    features: FeatureConfig,
+) -> VadMasks:
     if variant.startswith("energy"):
-        return None
-    return VadMasks(speech=silero, voiced=voiced(frames, vad) & silero)
+        speech = energy_speech(audio, features)[: frames.n_frames]
+        return VadMasks(speech=speech, voiced=voiced(frames, vad))
+    silero = SileroVad(vad, features)
+    silero.push_audio(audio)
+    silero.finish()
+    return silero.masks(frames)
 
 
 def vad_config(variant: str, config: ExperimentConfig) -> VadConfig:
@@ -134,88 +108,49 @@ def vad_config(variant: str, config: ExperimentConfig) -> VadConfig:
     )
 
 
-def steps_of(
-    recordings: Recordings,
-    silero: list[NDArray[np.bool_]],
-    variant: str,
-    embedder: Embedder,
-    config: ExperimentConfig,
-) -> list[list[Step]]:
+def recording_masks(
+    recordings: Recordings, variant: str, config: ExperimentConfig
+) -> list[VadMasks]:
     vad = vad_config(variant, config)
     tasks = (
-        joblib.delayed(embed_steps)(
-            f,
-            embedder,
-            features=config.features,
-            vad=vad,
-            masks=masks_for(variant, f, s, vad),
-        )
-        for f, s in zip(recordings.frames, silero, strict=True)
+        joblib.delayed(variant_masks)(variant, f, a, vad, config.features)
+        for f, a in zip(recordings.frames, recordings.audio, strict=True)
     )
     return list(joblib.Parallel(n_jobs=-1)(tasks))
 
 
-def check_masks_seam(
-    recordings: Recordings, embedder: Embedder, config: ExperimentConfig
-) -> None:
-    """Passing the built-in VAD's own masks gives the same steps."""
-    frames = recordings.frames[0]
-    own = Vad(config.vad, config.features).masks(frames)
-    a = embed_steps(frames, embedder, features=config.features, vad=config.vad)
-    b = embed_steps(
-        frames, embedder, features=config.features, vad=config.vad, masks=own
-    )
-    same = len(a) == len(b) and all(
-        x.speech == y.speech
-        and (
-            (x.embedding is None and y.embedding is None)
-            or (
-                x.embedding is not None
-                and y.embedding is not None
-                and np.array_equal(x.embedding, y.embedding)
-            )
-        )
-        for x, y in zip(a, b, strict=True)
-    )
-    if not same:
-        msg = "steps differ with the VAD's own masks passed in"
-        raise AssertionError(msg)
-    print("mask seam checked", flush=True)
+def masked_steps(
+    frames: FrameFeatures, masks: VadMasks, embedder: Embedder, hop_s: float
+) -> list[Step]:
+    """``streaming.embed_steps`` with given masks."""
+    stepper = StepEmbedder(embedder, hop_s=hop_s)
+    return stepper.push(frames, masks) + stepper.flush()
 
 
-def vad_rows(
-    recordings: Recordings,
-    silero: list[NDArray[np.bool_]],
-    config: ExperimentConfig,
-) -> list[dict[str, float | str]]:
-    """Per variant, pooled over the recordings: the share of talk its speech
-    mask misses, the share of pauses it calls speech, and the share of talk
-    with frames that get embedded."""
-    rows = []
-    for variant in VARIANTS:
-        vad = vad_config(variant, config)
-        talk = missed = pause = false_alarm = embedded = 0
-        for frames, truth, s in zip(
-            recordings.frames, recordings.truth, silero, strict=True
-        ):
-            masks = masks_for(variant, frames, s, vad) or Vad(
-                vad, config.features
-            ).masks(frames)
-            is_talk = truth != ""
-            talk += int(is_talk.sum())
-            pause += int((~is_talk).sum())
-            missed += int((is_talk & ~masks.speech).sum())
-            false_alarm += int((~is_talk & masks.speech).sum())
-            embedded += int((is_talk & masks.voiced).sum())
-        rows.append(
-            {
-                "variant": variant,
-                "missed": missed / talk,
-                "false_alarm": false_alarm / pause,
-                "voiced_share": embedded / talk,
-            }
-        )
-    return rows
+def steps_of(
+    recordings: Recordings, masks: list[VadMasks], embedder: Embedder, hop_s: float
+) -> list[list[Step]]:
+    tasks = (
+        joblib.delayed(masked_steps)(f, m, embedder, hop_s)
+        for f, m in zip(recordings.frames, masks, strict=True)
+    )
+    return list(joblib.Parallel(n_jobs=-1)(tasks))
+
+
+def mask_row(
+    truth: tuple[NDArray[np.str_], ...], masks: list[VadMasks]
+) -> dict[str, float]:
+    """Pooled over the recordings: the share of talk the speech mask misses,
+    the share of pauses it calls speech, and the share of talk with frames
+    that get embedded."""
+    is_talk = np.concatenate(truth) != ""
+    speech = np.concatenate([m.speech for m in masks])
+    embedded = np.concatenate([m.voiced for m in masks])
+    return {
+        "missed": float(np.mean(~speech[is_talk])),
+        "false_alarm": float(np.mean(speech[~is_talk])),
+        "voiced_share": float(np.mean(embedded[is_talk])),
+    }
 
 
 def main() -> None:
@@ -223,14 +158,8 @@ def main() -> None:
     parser.add_argument("--cache-dir", type=Path, default=ExperimentConfig().cache_dir)
     args = parser.parse_args()
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    # The built-in VAD stays the energy one here: the silero variants pass
-    # their masks in, the energy variants are the baseline being beaten.
-    config = replace(
-        ExperimentConfig(),
-        cache_dir=args.cache_dir,
-        vad=replace(ExperimentConfig().vad, method="energy"),
-    )
-    hop_s, rate = config.features.hop_s, config.features.sample_rate
+    config = replace(ExperimentConfig(), cache_dir=args.cache_dir)
+    hop_s = config.features.hop_s
     groups = split_speakers(config.data)
     test_pool = NoisePool(esc50_clips(AugmentConfig().esc50_root, TEST_FOLDS))
 
@@ -243,29 +172,17 @@ def main() -> None:
                 clean, degradation, test_pool, config
             )
 
-    print("running Silero", flush=True)
-    silero: dict[tuple[str, str], list[NDArray[np.bool_]]] = {}
-    seconds = audio_s = 0.0
-    for (group, condition), r in recordings.items():
-        results = joblib.Parallel(n_jobs=-1)(
-            joblib.delayed(_silero_task)(
-                c, CONDITIONS[condition], test_pool, f.n_frames, rate, hop_s
-            )
-            for c, f in zip(r.conversations, r.frames, strict=True)
-        )
-        silero[group, condition] = [m for m, _, _ in results]
-        seconds += sum(s for _, s, _ in results)
-        audio_s += sum(a for _, _, a in results)
-    print(
-        f"  Silero: {seconds:.0f} s for {audio_s / 3600:.2f} h of audio "
-        f"({audio_s / seconds:.0f}x real time on one core)",
-        flush=True,
-    )
-
+    print("running the VADs", flush=True)
+    masks = {
+        (key, variant): recording_masks(r, variant, config)
+        for key, r in recordings.items()
+        for variant in VARIANTS
+    }
     vad_table = [
-        {"group": g, "condition": c} | row
-        for (g, c), r in recordings.items()
-        for row in vad_rows(r, silero[g, c], config)
+        {"group": group, "condition": condition, "variant": variant}
+        | mask_row(r.truth, masks[(group, condition), variant])
+        for (group, condition), r in recordings.items()
+        for variant in VARIANTS
     ]
     pd.DataFrame(vad_table).to_csv(RESULTS_DIR / "vad.csv", index=False)
     print(
@@ -293,13 +210,11 @@ def main() -> None:
         for method, window_s in SETTINGS:
             embedding = replace(config.embedding, method=method, window_s=window_s)
             embedder = fit_embedder(background, embedding, hop_s=hop_s, ubm=ubm)
-            if rule == "zcr" and method == SETTINGS[0][0]:
-                check_masks_seam(recordings["eval", "clean"], embedder, config)
             for variant in (
                 v for v in VARIANTS if v.endswith("nozcr") == (rule == "nozcr")
             ):
                 steps = {
-                    key: steps_of(r, silero[key], variant, embedder, config)
+                    key: steps_of(r, masks[key, variant], embedder, hop_s)
                     for key, r in recordings.items()
                 }
                 tunings = {

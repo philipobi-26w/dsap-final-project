@@ -107,7 +107,7 @@ def excerpt_steps(wav: Path, runs: list[Path]) -> None:
     steps: list[Step] = []
     for run, model in zip(runs, models, strict=True):
         steps = embed_steps(
-            frames, model.embedder, features=features, vad=model.vad, audio=audio
+            frames, audio, model.embedder, features=features, vad=model.vad
         )
         out = CACHE_DIR / wav.parent.name / run.name / f"{wav.stem}.joblib"
         out.parent.mkdir(parents=True, exist_ok=True)

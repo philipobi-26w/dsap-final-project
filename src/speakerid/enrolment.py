@@ -76,7 +76,7 @@ def enrol_audio(
 ) -> EnrolledSpeaker:
     frames = stream_features(audio, model.features)
     steps = embed_steps(
-        frames, model.embedder, features=model.features, vad=model.vad, audio=audio
+        frames, audio, model.embedder, features=model.features, vad=model.vad
     )
     return enrol_steps(name, steps)
 

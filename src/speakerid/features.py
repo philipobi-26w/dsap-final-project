@@ -1,6 +1,5 @@
-"""Per-frame MFCCs with deltas, pitch, voicing, zero-crossing rate and
-short-time energy, for whole files (pretraining) and as a causal stream (live
-audio and conversations)."""
+"""Per-frame MFCCs with deltas, pitch, voicing and zero-crossing rate, for whole
+files (pretraining) and as a causal stream (live audio and conversations)."""
 
 import hashlib
 import math
@@ -54,7 +53,6 @@ def extract_features(
     signal: NDArray[np.float32], config: FeatureConfig
 ) -> FrameFeatures:
     n, hop = config.frame_length, config.hop_length
-    window = get_window("hamming", n, fftbins=True)
 
     # top_db=None gives a plain log of the mel energies, as MATLAB's mfcc does,
     # instead of clipping relative to each file's loudest frame.
@@ -64,7 +62,7 @@ def extract_features(
         n_mfcc=config.n_mfcc,
         n_fft=n,
         hop_length=hop,
-        window=window,
+        window=get_window("hamming", n, fftbins=True),
         n_mels=config.n_mels,
         top_db=None,
     )
@@ -77,11 +75,8 @@ def extract_features(
         hop_length=hop,
     )
     zcr = librosa.feature.zero_crossing_rate(signal, frame_length=n, hop_length=hop)[0]
-    # Same centred framing as librosa's stft (center=True, zero padding).
-    frames = librosa.util.frame(np.pad(signal, n // 2), frame_length=n, hop_length=hop)
-    energy = np.sum((frames * window[:, np.newaxis]) ** 2, axis=0)
 
-    n_frames = min(mfcc.shape[1], len(pitch), len(zcr), len(energy))
+    n_frames = min(mfcc.shape[1], len(pitch), len(zcr))
     pitch = pitch[:n_frames].astype(np.float64)
     return FrameFeatures(
         mfcc=_with_deltas(mfcc[:, :n_frames].astype(np.float64), config.delta_order),
@@ -89,7 +84,6 @@ def extract_features(
         pitch_delta=_pitch_delta(pitch),
         voicing=voicing[:n_frames].astype(np.float64),
         zcr=zcr[:n_frames].astype(np.float64),
-        energy=energy[:n_frames].astype(np.float64),
     )
 
 

@@ -19,10 +19,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from eer import window_eer
 
 from speakerid.data import list_utterances, split_speakers
 from speakerid.embedding import fit_embedder, fit_ubm, voiced_frames
-from speakerid.evaluation import window_eer
 from speakerid.features import extract_files
 from speakerid.protocol import (
     MODES,

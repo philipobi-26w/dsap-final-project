@@ -1,74 +1,32 @@
-"""Speech frames from the pretrained Silero VAD (the default) or from energy
-above an adaptive noise floor, and voiced frames (pitched and not
-noise-like)."""
+"""Speech frames from the pretrained Silero VAD, and voiced frames (speech,
+pitched and not noise-like)."""
 
-from collections import deque
+from functools import cache
 from typing import TYPE_CHECKING
 
 import librosa
 import numpy as np
 from numpy.typing import NDArray
 
-from speakerid.features import CHUNK_FRAMES
 from speakerid.protocol import FeatureConfig, FrameFeatures, VadConfig, VadMasks
 
 if TYPE_CHECKING:
     import torch
 
-# Digital silence would give -inf dB; clamp it to a level no microphone reaches.
-SILENCE_DB = -120.0
+# Samples Silero decides on at once, per sample rate it supports (32 ms).
+SILERO_CHUNK = {16_000: 512, 8_000: 256}
 
 
-def energy_db(frames: FrameFeatures) -> NDArray[np.float64]:
-    return np.maximum(10 * np.log10(frames.energy + 1e-30), SILENCE_DB)
-
-
-class Vad:
-    """Streaming VAD. MathWorks uses a fixed energy threshold, which depends on
-    the recording level; here the threshold sits ``margin_db`` above a running
-    noise floor (a low quantile of the recent frame energies)."""
-
-    def __init__(self, config: VadConfig, features: FeatureConfig) -> None:
-        self.config = config
-        self._history: deque[float] = deque(
-            maxlen=max(1, round(config.history_s / features.hop_s))
-        )
-        self._n_seen = 0
-        self._threshold = SILENCE_DB
-
-    def masks(self, frames: FrameFeatures) -> VadMasks:
-        level = energy_db(frames)
-        # The floor is updated once per feature chunk on the global frame grid,
-        # so the mask does not depend on how many frames arrive per call.
-        threshold = np.empty_like(level)
-        for i, value in enumerate(level):
-            self._history.append(float(value))
-            if self._n_seen % CHUNK_FRAMES == 0:
-                history = np.fromiter(self._history, float)
-                self._threshold = (
-                    float(np.quantile(history, self.config.floor_quantile))
-                    + self.config.margin_db
-                )
-            self._n_seen += 1
-            threshold[i] = self._threshold
-        return VadMasks(speech=level > threshold, voiced=voiced(frames, self.config))
-
-
-# One Silero model per worker process, loaded on first use (torch is imported
-# lazily, as in embedding.fit_plda). Streams run one at a time in a process —
-# the live session, or one recording per joblib worker — and each SileroVad
-# resets the model's recurrent state when its stream starts.
-_silero_models: list[torch.jit.ScriptModule] = []
-
-
+@cache
 def _silero_model() -> torch.jit.ScriptModule:
-    if not _silero_models:
-        import torch
-        from silero_vad import load_silero_vad
+    """One model per process. Its recurrent state is shared, so streams run one
+    at a time, and each SileroVad resets the state when its stream starts."""
+    # Imported here: torch is slow to import, and not every stage needs it.
+    import torch
+    from silero_vad import load_silero_vad
 
-        torch.set_num_threads(1)
-        _silero_models.append(load_silero_vad())
-    return _silero_models[0]
+    torch.set_num_threads(1)
+    return load_silero_vad()
 
 
 class SileroVad:
@@ -76,35 +34,26 @@ class SileroVad:
 
     Silero decides on 32 ms chunks of audio with recurrent state; a frame
     takes the decision of the chunk holding its centre. Chunks are cut on the
-    global sample grid, so the decisions are the same however the audio
-    arrives in blocks. This is a pretrained neural network — the one such
-    model in the pipeline, adopted because it beats the energy VAD by a wide
-    margin on noisy audio (data/experiments/vad); speech confidence stays
-    causal, chunk by chunk."""
+    global sample grid, so the decisions are causal and the same however the
+    audio arrives in blocks. This is the one pretrained neural network in the
+    pipeline, adopted because it beats an energy threshold by a wide margin on
+    noisy audio (data/experiments/vad)."""
 
     def __init__(self, config: VadConfig, features: FeatureConfig) -> None:
-        if features.sample_rate == 16_000:
-            chunk = 512
-        elif features.sample_rate == 8_000:
-            chunk = 256
-        else:
+        if features.sample_rate not in SILERO_CHUNK:
             msg = f"the Silero VAD runs at 8 or 16 kHz, not {features.sample_rate}"
             raise ValueError(msg)
         self._config = config
         self._features = features
-        self._chunk = chunk
+        self._chunk = SILERO_CHUNK[features.sample_rate]
         self._model: torch.jit.ScriptModule | None = None
         self._buffer = np.empty(0, dtype=np.float32)
         self._decisions: list[bool] = []
         self._speaking = False
-        self._frame = 0
+        self._n_frames = 0
 
     def push_audio(self, samples: NDArray[np.float32]) -> None:
         """Feed audio; every completed chunk is decided at once."""
-        if self._model is None:
-            self._model = _silero_model()
-            self._model.reset_states()
-
         self._buffer = np.concatenate(
             [self._buffer, samples.astype(np.float32, copy=False)]
         )
@@ -124,50 +73,38 @@ class SileroVad:
         self._decide(chunk)
 
     def masks(self, frames: FrameFeatures) -> VadMasks:
-        """The speech and voiced masks of the next ``frames.n_frames`` frames."""
-        if frames.n_frames:
-            centres = (
-                self._frame + np.arange(frames.n_frames)
-            ) * self._features.hop_length
-            chunk_of = centres // self._chunk
-            if chunk_of[-1] >= len(self._decisions):
-                msg = (
-                    "Silero has not decided the chunk of the last frame yet: "
-                    "push the audio it came from first (and finish() at the "
-                    "end of the stream)"
-                )
-                raise RuntimeError(msg)
-            speech = np.asarray(self._decisions, dtype=bool)[chunk_of]
-        else:
-            speech = np.empty(0, dtype=bool)
-        self._frame += frames.n_frames
+        """The speech and voiced masks of the next ``frames.n_frames`` frames,
+        whose audio must have been pushed before."""
+        index = self._n_frames + np.arange(frames.n_frames)
+        self._n_frames += frames.n_frames
+        chunk_of = index * self._features.hop_length // self._chunk
+        speech = np.array(self._decisions, dtype=bool)[chunk_of]
         return VadMasks(speech=speech, voiced=voiced(frames, self._config) & speech)
 
     def _decide(self, chunk: NDArray[np.float32]) -> None:
         import torch
 
-        model = self._model
-        if model is None:  # finish() on a stream nobody pushed audio to
-            model = _silero_model()
-            model.reset_states()
-            self._model = model
+        if self._model is None:
+            self._model = _silero_model()
+            self._model.reset_states()
         with torch.no_grad():
             probability = float(
-                model(
+                self._model(
                     torch.from_numpy(np.ascontiguousarray(chunk)),
                     self._features.sample_rate,
                 )
             )
-        config = self._config
-        threshold = config.speech_off if self._speaking else config.speech_on
+        threshold = (
+            self._config.speech_off if self._speaking else self._config.speech_on
+        )
         self._speaking = probability >= threshold
         self._decisions.append(self._speaking)
 
 
 def voiced(frames: FrameFeatures, config: VadConfig) -> NDArray[np.bool_]:
-    # No energy condition: a trimmed training file has no silence to estimate a
-    # floor from, and pitched frames are well above the noise anyway. pYIN marks
-    # unvoiced frames with NaN pitch; they cannot be stacked.
+    """Pitched and not noise-like. Enough to select the frames of a background
+    file, which holds speech only; a stream also asks for Silero speech."""
+    # pYIN marks unvoiced frames with NaN pitch.
     pitched = np.isfinite(frames.pitch)
     if config.max_zcr is None:
         return pitched

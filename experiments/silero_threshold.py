@@ -15,9 +15,9 @@ from pathlib import Path
 
 import pandas as pd
 from audio_quality import CONDITIONS, TEST_FOLDS, degraded
+from augment import AugmentConfig, NoisePool, esc50_clips
 
-from speakerid.augment import esc50_clips
-from speakerid.protocol import MODES, AugmentConfig, ExperimentConfig, NoisePool
+from speakerid.protocol import MODES, ExperimentConfig
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import load_model, tune_clustering
 
@@ -43,7 +43,7 @@ def main() -> None:
         clean = load_recordings(getattr(model.groups, group), config)
         for condition in TEST_CONDITIONS:
             recordings[group, condition] = degraded(
-                clean, CONDITIONS[condition], pool, config, with_audio=True
+                clean, CONDITIONS[condition], pool, config
             )
 
     rows = []
