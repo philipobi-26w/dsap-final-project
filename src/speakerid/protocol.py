@@ -240,7 +240,9 @@ class Span:
 
 # --- diarization: who is who -------------------------------------------------
 
-type Mode = Literal["online", "delayed", "spectral"]
+# The modes that label while the audio arrives; spectral needs the whole session.
+type StreamingMode = Literal["online", "delayed"]
+type Mode = StreamingMode | Literal["spectral"]
 MODES: tuple[Mode, ...] = ("online", "delayed", "spectral")
 
 

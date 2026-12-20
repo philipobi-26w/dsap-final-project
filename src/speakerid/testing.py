@@ -41,6 +41,7 @@ from speakerid.protocol import (
     Mode,
     Recordings,
     Step,
+    StreamingMode,
     VadConfig,
 )
 from speakerid.streaming import embed_steps
@@ -184,7 +185,7 @@ def evaluate(
 
 # --- enrolment: naming known voices --------------------------------------------
 
-NAMING_MODES: tuple[Mode, ...] = ("online", "delayed")
+NAMING_MODES: tuple[StreamingMode, ...] = ("online", "delayed")
 
 
 def enrol_group(
@@ -254,7 +255,7 @@ class NamingConditions:
 
     def score(
         self,
-        mode: Mode,
+        mode: StreamingMode,
         clustering: ClusteringConfig,
         embedder: Embedder,
         hop_s: float,

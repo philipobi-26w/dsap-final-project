@@ -43,6 +43,7 @@ from speakerid.protocol import (
     Mode,
     Span,
     Step,
+    StreamingMode,
 )
 
 # Upper bound for the eigengap search of spectral clustering.
@@ -205,7 +206,7 @@ type StreamingClusterer = OnlineClusterer | DelayedClusterer
 
 
 def streaming_clusterer(
-    mode: Mode, config: ClusteringConfig, embedder: Embedder
+    mode: StreamingMode, config: ClusteringConfig, embedder: Embedder
 ) -> StreamingClusterer:
     """The clusterer of the online or the delayed mode."""
     if mode == "online":
@@ -308,7 +309,7 @@ def enrolled_names(
 
 
 def shown_names(
-    mode: Mode,
+    mode: StreamingMode,
     steps: Sequence[Step],
     config: ClusteringConfig,
     embedder: Embedder,
