@@ -162,7 +162,8 @@ describes sound, a few numbers per \SI{10}{ms} for the shape of the
 spectrum and the pitch of the voice, is still the foundation, extended to the
 usual speaker-recognition set; everything after it was redesigned for the
 open-set, streaming task. Only classical signal processing and machine
-learning are used: no neural networks.
+learning are used, with one exception: the pretrained Silero VAD, a small
+neural network, detects speech.
 
 % ---------------------------------------------------------------------------
 \section{How it works, in brief}
@@ -446,8 +447,8 @@ types come in three kinds:
   \item \textbf{Configurations}, one frozen dataclass per stage with
     defaults: \code{DataConfig}, \code{FeatureConfig}, \code{VadConfig},
     \code{EmbeddingConfig}, \code{ClusteringConfig},
-    \code{ConversationConfig}, \code{TuningConfig}, and
-    \code{ExperimentConfig}, which composes all of them. \emph{Frozen} means
+    \code{ConversationConfig}, \code{TuningConfig},
+    \code{EnrolmentConfig}, and \code{ExperimentConfig}, which composes all of them. \emph{Frozen} means
     the fields cannot be assigned after creation; a variant is a new object
     made with \code{dataclasses.replace}. This makes configurations safe to
     share between threads and processes and usable as cache keys (their
@@ -460,7 +461,7 @@ types come in three kinds:
     shape in a comment.
   \item \textbf{One structural interface}, \code{Embedder}, a
     \code{typing.Protocol}. The streaming stage needs from an embedding model
-    only a configuration and two methods; any class with these members
+    only a configuration and three methods; any class with these members
     qualifies, without inheriting from anything:
 \end{itemize}
 
@@ -601,7 +602,7 @@ settings.
     \node[stage] (sf) at (6.0, -1.2) {\textbf{features}\\\code{StreamingFeatures}};
     \node[data] (frames) at (6.0, -2.4) {FrameFeatures (chunks)};
     \node[stage, text width=3.6cm] (step) at (6.0, -4.1)
-    {\textbf{streaming}\\\code{SileroVad}, \code{StepEmbedder}:\\
+    {\textbf{vad}, \textbf{streaming}\\\code{SileroVad}, \code{StepEmbedder}:\\
     normalise $\to$ window\\$\to$ \code{embed}};
     \node[data] (steps) at (6.0, -5.8) {list[Step]};
     \node[stage, text width=3.6cm] (clu) at (6.0, -7.3)
@@ -627,7 +628,7 @@ settings.
     \node[data] (convs) at (11.3, -1.5) {Conversation};
     \node[stage] (truth) at (11.3, -2.8) {\textbf{conversations}\\\code{frame\_truth}};
     \node[fitted, text width=3.3cm] (tune) at (11.3, -7.3)
-    {\textbf{experiment}\\thresholds, window\\tuned on dev};
+    {\textbf{training}\\thresholds, window\\tuned on dev};
     \node[stage] (der) at (11.3, -10.25) {\textbf{evaluation}\\\code{score\_diarization}};
     \node[data] (scores) at (11.3, -11.45) {DiarizationScores};
     \draw[flow] (split.east) -- ++(0.6, 0) |- (2.0, 1.15) -| node[lbl, pos=0.25, above] {dev, eval speakers} (conv.north);
@@ -1370,7 +1371,6 @@ class FrameFeatures:
     voicing: NDArray[np.float64]      # (n_frames,), pYIN's voicing probability
     zcr: NDArray[np.float64]          # (n_frames,), crossings per sample
 
-
 def extract_features(signal: NDArray[np.float32], config: FeatureConfig) -> FrameFeatures
 class StreamingFeatures:
     def push(self, samples: NDArray[np.float32]) -> FrameFeatures
@@ -1447,13 +1447,12 @@ frame (FFT length 480) is summed by 40 triangular filters spaced evenly on
 the mel scale (which is approximately linear below \SI{1}{kHz} and
 logarithmic above, like the ear's frequency resolution); the 40 band
 energies are converted to decibels; and a type-II discrete cosine transform
-compacts them, of which the first 20 coefficients $c_0, \dots, c_{19}$ are
+compacts them, of which the first 13 coefficients $c_0, \dots, c_{12}$ are
 kept. $c_0$ is essentially the log energy of the frame; the higher
 coefficients describe ever finer ripples of the envelope. The MathWorks
-example keeps 13 coefficients from 32 bands, the usual choice for speech
-recognition, where only the coarse envelope (which sound is said) matters.
-Speaker recognition usually keeps about 20 from 40 or more bands: the finer
-ripples depend more on the individual vocal tract than on the words.
+example also keeps 13, from 32 bands. Speaker recognition often keeps about
+20, since the finer ripples depend more on the individual vocal tract than on
+the words, but 20 were no better here (\cref{sec:dropped}).
 
 \begin{figure}[htbp]
   \centering
@@ -1463,7 +1462,7 @@ ripples depend more on the individual vocal tract than on the words.
     \node[stage, right=of w] (f) {$|\mathrm{FFT}|^2$\\241 bins};
     \node[stage, right=of f] (m) {40 mel\\filters};
     \node[stage, right=of m] (l) {$10\log_{10}$};
-    \node[stage, right=of l] (d) {DCT-II,\\keep 20};
+    \node[stage, right=of l] (d) {DCT-II,\\keep 13};
     \node[data, right=of d] (c) {$\vect{c}_t$\\13};
     \foreach \a/\b in {x/w, w/f, f/m, m/l, l/d, d/c} \draw[flow] (\a) -- (\b);
   \end{tikzpicture}
@@ -1709,16 +1708,13 @@ of talk frames), most of which still land in steps that are half speech.
 
 \begin{lstlisting}
 def push_audio(self, samples):
-    if self._model is None:                       # first use in this process
-        self._model = _silero_model()             # one model per worker process
-        self._model.reset_states()
     self._buffer = np.concatenate([self._buffer, samples])
     while len(self._buffer) >= self._chunk:       # chunks on the global sample grid
-        self._decide(self._buffer[:self._chunk])
+        self._decide(self._buffer[:self._chunk])  # the first one loads and resets the model
         self._buffer = self._buffer[self._chunk:]
 
 def masks(self, frames):
-        index = self._n_frames + np.arange(frames.n_frames)
+    index = self._n_frames + np.arange(frames.n_frames)
     self._n_frames += frames.n_frames
     chunk_of = index * self._features.hop_length // self._chunk   # holds the frame's centre
     speech = np.array(self._decisions, dtype=bool)[chunk_of]
@@ -3289,8 +3285,9 @@ saved with the \code{EmbeddingModel}, scikit-learn and numpy objects inside
 it. joblib writes numpy arrays as raw binary blocks straight into the file
 rather than through pickle's own byte string, which keeps saving and loading
 a model fast. \code{training.save\_model} dumps the model;
-\code{load\_model(run\_dir, delayed=\dots)} reads one back, for
-\code{live.py}, \code{enrol.py} and \code{evaluate.py}. An
+\code{load\_model(run\_dir, delayed=\dots)} reads one back for
+\code{live.py} and \code{enrol.py}, \code{read\_model(path)} for
+\code{evaluate.py}. An
 \code{EmbeddingModel} keeps only the LDA projection matrix, not the fitted
 LDA object, whose within-speaker covariance alone would make the file
 hundreds of megabytes.
@@ -3349,7 +3346,7 @@ the file hundreds of MB and are not needed at run time. With method
 \paragraph{What it does.} \code{scripts/live.py} calls \code{load\_model} and passes
 the object to \code{streaming.Diarizer}, which builds the whole streaming
 chain from its first four fields: the feature extractor from \code{features}, the
-step embedder from \code{embedder}, \code{features} and \code{vad}, and the
+Silero VAD from \code{vad}, the step embedder from \code{embedder}, and the
 online clusterer from \code{clustering} (with the delayed settings and a
   \code{DelayedClusterer} for \code{live.py --delay}, and the enrolled thresholds
 for naming). The configurations make the live
@@ -3602,10 +3599,12 @@ that threshold; the table goes to \code{enrolment.csv}.
 \end{atglance}
 
 \begin{lstlisting}
-def run_live(model: DiarizerModel, *, replay: Path | None, output_dir: Path,
-             recluster: bool, delay_s: float | None = None,
+def run_live(model: DiarizerModel, *, replay: Path | None,
+             delay_s: float | None = None,
              enrolled: Sequence[EnrolledSpeaker] = (),
-             device: int | str | None = None) -> None
+             device: int | str | None = None,
+             record: Path | None = None) -> Diarizer
+def recluster(diarizer: Diarizer, model: DiarizerModel) -> None
 def draw(timeline: Axes, bars: Axes, view: View) -> None
 def export(diarizer: Diarizer, names: dict[int, str], output_dir: Path) -> None
 \end{lstlisting}
@@ -3938,7 +3937,7 @@ al.~\cite{geiger2010online} call the task \emph{open-set online
 diarization}, as we do: speaker models are created at run time, when a new
 voice occurs, each adapted from a UBM by MAP, so that little speech is
 needed per speaker (broadcast news). Our pipeline has the same modules: the
-adaptive VAD (\cref{sec:vad}), the confirmation rule as the detector of new
+VAD (\cref{sec:vad}), the confirmation rule as the detector of new
 speakers, opening a speaker, and assigning each step to the most similar
 speaker (\cref{sec:diarization}). It differs in two ways.
 \begin{itemize}
@@ -4132,7 +4131,7 @@ the default shown.
 \paragraph{Module constants.} \code{features}: \code{PITCH\_FMIN\_HZ} $= 50$,
 \code{PITCH\_FMAX\_HZ} $= 400$, \code{DELTA\_WIDTH} $= 9$,
 \code{FEATURE\_VERSION} $= 2$, \code{CHUNK\_FRAMES} $= 10$,
-\code{LEFT\_CONTEXT\_S} $= 0.25$. \code{vad}: \code{SILERO\_CHUNK} $= 512$ samples at \SI{16}{kHz}.
+\code{LEFT\_CONTEXT\_S} $= 0.25$. \code{vad}: \code{SILERO\_CHUNK} (512 samples at \SI{16}{kHz}, 256 at \SI{8}{kHz}).
 \code{embedding}: \code{MIN\_WINDOW\_FRAMES} $= 20$, \code{UBM\_MAX\_FRAMES}
 $= \num{200000}$, \code{PLDA\_RANK} $= 100$.
 \code{diarization}: \code{SPECTRAL\_MAX\_SPEAKERS} $= 8$. \code{streaming}: \code{MIN\_STEP\_SPEECH} $= 0.5$.
