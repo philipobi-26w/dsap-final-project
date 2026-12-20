@@ -153,7 +153,8 @@ evaluate(model, load_recordings(groups.eval, config))  # one row per mode
 - `src/speakerid/`: the pipeline only, i.e. its stages and helpers that compose them. No command-line code.
 - `scripts/`: what runs the system: `train.py`, `evaluate.py`, `compare.py`, `enrol.py`, `live.py` (each with `--help`). Their output goes to a run folder, `data/runs/<run>/`.
 - `experiments/`: one script per side experiment, run from the project root (`uv run python experiments/<name>.py`). Its results, and a `README.md` with setup and findings, go to `data/experiments/<name>/`, which is tracked.
-- `notebooks/`: figures for the slides and the guide.
+- `notebooks/`: figures for the guide.
+- `docs/guide.tex`, `presentation/`, `report/`, `proposal/`: the guide to the code, the final talk, the report and the initial proposal. `experiments/slide_data.py` and `slide_timeline.py` write the numbers and tables of the talk and the report to `presentation/data/`.
 
 ## Package layout (`src/speakerid/`)
 
@@ -161,11 +162,11 @@ evaluate(model, load_recordings(groups.eval, config))  # one row per mode
 |---|---|
 | `protocol` | All configs and the data structures passed between stages, with the data flow in its docstring; start here |
 | `data` | Downloads VCTK, reads speaker info, draws the background / dev / eval speaker groups, lists utterances, loads audio |
-| `features` | MFCCs with deltas, pYIN pitch and voicing, ZCR and short-time energy per frame: whole files (cached) and `StreamingFeatures` |
-| `vad` | Streaming speech detection (Silero) and voiced-frame selection; the energy VAD is kept for the comparison experiment |
+| `features` | MFCCs with deltas, pYIN pitch and voicing, and ZCR per frame: whole files (cached) and `StreamingFeatures` |
+| `vad` | Streaming speech detection (Silero) and voiced-frame selection |
 | `embedding` | Background normalisation, UBM, window statistics / supervectors, LDA, PLDA |
 | `streaming` | `StepEmbedder` (frames to one embedding per step) and `Diarizer` (audio to timeline) |
-| `diarization` | Online leader-follower (with naming of enrolled speakers) and spectral clustering, spans and talk-time statistics |
+| `diarization` | Online, delayed and spectral clustering, naming of enrolled speakers, spans and talk-time statistics |
 | `enrolment` | Enrolled speakers: held-out utterances, centroids from recordings, the `enrolled/` folder of a run |
 | `conversations` | Synthetic conversations: building, rendering, streamed features, frame ground truth |
 | `evaluation` | DER with the optimal speaker mapping; identification accuracy and false acceptance of enrolled names |
@@ -173,7 +174,7 @@ evaluate(model, load_recordings(groups.eval, config))  # one row per mode
 | `testing` | Tests a trained model on a group's conversations: DER per mode, naming of enrolled speakers |
 | `live` | Microphone / replay input, the live matplotlib window, re-clustering and export |
 
-`docs/guide.tex` is a guide to the code, from the big picture to the details of every stage. It includes the figures in `proposal/figures/`. Build it from the project root with Docker (no local TeX needed):
+`docs/guide.tex` is a guide to the code, from the big picture to the details of every stage. Its figures are in `docs/figures/`. Build it from the project root with Docker (no local TeX needed):
 
 ```bash
 docker run --rm -v "$PWD:/w" -w /w/docs texlive/texlive:latest latexmk -interaction=nonstopmode -auxdir=aux -pdf
@@ -184,8 +185,8 @@ docker run --rm -v "$PWD:/w" -w /w/docs texlive/texlive:latest latexmk -interact
 - **Task:** open-set speaker attribution in a stream, instead of identifying the single, enrolled speaker of a file. No classifier is trained on the test speakers.
 - **Corpus:** VCTK (mic2 by default) instead of Common Voice. p280 and p315 have no mic2 audio and are skipped.
 - **Sample rate and hop:** 16 kHz with a 10 ms hop instead of 48 kHz with a 5 ms hop. The frames are still 30 ms periodic Hamming windows.
-- **Features:** 13 MFCCs from 40 mel bands (plain log) as MathWorks uses — a sweep found 20 equally good and 30 or 40 clearly worse for the UBM embeddings (`data/experiments/feature-count-v2`) — plus their deltas and delta-deltas (`librosa.feature.delta`, width 9); pitch in semitones instead of Hz (voices differ by ratios), its delta, and pYIN's voicing probability. librosa's MFCCs and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
-- **VAD:** split in two, as MathWorks does. Speech vs silence is the pretrained Silero VAD on 32 ms chunks (the one neural model in the pipeline): on degraded audio it cut mean DER from 0.66 to 0.44 against an energy threshold over a running noise floor (`data/experiments/vad`), which is kept behind `VadConfig.method="energy"` for that comparison. The embedded frames are the voiced ones: ZCR < 0.2, a valid pitch, and (in the stream) Silero speech, with no energy condition.
+- **Features:** 13 MFCCs from 40 mel bands (plain log) as MathWorks uses — a sweep found 20 equally good and 30 or 40 clearly worse for the UBM embeddings (`data/experiments/feature-count-v3`) — plus their deltas and delta-deltas (`librosa.feature.delta`, width 9); pitch in semitones instead of Hz (voices differ by ratios), its delta, and pYIN's voicing probability. librosa's MFCCs and pYIN pitch (50–400 Hz) differ numerically from MATLAB's. In the stream, pYIN runs on 0.1 s chunks with 0.25 s of left context.
+- **VAD:** split in two, as MathWorks does. Speech vs silence is the pretrained Silero VAD on 32 ms chunks (the one neural model in the pipeline): on degraded audio it cut mean DER from 0.66 to 0.44 against an energy threshold over a running noise floor (`data/experiments/vad`). The embedded frames are the voiced ones: ZCR < 0.2, a valid pitch, and (in the stream) Silero speech, with no energy condition.
 - **Conversations are simulated:** the pauses are digital silence, turns never overlap, and each speaker was recorded in one studio session. Real recordings are harder; record and label some to check.
 
 ## Licence and attribution
