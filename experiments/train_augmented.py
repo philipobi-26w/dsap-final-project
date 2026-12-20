@@ -1,4 +1,4 @@
-"""Train the pinned model (plda, 1.5 s, Silero) on the background files plus
+"""Train the live demo's model (plda, 1.5 s) on the background files plus
 one degraded copy each (audio_quality's augmentation), tune it on clean dev
 conversations like scripts/train.py, and save it as both model files of
 ``--output-dir``, so ``live.py --run-dir DIR [--delay]`` can load it.
@@ -28,7 +28,6 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=Path("data/runs/augmented"))
     args = parser.parse_args()
     defaults = ExperimentConfig()
-    # The pinned setting (the default embedding method is lda).
     config = replace(
         defaults,
         output_dir=args.output_dir,

@@ -4,7 +4,7 @@ Features are extracted once with 40 MFCCs (40 mel bands) + delta + delta-delta.
 ``librosa.feature.mfcc`` keeps the first ``n_mfcc`` rows of one DCT and deltas
 are per coefficient, so every smaller setting is a column slice of that. For
 each setting the UBM and embedders are refitted on the background speakers;
-the EER of single-speaker windows (as in background-size) and the DER of the
+the EER of single-speaker windows and the DER of the
 dev-tuned online / delayed / spectral modes on eval conversations are
 reported. Results are appended per setting, and rows already in the CSVs are
 skipped, so an interrupted run can resume. ``--eer-methods stats`` adds the

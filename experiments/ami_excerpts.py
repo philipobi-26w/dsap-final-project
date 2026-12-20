@@ -5,8 +5,7 @@ Reads a shard of the Hugging Face copy of the AMI Meeting Corpus
 ``sdm`` = one distant array mic), whole meetings at 16 kHz with speaker
 segments. Per meeting it writes a WAV excerpt and its segments as Audacity labels.
 
-Needs pyarrow, which the project does not depend on:
-``uv run --with pyarrow python experiments/ami_excerpts.py data/ami/sdm-test-0.parquet``
+``uv run python experiments/ami_excerpts.py data/ami/sdm-test-0.parquet``
 """
 
 import argparse

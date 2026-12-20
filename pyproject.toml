@@ -1,20 +1,18 @@
 [project]
 name = "speakerid"
 version = "0.1.0"
-description = "Text-independent speaker identification (KNN and GMM) on VCTK"
+description = "Real-time, open-set speaker attribution with classical DSP and ML"
 readme = "README.md"
 authors = [
     { name = "Philip Obi", email = "philip.obi@tum.de" }
 ]
 requires-python = ">=3.14"
 dependencies = [
-    "jupyter>=1.1.1",
     "librosa>=1.0.1",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.1",
     "pooch>=1.9.0",
-    "pyroomacoustics>=0.11.0",
     "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
     "silero-vad>=6.3",
@@ -34,6 +32,15 @@ dev = [
     "ruff>=0.17.6",
     "ty>=0.0.112",
 ]
+# What experiments/ and notebooks/ need on top of the package.
+experiments = [
+    "jupyter>=1.1.1",
+    "pyarrow>=22.0.0",
+    "pyroomacoustics>=0.11.0",
+]
+
+[tool.uv]
+default-groups = ["dev", "experiments"]
 
 [tool.ruff]
 line-length = 88

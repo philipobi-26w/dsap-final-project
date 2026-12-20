@@ -11,8 +11,8 @@ from pathlib import Path
 import pandas as pd
 
 RUN_DIR = Path("data/runs/default")
-# The demo model (ubm, 1.5 s), trained alone with scripts/train.py.
-DEMO_DIR = Path("data/runs/ubm")
+# The ubm model (1.5 s), trained alone with scripts/train.py.
+UBM_DIR = Path("data/runs/ubm")
 AUGMENTED_DIR = Path("data/runs/augmented")
 EXPERIMENTS = Path("data/experiments")
 OUT_DIR = Path("presentation/data")
@@ -29,7 +29,6 @@ CONDITIONS = {
     "laptop": "Laptop",
     "all": "All",
 }
-# The demo setting: ubm at a 1.5 s window.
 WINDOW_S = 1.5
 
 
@@ -61,10 +60,10 @@ def pretraining(macros: dict[str, float]) -> None:
         for mode in MODES:
             macros[f"conf{m}{mode}"] = percent(runs.loc[(m, mode), "confusion"])
             macros[f"der{m}{mode}"] = percent(runs.loc[(m, mode), "der"])
-            macros[f"count{m}{mode}"] = runs.loc[(m, mode), "speaker_count_error"]
-    demo = runs.loc[("ubm", "online")]
-    macros["missed"] = percent(demo.missed)
-    macros["falsealarm"] = percent(demo.false_alarm)
+    # The VAD's errors, the same for every method and mode.
+    ubm = runs.loc[("ubm", "online")]
+    macros["missed"] = percent(ubm.missed)
+    macros["falsealarm"] = percent(ubm.false_alarm)
 
 
 def latency(macros: dict[str, float]) -> None:
@@ -82,19 +81,6 @@ def latency(macros: dict[str, float]) -> None:
     spectral = runs[runs["mode"] == "spectral"].iloc[0]
     macros["latspectralder"] = percent(spectral.der)
     macros["latspectralconf"] = percent(spectral.confusion)
-    online = runs[runs["mode"] == "online"].iloc[0]
-    macros["latonlineconf"] = percent(online.confusion)
-    macros["latonlineder"] = percent(online.der)
-    for delay, name in (
-        (0.0, "zero"),
-        (0.5, "half"),
-        (1.0, "one"),
-        (2.0, "two"),
-        (5.0, "five"),
-    ):
-        row = delayed[delayed.delay_s == delay].iloc[0]
-        macros[f"latder{name}"] = percent(row.der)
-        macros[f"latconf{name}"] = percent(row.confusion)
 
 
 def by_condition(runs: pd.DataFrame, column: str) -> pd.DataFrame:
@@ -150,7 +136,7 @@ def features(macros: dict[str, float]) -> None:
             macros[f"eer{method}m{n}"] = row[method]
 
 
-def speakers(macros: dict[str, float]) -> None:
+def speakers() -> None:
     rows = []
     for n in (2, 3, 4, 5):
         runs = pd.read_csv(EXPERIMENTS / f"speakers-ubm/{n}/model-eval.csv").set_index(
@@ -160,12 +146,11 @@ def speakers(macros: dict[str, float]) -> None:
         for mode in MODES:
             row[mode] = percent(runs.loc[mode, "confusion"])
             row[f"{mode}count"] = runs.loc[mode, "speaker_count_error"]
-            macros[f"spk{mode}count{n}"] = runs.loc[mode, "speaker_count_error"]
         rows.append(row)
     write_table(pd.DataFrame(rows), "speakers.dat")
 
 
-def silero_threshold(macros: dict[str, float]) -> None:
+def silero_threshold() -> None:
     runs = pd.read_csv(EXPERIMENTS / "silero-threshold/der.csv")
     runs = runs[(runs.group == "eval") & (runs["mode"] == "delayed")]
     table = runs.pivot_table(
@@ -174,20 +159,15 @@ def silero_threshold(macros: dict[str, float]) -> None:
     table.columns = [
         f"{value}{condition.replace('-', '')}" for value, condition in table.columns
     ]
-    table = table.map(percent).reset_index()
-    write_table(table, "silero.dat")
-    for _, row in table.iterrows():
-        key = f"{int(round(row.speech_on * 10))}"
-        macros[f"silmissed{key}"] = row.missedclean
-        macros[f"silfa{key}"] = row.false_alarmnoise15
+    write_table(table.map(percent).reset_index(), "silero.dat")
 
 
 def naming(macros: dict[str, float]) -> None:
-    """The demo model's naming of enrolled speakers (eval)."""
-    runs = pd.read_csv(DEMO_DIR / "model-eval-enrolment.csv")
+    """The ubm model's naming of enrolled speakers (eval)."""
+    runs = pd.read_csv(UBM_DIR / "model-eval-enrolment.csv")
     runs = runs.set_index(["mode", "n_enrolled"])
     for mode in ("online", "delayed"):
-        for n in (4, 8, 12):
+        for n in (4, 8):
             row = runs.loc[(mode, n)]
             macros[f"demoid{mode}{n}"] = percent(row.identification_accuracy)
             macros[f"demofa{mode}{n}"] = percent(row.false_acceptance)
@@ -215,7 +195,7 @@ def augmented_model(macros: dict[str, float]) -> None:
             macros[f"{name}count{mode}"] = runs.loc[mode, "speaker_count_error"]
         naming = naming.set_index(["mode", "n_enrolled"])
         for mode in ("online", "delayed"):
-            for n in (4, 8, 12):
+            for n in (4, 8):
                 row = naming.loc[(mode, n)]
                 macros[f"{name}id{mode}{n}"] = percent(row.identification_accuracy)
                 macros[f"{name}fa{mode}{n}"] = percent(row.false_acceptance)
@@ -245,13 +225,11 @@ def ami(macros: dict[str, float]) -> None:
             for mode in MODES:
                 row = real.loc[(ch, m, mode)]
                 macros[f"ami{m}{mode}{ch}"] = percent(row.confusion)
-                macros[f"amider{m}{mode}{ch}"] = percent(row.der)
                 macros[f"amicount{m}{mode}{ch}"] = round(
                     float(row.speaker_count_error), 1
                 )
         ref = real.loc[(ch, "ubm", "delayed")]
         macros[f"amimissed{ch}"] = percent(ref.missed)
-        macros[f"amifa{ch}"] = percent(ref.false_alarm)
     macros["amibaseline"] = percent(
         real.loc[("ihm", "ubm", "delayed"), "one_speaker_confusion"]
     )
@@ -281,8 +259,8 @@ def main() -> None:
     latency(macros)
     noise(macros)
     features(macros)
-    speakers(macros)
-    silero_threshold(macros)
+    speakers()
+    silero_threshold()
     augmented_model(macros)
     naming(macros)
     ami(macros)

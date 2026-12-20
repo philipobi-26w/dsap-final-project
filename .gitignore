@@ -7,23 +7,19 @@ __pycache__/
 .ipynb_checkpoints/
 .DS_Store
 
-# LaTeX build output (figures/*.pdf are sources and stay tracked)
+# LaTeX build output (docs/, presentation/ and report/ track their main PDFs)
 aux/
 *.log
 *.blg
 *.synctex.gz
 proposal/main.pdf
 proposal/notes.pdf
+presentation/notes.pdf
 
-# local assistant notes
+# local assistant notes and editor settings
 CLAUDE.md
 AGENTS.md
 .agents
-presentation/notes.pdf
-
-# multi-agent work on 2026-12-16 (local only)
-.worktrees/
-handoff/
-archive/
 .claude
 .vscode
+.worktrees/

@@ -1,6 +1,6 @@
 """What does the Silero speech threshold trade?
 
-The pinned model (``--run-dir``'s ``model.joblib``: plda, 1.5 s) with Silero's
+The saved plda model (1.5 s window, the live demo's) with Silero's
 speech-on probability swept (speech ends ``HYSTERESIS`` below it). Missed
 speech is the largest DER part on clean audio, so a lower threshold might buy
 recall for a little false alarm. For each threshold the clustering is tuned
@@ -21,6 +21,7 @@ from speakerid.protocol import MODES, ExperimentConfig
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import load_model, tune_clustering
 
+RUN_DIR = Path("data/runs/default-plda")
 RESULTS_DIR = Path("data/experiments/silero-threshold")
 SPEECH_ON = (0.2, 0.3, 0.4, 0.5, 0.6, 0.7)
 HYSTERESIS = 0.15
@@ -29,7 +30,7 @@ TEST_CONDITIONS = ("clean", "noise-15")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-dir", type=Path, default=ExperimentConfig().output_dir)
+    parser.add_argument("--run-dir", type=Path, default=RUN_DIR)
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     args = parser.parse_args()
     args.results_dir.mkdir(parents=True, exist_ok=True)

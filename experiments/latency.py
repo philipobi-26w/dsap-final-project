@@ -1,6 +1,6 @@
 """How much accuracy does waiting buy?
 
-The pinned model (``--run-dir``'s ``model.joblib``: plda, 1.5 s) labels each
+The saved ubm model (1.5 s window, ``scripts/train.py --method ubm``) labels each
 step ``delay_s`` after it in the delayed mode. For each delay the delayed
 settings are tuned on the dev conversations and scored on eval; the online
 mode (no wait) and spectral clustering (the whole session) bracket it. Steps
@@ -17,13 +17,14 @@ from speakerid.protocol import ExperimentConfig
 from speakerid.testing import embed_recordings, load_recordings, score_mode
 from speakerid.training import load_model, tune_clustering
 
-RESULTS_DIR = Path("data/experiments/latency")
+RUN_DIR = Path("data/runs/ubm")
+RESULTS_DIR = Path("data/experiments/latency-ubm")
 DELAYS_S = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-dir", type=Path, default=ExperimentConfig().output_dir)
+    parser.add_argument("--run-dir", type=Path, default=RUN_DIR)
     parser.add_argument("--results-dir", type=Path, default=RESULTS_DIR)
     args = parser.parse_args()
     args.results_dir.mkdir(parents=True, exist_ok=True)
