@@ -20,9 +20,10 @@ Training (``training.train``: one model per method and window)
 Streaming (``streaming.Diarizer``; the live demo and the testing share it)
     features.StreamingFeatures  audio blocks -> FrameFeatures (causal chunks)
     vad.SileroVad               audio samples, FrameFeatures -> VadMasks
-    streaming.StepEmbedder      FrameFeatures, Embedder -> Steps
+    streaming.StepEmbedder      FrameFeatures, VadMasks, Embedder -> Steps
                                 (one embedding per step over a sliding window)
-    diarization.OnlineClusterer Step embeddings, Similarity -> speaker indices
+    diarization.OnlineClusterer | DelayedClusterer
+                                Step embeddings, Embedder -> speaker indices
     diarization.enrolled_names  online centroids, enrolments -> names
                                 (on top of the clustering, which it leaves alone)
     diarization.to_spans        Steps, labels -> Spans ("Speaker 1", ...)
@@ -35,11 +36,11 @@ the dev conversations tune the model, the eval ones are reported)
     conversations.stream_conversations
                                 Conversations, FeatureConfig -> FrameFeatures
     conversations.frame_truth   Conversation -> true speaker per frame
-                                => Recordings (testing.load_recordings)
-    streaming.embed_steps       FrameFeatures, DiarizerModel parts -> Steps
+                                => Recordings, with the rendered audio
+                                (testing.load_recordings)
+    streaming.embed_steps       FrameFeatures, audio, DiarizerModel parts -> Steps
                                 (testing.embed_recordings)
-    diarization.cluster_online | cluster_delayed | cluster_spectral
-                                Steps, ClusteringConfig, Similarity -> labels
+    diarization.cluster         Mode, Steps, ClusteringConfig, Embedder -> labels
     evaluation.score_diarization
                                 labels, Steps, truth -> DiarizationScores
                                 (testing.score_mode) => one row per mode
@@ -56,7 +57,6 @@ thresholds, ``testing.evaluate_enrolment`` measures them)
 and tests a model for every method and window of ``TuningConfig``.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple, Protocol
@@ -85,7 +85,6 @@ class DataConfig:
 class Speaker:
     speaker_id: str
     gender: str
-    accent: str
 
 
 @dataclass(frozen=True)
@@ -114,7 +113,7 @@ class FeatureConfig:
     hop_s: float = 0.010
     # 13 MFCCs from 40 mel bands, as MathWorks uses: 20 were no better, and
     # 30 or 40 clearly worse for the UBM embeddings (data/experiments/
-    # feature-count); fewer dimensions keep the supervector small.
+    # feature-count-v3); fewer dimensions keep the supervector small.
     n_mfcc: int = 13
     n_mels: int = 40
     # 0: MFCCs only, 1: + delta, 2: + delta and delta-delta.
@@ -240,11 +239,6 @@ class Span:
 
 
 # --- diarization: who is who -------------------------------------------------
-
-# Embedder.similarity, handed to the clusterers.
-type Similarity = Callable[
-    [NDArray[np.float64], NDArray[np.float64]], NDArray[np.float64]
-]
 
 type Mode = Literal["online", "delayed", "spectral"]
 MODES: tuple[Mode, ...] = ("online", "delayed", "spectral")

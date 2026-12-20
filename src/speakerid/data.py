@@ -29,8 +29,7 @@ def read_speaker_info(root: Path) -> tuple[Speaker, ...]:
         if len(fields) < 3:
             continue
         speaker_id = fields[0] if fields[0][0].isalpha() else f"p{fields[0]}"
-        accent = fields[3] if len(fields) > 3 else ""
-        speakers.append(Speaker(speaker_id=speaker_id, gender=fields[2], accent=accent))
+        speakers.append(Speaker(speaker_id=speaker_id, gender=fields[2]))
     return tuple(speakers)
 
 

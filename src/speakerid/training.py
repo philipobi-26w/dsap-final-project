@@ -30,9 +30,7 @@ from speakerid.protocol import (
 )
 from speakerid.testing import (
     NAMING_MODES,
-    Clusterer,
     NamingConditions,
-    clusterer,
     embed_recordings,
     parallel_map,
     score_recordings,
@@ -96,10 +94,11 @@ def _candidates(
 
 
 def _tune(
+    mode: Mode,
+    embedder: Embedder,
     candidates: Sequence[ClusteringConfig],
     steps: list[list[Step]],
     recordings: Recordings,
-    cluster: Clusterer,
     hop_s: float,
 ) -> ClusteringConfig:
     """The candidate with the lowest pooled DER (the first of equal ones);
@@ -107,7 +106,9 @@ def _tune(
     truth = recordings.truth
     ders = parallel_map(
         lambda candidate: (
-            total(score_recordings(steps, truth, cluster, candidate, hop_s)).der
+            total(
+                score_recordings(mode, embedder, steps, truth, candidate, hop_s=hop_s)
+            ).der
         ),
         candidates,
     )
@@ -127,10 +128,11 @@ def tune_clustering(
     clustering = config.clustering
     for mode in modes:
         clustering = _tune(
+            mode,
+            embedder,
             _candidates(mode, embedder.config.method, clustering, config.tuning),
             steps,
             recordings,
-            clusterer(mode, embedder),
             config.features.hop_s,
         )
     return clustering
@@ -218,11 +220,7 @@ def read_model(path: Path) -> DiarizerModel:
     if not path.is_file():
         msg = f"{path} not found; train it first (`scripts/train.py`)"
         raise FileNotFoundError(msg)
-    model = joblib.load(path)
-    if not hasattr(model, "groups"):
-        msg = f"{path} predates DiarizerModel.groups; train it again"
-        raise ValueError(msg)
-    return model
+    return joblib.load(path)
 
 
 def load_model(run_dir: Path, *, delayed: bool = False) -> DiarizerModel:

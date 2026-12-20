@@ -83,7 +83,7 @@ def ubm_supervector(
     return (scale * (adapted - ubm_means)).ravel()
 
 
-def _unit_rows(vectors: NDArray[np.float64]) -> NDArray[np.float64]:
+def unit_rows(vectors: NDArray[np.float64]) -> NDArray[np.float64]:
     norms = np.linalg.norm(vectors, axis=-1, keepdims=True)
     return vectors / np.maximum(norms, 1e-12)
 
@@ -189,7 +189,7 @@ class EmbeddingModel:
             self.projection = lda.scalings_[:, : len(lda.explained_variance_ratio_)]
         if self.config.method == "plda" and self.projection is not None:
             projected = (np.array(windows) - self.centre) @ self.projection
-            self.plda = fit_plda(_unit_rows(projected), speakers)
+            self.plda = fit_plda(unit_rows(projected), speakers)
         return self
 
     def normalise(self, features: NDArray[np.float64]) -> NDArray[np.float64]:
@@ -206,7 +206,7 @@ class EmbeddingModel:
     ) -> NDArray[np.float64]:
         # Inputs may be means of embeddings (speaker centroids), so they are
         # brought back to unit length, as the PLDA was trained on.
-        a, b = _unit_rows(a), _unit_rows(b)
+        a, b = unit_rows(a), unit_rows(b)
         if self.plda is not None:
             return self.plda.llr(a, b)
         return a @ b.T

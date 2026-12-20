@@ -22,6 +22,7 @@ import pandas as pd
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
+from speakerid.diarization import cluster
 from speakerid.evaluation import frame_labels, score_diarization
 from speakerid.features import stream_features
 from speakerid.protocol import (
@@ -33,7 +34,7 @@ from speakerid.protocol import (
     Step,
 )
 from speakerid.streaming import embed_steps
-from speakerid.testing import clusterer, parallel_map
+from speakerid.testing import parallel_map
 from speakerid.training import read_model
 
 EXCERPTS_DIR = Path("data/real/ami")
@@ -130,7 +131,7 @@ def excerpt_steps(wav: Path, runs: list[Path]) -> None:
 def diarization(
     excerpt: Excerpt, model: DiarizerModel, mode: Mode, clustering: ClusteringConfig
 ) -> DiarizationScores:
-    labels = clusterer(mode, model.embedder)(excerpt.steps, clustering)
+    labels = cluster(mode, excerpt.steps, clustering, model.embedder)
     predicted = frame_labels(
         excerpt.steps, labels, len(excerpt.truth), model.features.hop_s
     )

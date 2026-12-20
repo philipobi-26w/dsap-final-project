@@ -10,13 +10,12 @@ commands, x in seconds, one row per unit of y).
 
 from pathlib import Path
 
-import joblib
 import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
 from speakerid.data import load_audio
-from speakerid.diarization import centre_shift, cluster_spectral, to_spans
+from speakerid.diarization import cluster_spectral, to_spans
 from speakerid.protocol import Span
 from speakerid.streaming import Diarizer
 from speakerid.training import load_model
@@ -53,12 +52,7 @@ def main() -> None:
     for diarizer in (online, delayed):
         diarizer.push(audio)
         diarizer.finish()
-    spectral = cluster_spectral(
-        online.steps,
-        model.clustering,
-        similarity=model.embedder.similarity,
-        centre_shift=centre_shift(model.embedder.config),
-    )
+    spectral = cluster_spectral(online.steps, model.clustering, model.embedder)
 
     table = pd.read_csv(RUN_DIR / "demo_conversation.csv")
     truth = [
@@ -92,6 +86,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    # loky's worker start fails in the Claude Code sandbox (os.sysconf).
-    joblib.parallel_config(backend="multiprocessing")
     main()

@@ -386,7 +386,6 @@ def stream_degraded(
     *,
     seed: int,
     cache_dir: Path | None = None,
-    n_jobs: int = -1,
 ) -> tuple[FrameFeatures, ...]:
     """Features of the degraded conversations, computed as the live stream does."""
     tasks = (
@@ -395,7 +394,7 @@ def stream_degraded(
         )
         for c in conversations
     )
-    return tuple(joblib.Parallel(n_jobs=n_jobs)(tasks))
+    return tuple(joblib.Parallel(n_jobs=-1)(tasks))
 
 
 def random_degradation(config: AugmentConfig, rng: np.random.Generator) -> Degradation:
@@ -472,11 +471,10 @@ def extract_augmented(
     *,
     copy: int,
     cache_dir: Path | None = None,
-    n_jobs: int = -1,
 ) -> tuple[FrameFeatures, ...]:
     """Features of one degraded copy of each utterance (copy 0, 1, ...)."""
     tasks = (
         joblib.delayed(_augmented_frames)(u, config, pool, features, copy, cache_dir)
         for u in utterances
     )
-    return tuple(joblib.Parallel(n_jobs=n_jobs)(tasks))
+    return tuple(joblib.Parallel(n_jobs=-1)(tasks))

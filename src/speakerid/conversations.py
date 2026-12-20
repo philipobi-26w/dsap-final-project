@@ -166,14 +166,13 @@ def stream_conversations(
     config: FeatureConfig,
     *,
     cache_dir: Path | None = None,
-    n_jobs: int = -1,
 ) -> tuple[FrameFeatures, ...]:
     """Features of the rendered conversations, computed as the live stream does."""
     tasks = (
         joblib.delayed(_stream_conversation)(c, config, cache_dir)
         for c in conversations
     )
-    return tuple(joblib.Parallel(n_jobs=n_jobs)(tasks))
+    return tuple(joblib.Parallel(n_jobs=-1)(tasks))
 
 
 def conversation_table(conversations: Sequence[Conversation]) -> pd.DataFrame:

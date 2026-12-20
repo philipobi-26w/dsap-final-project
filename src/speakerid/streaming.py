@@ -3,18 +3,15 @@ audio -> frame features -> voiced frames -> one embedding per step -> speakers."
 
 from collections import deque
 from collections.abc import Sequence
+from dataclasses import replace
 
 import numpy as np
 from numpy.typing import NDArray
 
 from speakerid.diarization import (
-    DelayedClusterer,
-    OnlineClusterer,
-    as_delayed,
-    centre_shift,
     enrolled_names,
-    enrolment_centroids,
     speaker_name,
+    streaming_clusterer,
     to_spans,
 )
 from speakerid.embedding import MIN_WINDOW_FRAMES
@@ -117,26 +114,13 @@ class Diarizer:
         delay_s: float | None = None,
         enrolled: Sequence[EnrolledSpeaker] = (),
     ) -> None:
-        self.model = model
         self._features = StreamingFeatures(model.features)
         self._vad = SileroVad(model.vad, model.features)
         self._stepper = StepEmbedder(model.embedder, hop_s=model.features.hop_s)
-        similarity = model.embedder.similarity
-        clustering = model.clustering
-        self._delayed: DelayedClusterer | None = None
-        if delay_s is None:
-            self._clusterer = OnlineClusterer(clustering, similarity)
-        else:
-            clustering = as_delayed(clustering)
-            embedding = model.embedder.config
-            self._delayed = DelayedClusterer(
-                clustering,
-                similarity,
-                delay_steps=round(delay_s / embedding.step_s),
-                centre_shift=centre_shift(embedding),
-            )
-            self._clusterer = self._delayed.online
-        self._naming_threshold = clustering.enrolled_threshold
+        mode, clustering = "online", model.clustering
+        if delay_s is not None:
+            mode, clustering = "delayed", replace(clustering, delay_s=delay_s)
+        self._clusterer = streaming_clusterer(mode, clustering, model.embedder)
         # Cleared when the labels are replaced by a re-clustering.
         self.enrolled = tuple(enrolled)
         self.steps: list[Step] = []
@@ -154,18 +138,11 @@ class Diarizer:
         self._vad.finish()
         self._embed(self._features.flush())
         self._add(self._stepper.flush())
-        if self._delayed is not None:
-            self.labels += self._delayed.finish()
+        self.labels += self._clusterer.finish()
 
     def named(self) -> dict[int, str]:
         """The speakers currently recognised as enrolled ones, by name."""
-        if not self.enrolled or self._naming_threshold is None:
-            return {}
-        names = enrolled_names(
-            self._clusterer,
-            enrolment_centroids(self.enrolled),
-            self._naming_threshold,
-        )
+        names = enrolled_names(self._clusterer, self.enrolled)
         return {label: self.enrolled[i].name for label, i in names.items()}
 
     @property
@@ -193,7 +170,4 @@ class Diarizer:
     def _add(self, steps: Sequence[Step]) -> None:
         for step in steps:
             self.steps.append(step)
-            if self._delayed is None:
-                self.labels.append(self._clusterer.update(step))
-            else:
-                self.labels += self._delayed.update(step)
+            self.labels += self._clusterer.update(step)

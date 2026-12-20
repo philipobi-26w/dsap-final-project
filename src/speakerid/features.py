@@ -129,10 +129,9 @@ def extract_files(
     config: FeatureConfig,
     *,
     cache_dir: Path | None = None,
-    n_jobs: int = -1,
 ) -> tuple[FrameFeatures, ...]:
     tasks = (joblib.delayed(_extract_file)(u, config, cache_dir) for u in utterances)
-    return tuple(joblib.Parallel(n_jobs=n_jobs)(tasks))
+    return tuple(joblib.Parallel(n_jobs=-1)(tasks))
 
 
 def empty_frames(config: FeatureConfig) -> FrameFeatures:

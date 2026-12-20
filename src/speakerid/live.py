@@ -19,7 +19,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from speakerid.data import load_audio
-from speakerid.diarization import centre_shift, cluster_spectral, speaker_stats
+from speakerid.diarization import cluster_spectral, speaker_stats
 from speakerid.protocol import DiarizerModel, EnrolledSpeaker, Span
 from speakerid.streaming import Diarizer
 
@@ -210,11 +210,6 @@ def run_live(
 
 def recluster(diarizer: Diarizer, model: DiarizerModel) -> None:
     """Re-labels the whole session with spectral clustering."""
-    diarizer.labels = cluster_spectral(
-        diarizer.steps,
-        model.clustering,
-        similarity=model.embedder.similarity,
-        centre_shift=centre_shift(model.embedder.config),
-    )
+    diarizer.labels = cluster_spectral(diarizer.steps, model.clustering, model.embedder)
     # The new labels no longer match the online speakers that were named.
     diarizer.enrolled = ()

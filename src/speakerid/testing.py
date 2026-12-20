@@ -18,14 +18,7 @@ from speakerid.conversations import (
     stream_conversations,
 )
 from speakerid.data import list_utterances
-from speakerid.diarization import (
-    as_delayed,
-    centre_shift,
-    cluster_delayed,
-    cluster_online,
-    cluster_spectral,
-    name_online,
-)
+from speakerid.diarization import as_delayed, cluster, shown_names
 from speakerid.enrolment import enrol_steps, enrolment_recording, held_out_utterances
 from speakerid.evaluation import (
     frame_labels,
@@ -99,35 +92,19 @@ def parallel_map[T, R](function: Callable[[T], R], items: Sequence[T]) -> list[R
     return list(joblib.Parallel(n_jobs=-1, batch_size=batch_size)(tasks))
 
 
-type Clusterer = Callable[[Sequence[Step], ClusteringConfig], list[int | None]]
-
-
-def clusterer(mode: Mode, embedder: Embedder) -> Clusterer:
-    """The mode's clustering of one recording's steps."""
-    similarity = embedder.similarity
-    embedding = embedder.config
-    if mode == "online":
-        return lambda steps, config: cluster_online(
-            steps, config, similarity=similarity
-        )
-    if mode == "delayed":
-        return lambda steps, config: cluster_delayed(
-            steps, config, similarity=similarity, embedding=embedding
-        )
-    return lambda steps, config: cluster_spectral(
-        steps, config, similarity=similarity, centre_shift=centre_shift(embedding)
-    )
-
-
 def score_recordings(
+    mode: Mode,
+    embedder: Embedder,
     steps: list[list[Step]],
     truth: Sequence[NDArray[np.str_]],
-    cluster: Clusterer,
     clustering: ClusteringConfig,
+    *,
     hop_s: float,
 ) -> list[DiarizationScores]:
     return [
-        score_diarization(t, frame_labels(s, cluster(s, clustering), len(t), hop_s))
+        score_diarization(
+            t, frame_labels(s, cluster(mode, s, clustering, embedder), len(t), hop_s)
+        )
         for s, t in zip(steps, truth, strict=True)
     ]
 
@@ -168,9 +145,10 @@ def score_mode(
 ) -> dict[str, float | None]:
     """The mode's tuned settings, and its DER (with its parts) and speaker-count
     error pooled over the recordings."""
-    cluster = clusterer(mode, embedder)
     return mode_setting(mode, clustering) | _row(
-        score_recordings(steps, recordings.truth, cluster, clustering, hop_s)
+        score_recordings(
+            mode, embedder, steps, recordings.truth, clustering, hop_s=hop_s
+        )
     )
 
 
@@ -253,26 +231,6 @@ def enrolled_sets(
     return sets
 
 
-def _shown(
-    steps: Sequence[Step],
-    mode: Mode,
-    clustering: ClusteringConfig,
-    embedder: Embedder,
-    enrolled: Sequence[EnrolledSpeaker],
-) -> list[int | None]:
-    """Per step, the enrolled index whose name is shown (None: no name)."""
-    if mode == "online":
-        config, delay = clustering, None
-    else:
-        embedding = embedder.config
-        config = as_delayed(clustering)
-        delay = (round(clustering.delay_s / embedding.step_s), centre_shift(embedding))
-    named = name_online(
-        steps, config, similarity=embedder.similarity, enrolled=enrolled, delay=delay
-    )
-    return [None if x is None else x[1] for x in named]
-
-
 class NamingConditions:
     """A group's steps, truth and enrolled speakers, with who of them is
     enrolled per random set: what naming is scored on."""
@@ -311,7 +269,7 @@ class NamingConditions:
                 continue
             enrolled = [self.enrolled[s] for s in who]
             for s, truth in zip(self.steps, self.truth, strict=True):
-                shown = _shown(s, mode, clustering, embedder, enrolled)
+                shown = shown_names(mode, s, clustering, embedder, enrolled)
                 scores.append(
                     score_enrolment(
                         truth, frame_labels(s, shown, len(truth), hop_s), who

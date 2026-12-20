@@ -20,7 +20,7 @@ online speakers whose centroids resemble an enrolment closely enough; a name
 belongs to a speaker, so it is shown for all of that speaker's steps.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import replace
 
 import numpy as np
@@ -34,11 +34,13 @@ from spectralcluster import (
     ThresholdType,
 )
 
+from speakerid.embedding import unit_rows
 from speakerid.protocol import (
     ClusteringConfig,
+    Embedder,
     EmbeddingConfig,
     EnrolledSpeaker,
-    Similarity,
+    Mode,
     Span,
     Step,
 )
@@ -48,9 +50,9 @@ SPECTRAL_MAX_SPEAKERS = 8
 
 
 class OnlineClusterer:
-    def __init__(self, config: ClusteringConfig, similarity: Similarity) -> None:
+    def __init__(self, config: ClusteringConfig, embedder: Embedder) -> None:
         self.config = config
-        self._similarity = similarity
+        self._similarity = embedder.similarity
         self._sums: list[NDArray[np.float64]] = []
         self._counts: list[int] = []
         # Speakers merged into another one are inactive; their indices are
@@ -59,19 +61,23 @@ class OnlineClusterer:
         self._pending: list[NDArray[np.float64]] = []
         self._current: int | None = None
 
-    @property
-    def n_speakers(self) -> int:
-        return len(self._active)
-
     def centroids(self) -> tuple[list[int], NDArray[np.float64]]:
         """The active speakers and their centroids."""
         return list(self._active), self._centroids(self._active)
 
+    def update(self, step: Step) -> list[int | None]:
+        """The label settled by this step, its own: a speaker index, or None
+        in silence."""
+        return [self._assign(step)]
+
+    def finish(self) -> list[int | None]:
+        """No step is still waiting for its label."""
+        return []
+
     def _centroids(self, speakers: list[int]) -> NDArray[np.float64]:
         return np.array([self._sums[k] / self._counts[k] for k in speakers])
 
-    def update(self, step: Step) -> int | None:
-        """Speaker index of the step, or None in silence."""
+    def _assign(self, step: Step) -> int | None:
         if not step.speech:
             return None
         embedding = step.embedding
@@ -125,33 +131,15 @@ class OnlineClusterer:
         return keep
 
 
-def _unit_rows(vectors: NDArray[np.float64]) -> NDArray[np.float64]:
-    return vectors / np.maximum(np.linalg.norm(vectors, axis=-1, keepdims=True), 1e-12)
-
-
-def enrolment_centroids(enrolled: Sequence[EnrolledSpeaker]) -> NDArray[np.float64]:
-    return np.array([e.embedding_sum / e.n_steps for e in enrolled])
-
-
-def enrolled_names(
-    clusterer: OnlineClusterer, enrolment: NDArray[np.float64], threshold: float
-) -> dict[int, int]:
-    """Online speaker -> enrolled index. Each enrolled speaker names at most
-    one online speaker, the one whose centroid resembles its enrolment most
-    (one to one), if their cosine similarity reaches ``threshold``. Centroids
-    average many steps, so the naming firms up as a speaker keeps talking.
-    Cosine rather than PLDA: PLDA scores of averages are not calibrated like
-    those of single windows."""
-    speakers, centroids = clusterer.centroids()
-    if not speakers or not len(enrolment):
-        return {}
-    scores = _unit_rows(centroids) @ _unit_rows(enrolment).T
-    rows, columns = linear_sum_assignment(scores, maximize=True)
-    return {
-        speakers[r]: int(c)
-        for r, c in zip(rows, columns, strict=True)
-        if scores[r, c] >= threshold
-    }
+def as_delayed(config: ClusteringConfig) -> ClusteringConfig:
+    """The online clusterer's settings tuned for the delayed mode."""
+    return replace(
+        config,
+        online_threshold=config.delayed_threshold,
+        confirm_steps=config.delayed_confirm_steps,
+        merge_speakers=config.delayed_merge_speakers,
+        enrolled_threshold=config.delayed_enrolled_threshold,
+    )
 
 
 def centre_shift(config: EmbeddingConfig) -> int:
@@ -160,33 +148,31 @@ def centre_shift(config: EmbeddingConfig) -> int:
 
 
 class DelayedClusterer:
-    """The online clusterer, with every step labelled ``delay_steps`` steps
-    later: by the speaker whose centroid by then is most similar to the
-    window centred on the step. Later centroids have seen more of each voice,
-    and the centred window holds less of the previous speaker after a change.
-    The online decisions themselves are not shown."""
+    """The online clusterer with the delayed mode's settings, and every step
+    labelled ``delay_s`` later: by the speaker whose centroid by then is most
+    similar to the window centred on the step. Later centroids have seen more
+    of each voice, and the centred window holds less of the previous speaker
+    after a change. The online decisions themselves are not shown."""
 
-    def __init__(
-        self,
-        config: ClusteringConfig,
-        similarity: Similarity,
-        *,
-        delay_steps: int,
-        centre_shift: int,
-    ) -> None:
-        self.online = OnlineClusterer(config, similarity)
-        self._similarity = similarity
-        self._delay = delay_steps
+    def __init__(self, config: ClusteringConfig, embedder: Embedder) -> None:
+        self.config = as_delayed(config)
+        self._online = OnlineClusterer(self.config, embedder)
+        self._similarity = embedder.similarity
+        self._delay = round(config.delay_s / embedder.config.step_s)
         # The centred window must have arrived by the time a step is labelled.
-        self._shift = min(centre_shift, delay_steps)
+        self._shift = min(centre_shift(embedder.config), self._delay)
         self._steps: list[Step] = []
         self._n_labelled = 0
         self._previous: int | None = None
 
+    def centroids(self) -> tuple[list[int], NDArray[np.float64]]:
+        """The active speakers and their centroids."""
+        return self._online.centroids()
+
     def update(self, step: Step) -> list[int | None]:
         """Labels of the steps settled by this one (at most one)."""
         self._steps.append(step)
-        self.online.update(step)
+        self._online.update(step)
         return self._settle(len(self._steps) - self._delay)
 
     def finish(self) -> list[int | None]:
@@ -194,7 +180,7 @@ class DelayedClusterer:
         return self._settle(len(self._steps))
 
     def _settle(self, end: int) -> list[int | None]:
-        speakers, centroids = self.online.centroids()
+        speakers, centroids = self.centroids()
         labels = []
         while self._n_labelled < end:
             labels.append(self._label(self._n_labelled, speakers, centroids))
@@ -215,76 +201,26 @@ class DelayedClusterer:
         return self._previous
 
 
-def name_online(
-    steps: Sequence[Step],
-    config: ClusteringConfig,
-    *,
-    similarity: Similarity,
-    enrolled: Sequence[EnrolledSpeaker],
-    delay: tuple[int, int] | None = None,
-) -> list[tuple[int, int | None] | None]:
-    """Per step, the speaker and the enrolled index shown for it when it is
-    labelled (None while unnamed); None in silence. ``delay`` is
-    (delay_steps, centre_shift) for the delayed mode."""
-    threshold = config.enrolled_threshold
-    if threshold is None:
-        msg = "naming enrolled speakers needs ClusteringConfig.enrolled_threshold"
-        raise ValueError(msg)
-    enrolment = enrolment_centroids(enrolled)
-    named: list[tuple[int, int | None] | None] = []
-
-    def show(clusterer: OnlineClusterer, labels: Sequence[int | None]) -> None:
-        names = enrolled_names(clusterer, enrolment, threshold)
-        named.extend(None if x is None else (x, names.get(x)) for x in labels)
-
-    if delay is None:
-        online = OnlineClusterer(config, similarity)
-        for step in steps:
-            show(online, [online.update(step)])
-        return named
-    delayed = DelayedClusterer(
-        config, similarity, delay_steps=delay[0], centre_shift=delay[1]
-    )
-    for step in steps:
-        show(delayed.online, delayed.update(step))
-    show(delayed.online, delayed.finish())
-    return named
+type StreamingClusterer = OnlineClusterer | DelayedClusterer
 
 
-def cluster_online(
-    steps: Sequence[Step], config: ClusteringConfig, *, similarity: Similarity
+def streaming_clusterer(
+    mode: Mode, config: ClusteringConfig, embedder: Embedder
+) -> StreamingClusterer:
+    """The clusterer of the online or the delayed mode."""
+    if mode == "online":
+        return OnlineClusterer(config, embedder)
+    return DelayedClusterer(config, embedder)
+
+
+def cluster(
+    mode: Mode, steps: Sequence[Step], config: ClusteringConfig, embedder: Embedder
 ) -> list[int | None]:
-    clusterer = OnlineClusterer(config, similarity)
-    return [clusterer.update(step) for step in steps]
-
-
-def as_delayed(config: ClusteringConfig) -> ClusteringConfig:
-    """The online clusterer's settings tuned for the delayed mode."""
-    return replace(
-        config,
-        online_threshold=config.delayed_threshold,
-        confirm_steps=config.delayed_confirm_steps,
-        merge_speakers=config.delayed_merge_speakers,
-        enrolled_threshold=config.delayed_enrolled_threshold,
-    )
-
-
-def cluster_delayed(
-    steps: Sequence[Step],
-    config: ClusteringConfig,
-    *,
-    similarity: Similarity,
-    embedding: EmbeddingConfig,
-) -> list[int | None]:
-    clusterer = DelayedClusterer(
-        as_delayed(config),
-        similarity,
-        delay_steps=round(config.delay_s / embedding.step_s),
-        centre_shift=centre_shift(embedding),
-    )
-    labels = []
-    for step in steps:
-        labels += clusterer.update(step)
+    """Speaker index of every step of a recording, None in silence."""
+    if mode == "spectral":
+        return cluster_spectral(steps, config, embedder)
+    clusterer = streaming_clusterer(mode, config, embedder)
+    labels = [label for step in steps for label in clusterer.update(step)]
     return labels + clusterer.finish()
 
 
@@ -315,28 +251,7 @@ def _spectral(scores: NDArray[np.float64], p_percentile: float) -> NDArray[np.in
 
 
 def cluster_spectral(
-    steps: Sequence[Step],
-    config: ClusteringConfig,
-    *,
-    similarity: Similarity,
-    centre_shift: int,
-) -> list[int | None]:
-    """``centre_shift`` is how many steps ahead the window centred on a step
-    ends, i.e. round((window - step) / (2 step))."""
-    return _cluster_all(
-        steps,
-        lambda scores: _spectral(scores, config.spectral_threshold),
-        similarity=similarity,
-        centre_shift=centre_shift,
-    )
-
-
-def _cluster_all(
-    steps: Sequence[Step],
-    cluster: Callable[[NDArray[np.float64]], NDArray[np.intp]],
-    *,
-    similarity: Similarity,
-    centre_shift: int,
+    steps: Sequence[Step], config: ClusteringConfig, embedder: Embedder
 ) -> list[int | None]:
     """Clusters all embedded steps at once from their pairwise similarities and
     labels each speech step from the window centred on it."""
@@ -344,15 +259,17 @@ def _cluster_all(
     clusters = [0] * len(embedded)
     if len(embedded) >= 2:
         embeddings = np.array([steps[i].embedding for i in embedded])
-        clusters = cluster(similarity(embeddings, embeddings)).tolist()
+        scores = embedder.similarity(embeddings, embeddings)
+        clusters = _spectral(scores, config.spectral_threshold).tolist()
     by_step = dict(zip(embedded, clusters, strict=True))
-    labels: list[int | None] = [None] * len(steps)
+    shift = centre_shift(embedder.config)
+    labels: list[int | None] = []
     previous: int | None = None
     for i, step in enumerate(steps):
         if step.speech:
             # Speech steps without an embedding take the previous speaker.
-            labels[i] = by_step.get(i + centre_shift, by_step.get(i, previous))
-            previous = labels[i]
+            previous = by_step.get(i + shift, by_step.get(i, previous))
+        labels.append(previous if step.speech else None)
     return _first_appearance_order(labels)
 
 
@@ -362,6 +279,60 @@ def _first_appearance_order(labels: list[int | None]) -> list[int | None]:
         if label is not None and label not in order:
             order[label] = len(order)
     return [None if label is None else order[label] for label in labels]
+
+
+# --- naming enrolled speakers -------------------------------------------------
+
+
+def enrolled_names(
+    clusterer: StreamingClusterer, enrolled: Sequence[EnrolledSpeaker]
+) -> dict[int, int]:
+    """Online speaker -> enrolled index. Each enrolled speaker names at most
+    one online speaker, the one whose centroid resembles its enrolment most
+    (one to one), if their cosine similarity reaches ``enrolled_threshold``.
+    Centroids average many steps, so the naming firms up as a speaker keeps
+    talking. Cosine rather than PLDA: PLDA scores of averages are not
+    calibrated like those of single windows."""
+    threshold = clusterer.config.enrolled_threshold
+    speakers, centroids = clusterer.centroids()
+    if threshold is None or not speakers or not enrolled:
+        return {}
+    enrolment = np.array([e.embedding_sum / e.n_steps for e in enrolled])
+    scores = unit_rows(centroids) @ unit_rows(enrolment).T
+    rows, columns = linear_sum_assignment(scores, maximize=True)
+    return {
+        speakers[r]: int(c)
+        for r, c in zip(rows, columns, strict=True)
+        if scores[r, c] >= threshold
+    }
+
+
+def shown_names(
+    mode: Mode,
+    steps: Sequence[Step],
+    config: ClusteringConfig,
+    embedder: Embedder,
+    enrolled: Sequence[EnrolledSpeaker],
+) -> list[int | None]:
+    """Per step, the enrolled index whose name is shown when the step is
+    labelled; None in silence and for unnamed speakers."""
+    clusterer = streaming_clusterer(mode, config, embedder)
+    if clusterer.config.enrolled_threshold is None:
+        msg = f"the model has no naming threshold for the {mode} mode"
+        raise ValueError(msg)
+    shown: list[int | None] = []
+
+    def show(labels: list[int | None]) -> None:
+        names = enrolled_names(clusterer, enrolled)
+        shown.extend(None if label is None else names.get(label) for label in labels)
+
+    for step in steps:
+        show(clusterer.update(step))
+    show(clusterer.finish())
+    return shown
+
+
+# --- timeline -----------------------------------------------------------------
 
 
 def speaker_name(label: int) -> str:
