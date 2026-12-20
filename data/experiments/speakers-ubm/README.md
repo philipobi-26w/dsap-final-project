@@ -4,7 +4,7 @@
 
 ## Setup
 
-Same as the plda experiment in `../speakers/`, but with the saved UBM + LDA model (`data/runs/ubm`: ubm, 1.5 s, Silero VAD, thresholds tuned on 3-speaker dev conversations), scored on 10 eval conversations with N = 2, 3, 4, 5 speakers each. Nothing is retuned. In this run `model.joblib` and `model-delayed.joblib` are byte-identical (same md5), so the four runs used `model.joblib` only and `model-delayed-eval.csv` is a copy of `model-eval.csv` (the delayed row is the same either way).
+The saved UBM + LDA model (`data/runs/ubm`: ubm, 1.5 s, Silero VAD, thresholds tuned on 3-speaker dev conversations), scored on 10 eval conversations with N = 2, 3, 4, 5 speakers each. Nothing is retuned. In this run `model.joblib` and `model-delayed.joblib` are byte-identical (same md5), so the four runs used `model.joblib` only and `model-delayed-eval.csv` is a copy of `model-eval.csv` (the delayed row is the same either way).
 
 ```bash
 $PY scripts/evaluate.py --model data/runs/ubm/model.joblib --speakers-per-conversation N --output-dir data/experiments/speakers-ubm/N
@@ -26,4 +26,4 @@ Missed speech (~0.18–0.19) and false alarm (~0.03) are the same for every N (S
 - N = 3 reproduces `data/runs/ubm/model-eval.csv` exactly (confusion online 0.148, delayed 0.097, spectral 0.014).
 - Online confusion is flat from 2 to 4 speakers (~0.15) and rises at N = 5 (0.20, speaker count off by 1.2). The delayed mode stays at 0.06–0.11 throughout.
 - Spectral breaks down at N ≥ 4 (confusion 0.12, speaker count off by 0.8–1.0). There it is worse than the delayed mode. The plda spectral run stays at ≤ 0.05 at N = 4–5, so the UBM's affinities give a less reliable eigengap with more speakers.
-- Against plda (`../speakers/`): online, ubm has about twice plda's confusion at N ≤ 3 (0.15 vs 0.08), and the gap shrinks at N = 4–5 (0.16 vs 0.14, 0.20 vs 0.16). Delayed, ubm is worse at N ≤ 3 (0.06–0.10 vs 0.05) but slightly better at N = 4–5 (0.09 vs 0.11, 0.11 vs 0.13). With 10 conversations per N, differences of ~0.02 are noise. Spectral, plda is clearly better at N ≠ 3.
+- Against plda (in git history, `data/experiments/speakers` at `4a71488`): online, ubm has about twice plda's confusion at N ≤ 3 (0.15 vs 0.08), and the gap shrinks at N = 4–5 (0.16 vs 0.14, 0.20 vs 0.16). Delayed, ubm is worse at N ≤ 3 (0.06–0.10 vs 0.05) but slightly better at N = 4–5 (0.09 vs 0.11, 0.11 vs 0.13). With 10 conversations per N, differences of ~0.02 are noise. Spectral, plda is clearly better at N ≠ 3.

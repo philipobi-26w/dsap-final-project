@@ -2,8 +2,7 @@
 
 All embedders and clustering settings come directly from VCTK-tuned
 ``<run>/model.joblib`` files (no AMI tuning). Frames where speakers overlap are
-left out of every score (the pipeline gives one speaker per frame), as in
-``real_mic.py``.
+left out of every score (the pipeline gives one speaker per frame).
 
 Subcommands, run from the project root:
 
@@ -21,7 +20,6 @@ import joblib
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from real_mic import label_truth, read_labels
 
 from speakerid.data import load_audio
 from speakerid.evaluation import frame_labels, score_diarization
@@ -53,25 +51,45 @@ class Excerpt:
     overlap: NDArray[np.bool_]
 
 
-def run_name(run: Path) -> str:
-    return run.name
+def read_labels(path: Path) -> pd.DataFrame:
+    """Audacity's label track; its optional frequency lines start with a
+    backslash and are skipped."""
+    labels = pd.read_csv(
+        path,
+        sep="\t",
+        header=None,
+        names=["start_s", "end_s", "speaker"],
+        comment="\\",
+        dtype={"speaker": str},
+    )
+    return labels.dropna(subset=["start_s", "end_s"]).fillna({"speaker": "?"})
+
+
+def label_truth(
+    labels: pd.DataFrame, n_frames: int, hop_s: float
+) -> tuple[NDArray[np.str_], NDArray[np.bool_]]:
+    """True speaker of every frame (centred at i * hop, as in
+    ``conversations.frame_truth``), "" outside the labels; and where two or
+    more speakers overlap. The pipeline gives one speaker per frame, so
+    overlap is left out of the scores (the usual "ignore overlap" DER)."""
+    centres = np.arange(n_frames) * hop_s
+    truth = np.full(n_frames, "", dtype=object)
+    overlap = np.zeros(n_frames, dtype=bool)
+    for start, end, speaker in zip(
+        labels["start_s"], labels["end_s"], labels["speaker"], strict=True
+    ):
+        inside = (centres >= start) & (centres < end)
+        name = str(speaker).strip()
+        overlap |= inside & (truth != "") & (truth != name)
+        truth[inside] = name
+    return truth.astype(str), overlap
 
 
 def cached(split: str, run: Path) -> list[Excerpt]:
-    folder = CACHE_DIR / split / run_name(run)
-    assert any(folder.glob("*.joblib")), f"no cached steps in {folder}"
-    excerpts = []
-    for p in sorted(folder.glob("*.joblib")):
-        data = joblib.load(p)
-        excerpts.append(
-            Excerpt(
-                name=data["name"],
-                steps=data["steps"],
-                truth=data["truth"],
-                overlap=data["overlap"],
-            )
-        )
-    return excerpts
+    folder = CACHE_DIR / split / run.name
+    paths = sorted(folder.glob("*.joblib"))
+    assert paths, f"no cached steps in {folder}"
+    return [Excerpt(**joblib.load(path)) for path in paths]
 
 
 # --- steps --------------------------------------------------------------------
@@ -91,7 +109,7 @@ def excerpt_steps(wav: Path, runs: list[Path]) -> None:
         steps = embed_steps(
             frames, model.embedder, features=features, vad=model.vad, audio=audio
         )
-        out = CACHE_DIR / wav.parent.name / run_name(run) / f"{wav.stem}.joblib"
+        out = CACHE_DIR / wav.parent.name / run.name / f"{wav.stem}.joblib"
         out.parent.mkdir(parents=True, exist_ok=True)
         # A dict, not an Excerpt: classes of __main__ don't pickle in workers.
         joblib.dump(
@@ -229,7 +247,7 @@ def main() -> None:
             "step_s": embedding.step_s,
         }
         rows += score_rows(excerpts, model, setting)
-        print(f"{embedding.method} ({run_name(run)}) done", flush=True)
+        print(f"{embedding.method} ({run.name}) done", flush=True)
     results = pd.DataFrame(rows)
     results.to_csv(RESULTS_DIR / "eval-excerpts.csv", index=False)
     pooled = pool(results)

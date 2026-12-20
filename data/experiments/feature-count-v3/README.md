@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14/15 · **Code:** `experiments/feature_count.py` (commit `541b078`, run in uni-box) · **Results:** `eer.csv`, `der.csv`
 
-Same setup as `../feature-count-v2` (13/20/30/40 MFCCs × 0/1/2 delta blocks sliced from one 40-MFCC extraction, models refitted on the background speakers, EER of single-speaker windows, dev-tuned DER on eval conversations, trimmed truth), but with the default Silero speech VAD instead of the energy VAD. The first run was OOM-killed at 40 + ΔΔ; leaked loky workers were killed and the run resumed (rows per setting are appended, so nothing was redone).
+13/20/30/40 MFCCs × 0/1/2 delta blocks, sliced from one 40-MFCC extraction. For each setting the models are refitted on the background speakers; reported are the EER of single-speaker windows and the dev-tuned DER on eval conversations. Two earlier versions with the energy VAD are in git history (`data/experiments/feature-count` and `feature-count-v2` at `4a71488`). The first run was OOM-killed at 40 + ΔΔ; leaked loky workers were killed and the run resumed (rows per setting are appended, so nothing was redone).
 
 ## Results
 
@@ -21,6 +21,6 @@ Eval DER, plda 1.5 s delayed: 0.22–0.30 at 13/20 MFCCs, 0.32–0.35 at 30/40.
 
 ## Findings
 
-- Same picture as v2: 13 ≈ 20 MFCCs; 30/40 MFCCs make ubm and plda 2–3× worse (the background-fitted models degrade with dimension), while lda stays flat.
+- As with the energy VAD: 13 ≈ 20 MFCCs; 30/40 MFCCs make ubm and plda 2–3× worse (the background-fitted models degrade with dimension), while lda stays flat.
 - Deltas help only plda (3 s: 0.056 → 0.041 with ΔΔ). The default (13 + ΔΔ) stays.
 - Plain statistics (no pretraining) are 0.20 at 3 s at best: deltas change nothing (±0.003), 30/40 MFCCs hurt (0.22–0.23), so the gains of plda/ubm over stats (0.20 → 0.04) come from the background-fitted models, not from the extra features.
