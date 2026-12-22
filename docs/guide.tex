@@ -3769,6 +3769,11 @@ and update this guide and the README.
     from 0.66 to 0.44 (\code{experiments/vad.py}). Dropping the ZCR
     rule did not help under either speech mask; a voicing rule based on
     pYIN's voicing probability remains open.
+  \item Most missed speech on clean VCTK (about 18\,\%) comes from the ground
+    truth, which keeps near-silence at the edges of the utterances. With the
+    labels removed where pyannote's VAD hears no speech, the \code{plda} DER
+    falls from 29.4 / 25.5 / 22.2\,\% to 19.8 / 15.2 / 11.4\,\% (online,
+    delayed, spectral; \code{experiments/vad\_reference.py}).
   \item Online confusion is high right after speaker changes, because the
     window lags behind. Shorter windows react faster but embed worse.
   \item The thresholds are tuned on conversations of 3 speakers.
