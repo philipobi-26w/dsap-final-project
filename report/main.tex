@@ -211,7 +211,8 @@ Table~\ref{tab:ladder} shows that each rung of pretraining lowers the confusion 
 LDA, trained on other speakers, removes about a quarter of the online confusion of the raw statistics; the UBM supervector, which describes where a window's speech lies relative to average speech for each acoustic class, lowers it further, most of all in the delayed and spectral modes; PLDA scoring removes about half of what remains online and delayed, while spectral clustering is already near its floor.
 Latency is the second lever: delaying the label by \qty{2}{\second} cuts the online confusion by \qtyrange{18}{45}{\percent}, more for the better embeddings, and seeing the whole session lets spectral clustering repair early merges and choose the number of speakers, reaching \qty{\vconfpldaspectral}{\percent} with PLDA.
 Fig.~\ref{fig:timeline} shows a typical failure of the online mode: two voices that are similar early in the session end up in one speaker and are never split again.
-The full DER is dominated by the constant missed speech, mostly short gaps between words that the reference counts as speech and Silero does not.
+The full DER is dominated by the constant missed speech, mostly near-silence at the edges of the utterances that the reference counts as speech and Silero does not.
+Removing the reference labels where an independent VAD (pyannote~\cite{bredin2020pyannote}) hears no speech lowers the PLDA DER to 19.8, 15.2 and \qty{11.4}{\percent} (online, delayed, spectral).
 
 \begin{figure*}[t]
   \centering
