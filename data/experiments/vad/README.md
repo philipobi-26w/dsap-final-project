@@ -21,7 +21,7 @@ An earlier experiment (`data/experiments/audio-quality` at `4a71488`) found that
 
 ## Results
 
-Mask level (eval): Silero's false alarms are 2–6% of pause frames in every condition, against 40–73% for the energy VAD (except laptop, where the energy VAD's floor rides on the mic hiss and it instead misses 23% of talk). Silero misses 17–20% of talk frames everywhere, mostly short pauses between words; at the 0.25 s step size most of those still land in steps that are half speech.
+Mask level (eval): Silero's false alarms are 2–6% of pause frames in every condition, against 40–73% for the energy VAD (except laptop, where the energy VAD's floor rides on the mic hiss and it instead misses 23% of talk). Silero misses 17–20% of talk frames everywhere, on clean audio mostly near-silence at the edges of the utterances (`data/experiments/vad-reference`).
 
 Mean eval DER over all conditions, settings and modes:
 

@@ -19,5 +19,5 @@ The pinned saved model (plda, 1.5 s). Silero's speech-on probability swept 0.2�
 
 ## Findings
 
-- The threshold is not the lever on missed speech: going from 0.5 to 0.2 recovers only 2–3 points of the ~18 % missed, while false alarm in noise quadruples (0.034 → 0.137) and confusion rises. The missed share is mostly short gaps between words that the truth counts as speech and Silero (rightly) does not.
+- The threshold is not the lever on missed speech: going from 0.5 to 0.2 recovers only 2–3 points of the ~18 % missed, while false alarm in noise quadruples (0.034 → 0.137) and confusion rises. The missed share is mostly near-silence at the edges of the utterances that the truth counts as speech and Silero does not (`data/experiments/vad-reference`).
 - On clean audio DER is flat from 0.3 to 0.7; in noise, 0.5–0.7 are best. The default 0.5 / 0.35 stays.
