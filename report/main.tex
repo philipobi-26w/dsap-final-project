@@ -19,7 +19,7 @@
 \newcommand{\one}[1]{\pgfmathprintnumber[fixed, fixed zerofill, precision=1]{#1}}
 
 \title{Real-time open-set speaker attribution with classical embeddings}
-\name{Pau ??, Philip Obi, Francois ??}
+\name{Pau ??, Philip Obi, Francois Kieninger}
 \address{DSAP course project. Autumn 2026-27. Masters MET\&MATT,\\ Barcelona School of Telecommunication Engineering (ETSETB), UPC}
 
 \begin{document}
@@ -29,9 +29,6 @@
   We present a real-time system that labels who is speaking while a recording runs, for voices it has never heard before: unknown speakers become ``Speaker 1..$n$'', and enrolled speakers are shown by name. Apart from a pretrained voice activity detector, only classical signal processing and machine learning are used. Windows of frame features (MFCC and pitch) are embedded by one of four methods of increasing pretraining: window statistics, LDA, a MAP-adapted UBM supervector with LDA, and the latter scored by PLDA. Embeddings are clustered online (leader--follower), with a delay, or after the session (spectral clustering). On synthetic VCTK conversations of unseen speakers, pretraining lowers the online speaker confusion from \qty{\vconfstatsonline}{\percent} to \qty{\vconfpldaonline}{\percent}, a \qty{2}{\second} delay to \qty{\vconfpldadelayed}{\percent}, and offline clustering to \qty{\vconfpldaspectral}{\percent}. On real AMI meetings, without any retuning, the delayed confusion rises to \qty{\vamipldadelayedihm}{\percent} on headsets and \qty{\vamipldadelayedsdm}{\percent} on a distant microphone.
 \end{abstract}
 
-\begin{keywords}
-  Speaker diarization, open-set, GMM-UBM, LDA, PLDA, online clustering
-\end{keywords}
 
 \section{Introduction}
 \label{sec:intro}
@@ -96,19 +93,19 @@ Every \qty{0.25}{\second} (a step), the voiced frames $\vect{X}=\{\vect{x}_t\}$ 
 
 \textbf{Statistics.} $\vect{s}=[\mathrm{mean}(\vect{X}),\,\mathrm{std}(\vect{X})]\in\mathbb{R}^{84}$: nothing is learned about speakers.
 
-\textbf{LDA.} The same statistics projected by linear discriminant analysis, fitted on statistics of background windows labelled by speaker. LDA finds the projection $\vect{A}$ that maximises between-speaker relative to within-speaker scatter,
+\textbf{LDA.} The same statistics projected with an LDA model trained on speaker-labeled background-window statistics. LDA finds the projection $\vect{A}$ that maximises between-speaker relative to within-speaker scatter,
 \begin{equation}
   \vect{A}^\star = \arg\max_{\vect{A}} \frac{\operatorname{tr}(\vect{A}^\top \vect{S}_B \vect{A})}{\operatorname{tr}(\vect{A}^\top \vect{S}_W \vect{A})},
   \quad \vect{S}_B \vect{a} = \lambda \vect{S}_W \vect{a},
 \end{equation}
-which keeps at most $S-1=83$ dimensions for $S=84$ speakers. $\vect{S}_W$ is estimated with Ledoit--Wolf shrinkage, which keeps it well conditioned for the high-dimensional supervectors below. It learns which directions separate people rather than phonemes.
+which keeps at most $S-1=83$ dimensions for $S=84$ speakers. $\vect{S}_W$ is estimated with Ledoit--Wolf shrinkage, which keeps it well conditioned for the high-dimensional supervectors below. This encourages directions that separate speakers rather than phonetic content.
 
-\textbf{UBM + LDA.} A universal background model, a diagonal-covariance GMM with $K=64$ components fitted by EM on background frames, models speech in general~\cite{reynolds2000adapted}. For each window its means are MAP-adapted with relevance factor $r=16$:
+\textbf{UBM + LDA.} A universal background model, a diagonal-covariance GMM with $K=64$ components fitted by EM on background frames, models speech in general~\cite{reynolds2000adapted}. For each window its means are MAP-adapted with relevance factor ${r=16}$:
 \begin{equation}
   \hat{\boldsymbol\mu}_k = \alpha_k \frac{\sum_t \gamma_{tk}\vect{x}_t}{n_k} + (1-\alpha_k)\boldsymbol\mu_k,
   \quad \alpha_k = \frac{n_k}{n_k + r},
 \end{equation}
-where $\gamma_{tk}$ is the posterior of component $k$ for frame $t$ and $n_k=\sum_t\gamma_{tk}$. Components that explain few frames stay at the UBM. The offsets $\sqrt{w_k}\,\operatorname{diag}(\boldsymbol\sigma_k)^{-1}(\hat{\boldsymbol\mu}_k-\boldsymbol\mu_k)$, with the UBM weights $w_k$ and standard deviations $\boldsymbol\sigma_k$, are stacked into a supervector of $64\times42=2688$ dimensions, whose Euclidean distances approximate a KL divergence between the adapted models. LDA then reduces it to 83 dimensions.
+where $\gamma_{tk}$ is the posterior of component $k$ for frame $t$ and $n_k=\sum_t\gamma_{tk}$. Components that explain few frames stay at the UBM. The offsets $\sqrt{w_k}\,\operatorname{diag}(\boldsymbol\sigma_k)^{-1}(\hat{\boldsymbol\mu}_k-\boldsymbol\mu_k)$, with the UBM weights $w_k$ and standard deviations $\boldsymbol\sigma_k$, are stacked into a supervector of $64\times42=2688$ dimensions. LDA then reduces it to 83 dimensions.
 
 \textbf{UBM + LDA + PLDA.} The same embedding, but two embeddings are compared by a two-covariance PLDA model~\cite{prince2007plda} instead of the cosine. PLDA models an embedding as a speaker term plus a within-speaker term, both Gaussian, and scores a pair by the log-likelihood ratio of ``same speaker'' against ``different speakers''. It is fitted by EM on the background embeddings with speechbrain~\cite{ravanelli2021speechbrain}; we precompute the closed-form scoring matrices so that a step costs two matrix products. The other components use scikit-learn~\cite{pedregosa2011sklearn}; MAP adaptation and the clusterers are our own.
 
@@ -153,7 +150,7 @@ All three modes see the embeddings only through the similarity $s(\cdot,\cdot)$,
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:ladder} shows that each rung of pretraining lowers the confusion in every mode. LDA, trained on other speakers, removes about a quarter of the online confusion of the raw statistics; the UBM supervector, which describes where a window's speech lies relative to average speech for each acoustic class, lowers it further, most of all in the delayed and spectral modes; PLDA scoring removes about half of what remains online and delayed, while spectral clustering is already near its floor. Latency is the second lever: delaying the label by \qty{2}{\second} cuts the online confusion by \qtyrange{18}{45}{\percent}, more for the better embeddings, and seeing the whole session lets spectral clustering repair early merges and choose the number of speakers, reaching \qty{\vconfpldaspectral}{\percent} with PLDA. Fig.~\ref{fig:timeline} shows a typical failure of the online mode: two voices that are similar early in the session end up in one speaker and are never split again. The full DER is dominated by the constant missed speech, mostly short gaps between words that the reference counts as speech and Silero does not.
+Table~\ref{tab:ladder} shows that each rung of pretraining lowers the confusion. LDA, trained on other speakers, removes about a quarter of the online confusion of the raw statistics. The UBM supervector, which describes where a window's speech lies relative to average speech for each acoustic class, lowers it further, most of all in the delayed and spectral modes; PLDA scoring removes about half of what remains online and delayed, while spectral clustering is already near its floor. Latency is the second lever: delaying the label by \qty{2}{\second} cuts the online confusion by \qtyrange{18}{45}{\percent}, more for the better embeddings, and seeing the whole session lets spectral clustering repair early merges and choose the number of speakers, reaching \qty{\vconfpldaspectral}{\percent} with PLDA. Fig.~\ref{fig:timeline} shows a typical failure of the online mode: two voices that are similar early in the session end up in one speaker and are never split again. The full DER is dominated by the constant missed speech, mostly short gaps between words that the reference counts as speech and Silero does not.
 
 \begin{figure*}[t]
   \centering
@@ -192,7 +189,7 @@ Table~\ref{tab:ladder} shows that each rung of pretraining lowers the confusion 
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:ami} moves the same models to real meetings. On headsets the ladder keeps its order, but confusion is 1.7 to 4.6 times higher than on VCTK: speech is spontaneous, turns are short, and the \qty{1.5}{\second} window often spans two speakers. On the distant microphone, reverberation and a shared channel make all voices look alike, and thresholds tuned on studio audio merge them: the UBM + LDA system misses the number of speakers by \vamicountubmdelayedsdm\ on average (of about four). Labelling all speech as one speaker would give \qty{\vamibaseline}{\percent} confusion; since missed speech is counted as missed, this becomes $(1-0.233)\times\qty{\vamibaseline}{\percent}\approx\qty{37}{\percent}$ on SDM, which is where the three cosine systems end up. Only PLDA scoring still separates speakers there (\qty{\vamipldadelayedsdm}{\percent}). Spectral clustering, best on VCTK, undercounts speakers on AMI and is worse than the delayed mode for all pretrained embeddings (PLDA: \qty{\vamipldaspectralihm}{\percent} and \qty{\vamipldaspectralsdm}{\percent}). On the distant microphone, missed speech also rises from \qty{\vamimissedihm}{\percent} to \qty{\vamimissedsdm}{\percent}, since Silero drops soft and distant speech.
+Table~\ref{tab:ami} applies the same models to real meetings. On headsets the ladder keeps its order, but confusion is 1.7 to 4.6 times higher than on VCTK: speech is spontaneous, turns are short, and the \qty{1.5}{\second} window often spans two speakers. On the distant microphone, reverberation and a shared channel make all voices look alike, and thresholds tuned on studio audio merge them: the UBM + LDA system misses the number of speakers by \vamicountubmdelayedsdm\ on average (of about four). Labelling all speech as one speaker would give \qty{\vamibaseline}{\percent} confusion; since missed speech is counted as missed, this becomes $(1-0.233)\times\qty{\vamibaseline}{\percent}\approx\qty{37}{\percent}$ on SDM, which is where the three cosine systems end up. Only PLDA scoring still separates speakers there (\qty{\vamipldadelayedsdm}{\percent}). Spectral clustering, best on VCTK, undercounts speakers on AMI and is worse than the delayed mode for all pretrained embeddings (PLDA: \qty{\vamipldaspectralihm}{\percent} and \qty{\vamipldaspectralsdm}{\percent}). On the distant microphone, missed speech also rises from \qty{\vamimissedihm}{\percent} to \qty{\vamimissedsdm}{\percent}, since Silero drops soft and distant speech.
 
 \subsection{Degraded audio and the VAD}
 \label{sec:vad}
