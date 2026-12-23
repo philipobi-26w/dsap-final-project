@@ -41,11 +41,9 @@
 
 Speaker diarization answers ``who spoke when'' in a recording~\cite{anguera2012diarization}.
 Our course project started as a port of a closed-set speaker identification example~\cite{mathworks2026speakerid}: MFCC and pitch features classified frame by frame by KNN, trained on the ten speakers that are later tested.
-Testing our Python implementation of \cite{mathworks2026speakerid}, we reached \qty{99.5}{\percent} accuracy on \qty{3}{\second} files of the ten enrolled speakers, but a classifier only knows the speakers it was trained on.
-In the use case we have in mind, a meeting or a classroom, most voices are new.
+But the classifier only architecture only knows the speakers it was trained on. In the use case we have in mind, a meeting or a classroom, most voices are new.
 
-We therefore changed the task to open-set, real-time speaker attribution.
-While the audio streams in (a microphone or a replayed file), the system labels every \qty{0.25}{\second} who is speaking; voices it has never heard become ``Speaker 1..$n$'' and can be named by a human after the session, while speakers who recorded a short enrolment are named directly.
+From a live microphone or replayed audio stream, the system attributes every \qty{0.25}{\second} window to a speaker, dynamically enrolling new voices as they appear.
 Instead of the speakers themselves, the system learns from other speakers what makes voices different, and then compares windows of the stream with each other.
 
 The constraints of the course shaped the design: classical DSP and machine learning for features, embeddings and clustering (a pretrained neural diarization system such as pyannote~\cite{bredin2020pyannote} is the state of the art but appears only as a reference), causal processing for the live mode, and one code path for the live demo and the evaluation.
@@ -56,7 +54,7 @@ Our contributions are a streaming pipeline with four embeddings that differ only
 
 Fig.~\ref{fig:pipeline} shows the pipeline.
 Everything that learns from data (the feature normaliser, UBM, LDA and PLDA) is fitted once on background speakers who never occur in the tuning or test conversations.
-At run time only the speaker models of the clusterer change; the thresholds are tuned on separate development speakers.
+At run time only the speaker models of the clusterer change. The thresholds are tuned on separate development speakers.
 
 \begin{figure}[t]
   \centering
@@ -138,7 +136,7 @@ LDA then reduces it to 83 dimensions.
 
 \textbf{UBM + LDA + PLDA.} The same embedding, but two embeddings are compared by a two-covariance PLDA model~\cite{prince2007plda} instead of the cosine.
 PLDA models an embedding as a speaker term plus a within-speaker term, both Gaussian, and scores a pair by the log-likelihood ratio of ``same speaker'' against ``different speakers''.
-It is fitted by EM on the background embeddings with speechbrain~\cite{ravanelli2021speechbrain}; we precompute the closed-form scoring matrices so that a step costs two matrix products.
+It is fitted by EM on the background embeddings with speechbrain~\cite{ravanelli2021speechbrain}.
 
 \subsection{Diarization}
 
@@ -146,7 +144,7 @@ All three modes see the embeddings only through the similarity $s(\cdot,\cdot)$,
 
 \looseness=-1 % one line shorter, so that the text ends on page 4
 \textbf{Online (leader--follower)}~\cite{hartigan1975clustering}. Each speaker is represented by the centroid of its embeddings so far.
-A step joins the most similar speaker if $s$ reaches a threshold $\theta$ and updates its centroid; otherwise it may open a new speaker, but only after $c$ consecutive dissimilar steps (confirm steps), so that a single odd window does not create a speaker; until then the step keeps the current label.
+A step joins the most similar speaker if $s$ reaches a threshold $\theta$ and updates its centroid. Otherwise, it may open a new speaker, but only after $c$ consecutive dissimilar steps (confirm steps), so that a single odd window does not create a speaker. Until then, the step keeps the current label.
 Optionally (a tuned choice), two speakers whose centroids reach $\theta$ are merged.
 The decision is causal: it uses only the past plus the \qty{70}{\milli\second} look-ahead of the feature derivatives.
 
@@ -166,13 +164,13 @@ Naming only relabels clusters, so it never changes the diarization error.
 
 \subsection{Setup}
 
-\textbf{Data.} VCTK 0.92~\cite{yamagishi2019vctk}, microphone 2 only.
+\textbf{Data.} The training data is drawn from the VCTK 0.92 Corpus \cite{yamagishi2019vctk}.
 The speakers are split into 84 background speakers (100 utterances each for pretraining), 12 development and 12 evaluation speakers, all disjoint.
 From the development and evaluation speakers we render 10 + 10 conversations of 3 speakers each, with 16 turns of 1--3 utterances and pauses of \qtyrange{0.1}{0.8}{\second}, about \qty{2}{\minute} each.
 These are a best case: studio audio, digital silence between turns and no overlap.
 As real meetings we use AMI~\cite{carletta2006ami}: \vamimeetings\ test meetings (10-minute excerpts, 3.9 speakers on average), both the individual headset mix (IHM) and a single distant table microphone (SDM).
 
-\textbf{Protocol.} Thresholds ($\theta$, $c$, merging, spectral $p$) are tuned per mode on the VCTK dev conversations by a grid search for the lowest DER and reported on the evaluation conversations; AMI is never used for tuning.
+\textbf{Protocol.} Thresholds ($\theta$, $c$, merging, spectral $p$) are tuned per mode on the VCTK dev conversations by a grid search for the lowest DER and reported on the evaluation conversations. AMI is never used for tuning.
 The evaluation streams the audio through the same code as the live demo.
 We report the diarization error rate, $\text{DER}=(\text{missed}+\text{false alarm}+\text{confusion})/\text{speech}$, on the \qty{10}{\milli\second} frame grid without a forgiveness collar, after an optimal one-to-one mapping of hypothesis to reference speakers (Hungarian algorithm).
 Missed speech (\qty{\vmissed}{\percent} on VCTK) and false alarm (\qty{\vfalsealarm}{\percent}) come from the VAD and are identical for all embeddings, so the tables compare speaker confusion.
